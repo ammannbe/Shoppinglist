@@ -2,6 +2,7 @@
 
 use App\Offers\Fetchers\AldiFetcher;
 use App\Offers\Fetchers\DennerFetcher;
+use App\Offers\Fetchers\LidlFetcher;
 
 /*
  * Automatic import of the weekly offers into the pool (`offers:fetch`, weekly on Thursday morning).
@@ -14,6 +15,7 @@ return [
     'fetchers' => [
         DennerFetcher::class,
         AldiFetcher::class,
+        LidlFetcher::class,
     ],
 
     // Never a browser user agent: shops can see and block this reader.
