@@ -172,6 +172,7 @@ export function recipeHistory({ open: openTab, replace }) {
         },
 
         async remove(recipe) {
+            if (!confirm(this.$t('Remove “:name” from your recipes? Items on your lists keep the name.', { name: recipe.name }))) return;
             await this.run(`remove:${recipe.id}`, this.$t('Removing …'), async () => {
                 await api.delete(`/planned-recipes/${recipe.id}`);
                 closeDialogThen(this.$refs.recipeDialog, () => {
@@ -182,7 +183,8 @@ export function recipeHistory({ open: openTab, replace }) {
         },
 
         async clear() {
-            if (!confirm(this.$t('Remove all recipes from the history?'))) return;
+            const planned = this.plannedRecipes.length;
+            if (!confirm(planned ? this.$t('Remove all recipes, also the :count planned ones?', { count: planned }) : this.$t('Remove all recipes from the history?'))) return;
             await this.run('clear', this.$t('Removing …'), async () => {
                 await api.delete('/planned-recipes');
                 this.plannedRecipes.forEach((recipe) => plannedChanged({ ...recipe, planned: false }));
@@ -210,6 +212,11 @@ export function recipeHistory({ open: openTab, replace }) {
             } else {
                 tab?.close();
             }
+        },
+
+        /** Empty state: to the week planner. */
+        openPlanner() {
+            openTab('#/planner');
         },
 
         shortDate(value) {

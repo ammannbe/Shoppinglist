@@ -48,7 +48,7 @@
     </section>
 
     <div x-show="step === 'recipes' && recipes && !recipes.connected" class="notice flex flex-wrap items-center justify-between gap-3">
-        <span x-text="$t('Connect :name to get your own recipes suggested and to save new ones there.', { name: recipes?.name })"></span>
+        <span x-text="$t('Connect your recipe app :name to get your own recipes suggested and to save new ones there.', { name: recipes?.name })"></span>
         <a href="/recipes/connect?from=planner" data-online class="button-secondary shrink-0 text-sm" x-text="$t('Connect')"></a>
     </div>
 
@@ -90,16 +90,16 @@
                 <details class="group/shop overflow-hidden rounded-lg border border-stone-200" x-data="{ searched: false }"
                     x-init="$el.open = searchingOffers || offerGroups.length === 1 || selectedIn(group) > 0"
                     x-effect="if (searchingOffers) { $el.open = true; searched = true } else if (searched) { searched = false; $el.open = offerGroups.length === 1 || selectedIn(group) > 0 }">
-                    <summary class="flex cursor-pointer list-none items-center gap-3 bg-stone-50 px-3 py-2">
+                    <summary class="flex cursor-pointer list-none items-center gap-2 bg-stone-50 py-1 pl-3 pr-2">
                         <span class="min-w-0 flex-1">
                             <span class="block truncate font-medium" x-text="group.store ? storeLabel(group.store) : $t('Other shops')"></span>
                             <span class="block truncate text-xs text-stone-500"
                                 x-text="[$t(':selected of :total selected', { selected: selectedIn(group), total: group.offers.length }), groupValidity(group.offers)].filter(Boolean).join(' · ')"></span>
                         </span>
                         <span class="flex shrink-0 gap-1 text-sm">
-                            <button type="button" class="rounded px-2 py-1 font-medium underline disabled:no-underline disabled:opacity-40" :disabled="selectedIn(group) === group.offers.length"
+                            <button type="button" class="min-h-11 rounded px-2.5 font-medium underline disabled:no-underline disabled:opacity-40" :disabled="selectedIn(group) === group.offers.length"
                                 @click.prevent.stop="selectOffers(group.offers, true)" :aria-label="$t('Select all of :shop', { shop: group.store ? storeLabel(group.store) : $t('Other shops') })" x-text="$t('All')"></button>
-                            <button type="button" class="rounded px-2 py-1 font-medium underline disabled:no-underline disabled:opacity-40" :disabled="!selectedIn(group)"
+                            <button type="button" class="min-h-11 rounded px-2.5 font-medium underline disabled:no-underline disabled:opacity-40" :disabled="!selectedIn(group)"
                                 @click.prevent.stop="selectOffers(group.offers, false)" :aria-label="$t('Select none of :shop', { shop: group.store ? storeLabel(group.store) : $t('Other shops') })" x-text="$t('None')"></button>
                         </span>
                         <span class="text-stone-400 transition-transform group-open/shop:rotate-90" aria-hidden="true">›</span>
@@ -144,10 +144,11 @@
         <x-slot:actions>
             <button type="button" x-show="pantry.length" class="shrink-0 text-sm text-stone-500 underline" @click="clearPantry()" x-text="$t('Remove all')"></button>
         </x-slot:actions>
-        <p class="-mt-2 text-sm text-stone-500" x-text="$t('Used first and left off the list.')"></p>
+        <p class="-mt-2 text-sm text-stone-500" x-text="$t('What you already have: the recipes use it first and it is left off the shopping list. You can also skip this step.')"></p>
+        <p x-show="pantry.length" class="text-xs text-stone-500" x-text="$t('Tap an entry to leave it out.')"></p>
         <div x-show="pantry.length" class="flex flex-wrap gap-2">
             <template x-for="(item, index) in pantry" :key="index">
-                <label class="flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm"
+                <label class="flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-600"
                     :class="item.selected ? 'border-emerald-600 bg-emerald-50' : 'border-stone-300 bg-white text-stone-400 line-through'">
                     <input type="checkbox" class="sr-only" x-model="item.selected">
                     <span x-text="item.name + (item.amount ? ' (' + item.amount + ')' : '')"></span>
@@ -218,7 +219,10 @@
             <x-spinner x-show="busyKey === 'suggest'" />
             <span x-text="label('suggest', suggestions.length ? $t('Suggest more recipes') : $t('Suggest recipes'))"></span>
         </button>
-        <p x-show="!selectedOffers.length && !selectedPantry.length" class="text-sm text-stone-500" x-text="$t('Select offers or add what is at home first.')"></p>
+        <div x-show="!selectedOffers.length && !selectedPantry.length" class="space-y-2 text-sm text-stone-500">
+            <p x-text="$t('For suggestions, select offers or add what is at home first. Your own recipes can be added below without them.')"></p>
+            <button type="button" class="min-h-11 font-medium text-emerald-800 underline underline-offset-2" @click="goStep('offers')" x-text="$t('Select offers')"></button>
+        </div>
         <x-planner-wait key="suggest" />
         <x-planner-error key="suggest" />
         <p x-show="warning" class="notice" x-text="warning"></p>
@@ -234,7 +238,7 @@
                 <span class="block font-medium" x-text="$t('Season calendar')"></span>
                 <span class="block text-xs text-lime-800" x-text="$t('What is in season now; the suggestions prefer it.')"></span>
             </span>
-            <span aria-hidden="true">↗</span>
+            <span aria-hidden="true">↗&#xFE0E;</span>
         </a>
 
         {{-- Planned recipes (saved; the list is built from them) --}}
@@ -304,15 +308,15 @@
                             <span x-show="suggestion.uses_pantry?.length" class="block text-xs text-emerald-800" x-text="$t('At home') + ': ' + (suggestion.uses_pantry ?? []).join(', ')"></span>
                             <span x-show="suggestion.uses_season?.length" class="block text-xs text-lime-800" x-text="$t('In season') + ': ' + (suggestion.uses_season ?? []).join(', ')"></span>
                         </button>
-                        <label class="w-16 shrink-0">
-                            <span class="sr-only" x-text="$t('Servings')"></span>
-                            <input x-model.number="suggestion.servings" type="number" min="1" max="20" inputmode="numeric" class="field w-full px-2 text-center text-sm" :title="$t('Servings')">
+                        <label class="w-16 shrink-0 text-center">
+                            <span class="block text-xs text-stone-500" x-text="$t('Servings')"></span>
+                            <input x-model.number="suggestion.servings" type="number" min="1" max="20" inputmode="numeric" class="field w-full px-2 text-center text-sm">
                         </label>
                     </div>
                     <div class="mt-3 flex justify-end gap-2">
-                        <button type="button" class="button-secondary px-3 py-1.5 text-sm text-stone-600" :disabled="busy" @click="reject(suggestion)"
+                        <button type="button" class="button-secondary min-h-11 px-3 py-1.5 text-sm text-stone-600" :disabled="busy" @click="reject(suggestion)"
                             :aria-label="$t('Reject “:name”', { name: suggestion.name })" x-text="$t('Reject')"></button>
-                        <button type="button" class="button-secondary inline-flex items-center gap-2 px-3 py-1.5 text-sm" :disabled="busy" @click="plan(suggestion)"
+                        <button type="button" class="button inline-flex min-h-11 items-center gap-2 px-3 py-1.5 text-sm" :disabled="busy" @click="plan(suggestion)"
                             :aria-label="$t('Plan “:name”', { name: suggestion.name })">
                             <x-spinner x-show="busyKey === `plan:${suggestion.key}`" />
                             <span x-text="label(`plan:${suggestion.key}`, $t('Plan'))"></span>
@@ -357,18 +361,21 @@
         {{-- The list is built from the planned recipes (again only from the ones added since); each can be taken out.
             They stay planned until the items are added to a list. --}}
         <x-planned-recipes />
+        <p x-show="unbuilt.length && !items.length" class="text-sm text-stone-600"
+            x-text="$t('The AI puts together the ingredients of the planned recipes, what you have at home is marked. Then you choose what goes onto which list.')"></p>
         <button type="button" x-show="unbuilt.length" class="button flex w-full items-center justify-center gap-2" :disabled="busy" @click="buildList()">
             <x-spinner x-show="busyKey === 'list'" />
-            <span x-text="label('list', $t('Create shopping list'))"></span>
+            <span x-text="label('list', items.length ? $t('Add the ingredients of the new recipes') : $t('Create shopping list'))"></span>
         </button>
         <x-planner-wait key="list" />
         <x-planner-error key="list" />
 
         <template x-if="items.length">
             <div class="space-y-3">
+                <p class="text-sm text-stone-600" x-text="$t('Only ticked items are added. Items you have at home are not ticked.')"></p>
                 <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
                     <template x-for="(item, index) in items" :key="index">
-                        <li class="flex items-center gap-3 px-3 py-2" :class="item.selected || 'text-stone-400'">
+                        <li><label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2" :class="item.selected || 'text-stone-400'">
                             <input type="checkbox" class="size-5 shrink-0 accent-emerald-700" x-model="item.selected" :aria-label="item.name">
                             <template x-if="item.store"><x-store-badge tag="item.store" /></template>
                             <span x-show="item.amount != null" class="shrink-0 tabular-nums text-stone-500" x-text="[item.amount, item.unit].filter((part) => part != null).join(' ')"></span>
@@ -376,7 +383,7 @@
                                 <span class="block truncate" x-text="item.name"></span>
                                 <span class="block truncate text-xs text-stone-500" x-text="[item.at_home ? $t('At home') : null, item.note, item.recipes.join(', ')].filter(Boolean).join(' · ')"></span>
                             </span>
-                        </li>
+                        </label></li>
                     </template>
                 </ul>
                 <label class="block">
@@ -388,7 +395,10 @@
                         </template>
                     </select>
                 </label>
-                <input x-show="!target" x-model="listName" class="field w-full" :aria-label="$t('Name')">
+                <label x-show="!target" class="block">
+                    <span class="label" x-text="$t('Name of the new list')"></span>
+                    <input x-model="listName" class="field w-full">
+                </label>
                 <button type="button" x-show="mergeCount === null" class="button w-full" :disabled="!selectedItems.length" @click="addToList()"
                     x-text="$t('Add :count items', { count: selectedItems.length })"></button>
                 {{-- Some ingredients are already open on the chosen list: merge or add them anyway --}}

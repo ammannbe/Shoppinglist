@@ -18,7 +18,10 @@
     </div>
     <x-planner-error key="load" />
 
-    <p x-show="loaded && !recipes.length" class="py-6 text-center text-stone-500" x-text="$t('No recipes yet. Plan suggestions in the week planner, they are kept here.')"></p>
+    <div x-show="loaded && !recipes.length" class="space-y-3 py-6 text-center">
+        <p class="text-stone-500" x-text="$t('No recipes yet. Plan suggestions in the week planner, they are kept here.')"></p>
+        <button type="button" class="button" @click="openPlanner()" x-text="$t('Open the week planner')"></button>
+    </div>
 
     {{-- Planned (the planner builds the next list from them), then the ones on a list or saved earlier --}}
     <template x-for="group in [{ key: 'planned', title: $t('Planned'), recipes: plannedRecipes }, { key: 'earlier', title: $t('On a list / earlier'), recipes: earlierRecipes }]" :key="group.key">
