@@ -1,0 +1,49 @@
+{
+ "items": [
+  {
+   "kind": "product",
+   "name": "Denner Pouletbrust",
+   "nameSubline": "ca. 500 g, per 100 g",
+   "price": 1.59,
+   "insteadPriceText": "statt 2.25",
+   "discount_text": "29%",
+   "promotionLabel": "03.12.–09.12.2026",
+   "_tracking_item_brand": ""
+  },
+  {
+   "kind": "product",
+   "name": "Epicuro Salice Salentino DOP Aged in Oak",
+   "nameSubline": "Italien, Apulien, 2024/2025, 6 x 75 cl",
+   "price": 35.85,
+   "insteadPriceText": "statt 71.70",
+   "discount_text": "½ PREIS",
+   "promotionLabel": "03.12.–09.12.2026",
+   "_tracking_item_brand": "Apulien"
+  },
+  {
+   "kind": "product",
+   "name": "Feldschlösschen Bier Original",
+   "nameSubline": "24 x 50 cl",
+   "price": 27.6,
+   "insteadPriceText": "statt 46.–",
+   "discount_text": "40%",
+   "promotionLabel": "03.12.–09.12.2026",
+   "_tracking_item_brand": ""
+  },
+  {
+   "kind": "product",
+   "name": "30% ab 2 Stück auf das ganze L'Oreal Sortiment",
+   "nameSubline": "",
+   "price": 0,
+   "insteadPriceText": "",
+   "discount_text": "",
+   "promotionLabel": "03.12.–09.12.2026",
+   "_tracking_item_brand": ""
+  }
+ ],
+ "stats": {
+  "totalResults": 6,
+  "totalPages": 2,
+  "currentPage": 1
+ }
+}

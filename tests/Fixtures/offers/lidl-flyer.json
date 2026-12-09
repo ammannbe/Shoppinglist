@@ -1,0 +1,47 @@
+{
+ "success": true,
+ "flyer": {
+  "name": "LIDL AKTUELL KW50",
+  "title": "10.12. - 16.12.",
+  "offerStartDate": "2026-12-10",
+  "offerEndDate": "2026-12-16",
+  "products": {
+   "10063365": {
+    "productId": "10063365",
+    "title": "QUALITÉ SUISSE Milchdrink 1,5% UHT/Multipack",
+    "brand": "QUALITÉ SUISSE",
+    "price": "6.95",
+    "description": "Terra Natura Pro 6 x 1 l 1 l = 1.16",
+    "categoryPrimary": "Food",
+    "wonCategoryPrimary": "Bedürfniswelten/Food und Near Food/Käse, Milchprodukte & Eier/Milch & Sahne"
+   },
+   "10063230": {
+    "productId": "10063230",
+    "title": "Avocado",
+    "brand": null,
+    "price": "1.09",
+    "description": "Herkunft: Chile, Kenia, Kolumbien Pro St&uuml;ck",
+    "categoryPrimary": "Food",
+    "wonCategoryPrimary": "Bedürfniswelten/Food und Near Food/Früchte & Gemüse/Früchte"
+   },
+   "10063130": {
+    "productId": "10063130",
+    "title": "ESMARA Premium-Pullover",
+    "brand": "ESMARA",
+    "price": "39.9",
+    "description": "Aus reinem Kaschmir Pro St&uuml;ck Finde jetzt deine Gr&ouml;sse",
+    "categoryPrimary": "Non Food",
+    "wonCategoryPrimary": "Bedürfniswelten/Mode & Accessoires/Damenmode"
+   },
+   "10063369": {
+    "productId": "10063369",
+    "title": "Prosecco Valdobbiadene DOCG",
+    "brand": null,
+    "price": "31.96",
+    "description": "Italien &ndash; Venetien Pro 6 x 0,75 l 1 l = 7.55 Einzelflasche = 7.99",
+    "categoryPrimary": "Food",
+    "wonCategoryPrimary": "Bedürfniswelten/Wein, Bier und Spirituosen/Champagner, Sekt & Co./Prosecco"
+   }
+  }
+ }
+}
