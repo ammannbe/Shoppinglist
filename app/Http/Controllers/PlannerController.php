@@ -377,8 +377,6 @@ class PlannerController extends Controller
 
     private function language(): string
     {
-        return str_starts_with(app()->getLocale(), 'de')
-            ? 'Swiss Standard German (use "ss" instead of "ß", Swiss terms like Rüebli, Poulet, Rahm)'
-            : 'English';
+        return str_starts_with(app()->getLocale(), 'de') ? Assistant::SWISS_GERMAN : 'English';
     }
 }

@@ -14,7 +14,7 @@ use InvalidArgumentException;
  * Imports the weekly offers of the shops into the offers pool (weekly, Thursday morning). One line
  * per shop in the log; fails (exit code 1) if any shop failed, the others are imported anyway.
  */
-#[Signature('offers:fetch {shop? : Shop name or code (denner, aldi, lidl or D, A, L), all if empty} {--dry-run : Fetch and show, import nothing} {--week=current : current or next}')]
+#[Signature('offers:fetch {shop? : Shop name or code (denner, aldi, lidl, coop or D, A, L, C), all if empty} {--dry-run : Fetch and show, import nothing} {--week=current : current or next}')]
 #[Description('Import the weekly offers of the shops into the offers pool')]
 class FetchOffers extends Command
 {
@@ -38,12 +38,14 @@ class FetchOffers extends Command
             }
         }
 
+        $this->raiseLimits();
+        $started = microtime(true);
         $dryRun = (bool) $this->option('dry-run');
         $results = $service->run($fetchers, $week, $dryRun);
 
         $this->info("Offers of the week {$week->from->format('d.m.')}–{$week->until()->format('d.m.Y')}".($dryRun ? ' (dry run, nothing imported)' : '').':');
-        $this->table(['Shop', 'Found', 'New', 'Updated', 'Skipped', 'Requests', 'Result'], array_map(fn (array $result) => [
-            "{$result['name']} ({$result['shop']})", $result['found'], $result['new'], $result['updated'], $result['skipped'], $result['requests'],
+        $this->table(['Shop', 'Found', 'New', 'Updated', 'Skipped', 'Removed', 'Requests', 'Result'], array_map(fn (array $result) => [
+            "{$result['name']} ({$result['shop']})", $result['found'], $result['new'], $result['updated'], $result['skipped'], $result['removed'], $result['requests'],
             $result['message'] ?? 'OK',
         ], $results));
 
@@ -59,6 +61,39 @@ class FetchOffers extends Command
             }
         }
 
+        if ($dryRun || $this->output->isVerbose()) {
+            $this->line(sprintf('Duration %d s, peak memory %d MB (memory_limit %s).', microtime(true) - $started, memory_get_peak_usage(true) / 1048576, ini_get('memory_limit')));
+        }
+
         return collect($results)->every(fn (array $result) => $result['ok']) ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * Reading the Coop PDF needs more memory than a default PHP (about 150 MB): raise memory_limit
+     * to `offers.memory_limit` (never lower it) and cap the run time at the deadline plus 5 minutes.
+     */
+    private function raiseLimits(): void
+    {
+        $wanted = (string) config('offers.memory_limit');
+        $current = (string) ini_get('memory_limit');
+        if ($current !== '-1' && self::bytes($current) < self::bytes($wanted) && ini_set('memory_limit', $wanted) === false) {
+            $this->warn("memory_limit could not be raised to {$wanted} ({$current}).");
+        }
+        if (! app()->runningUnitTests()) {
+            set_time_limit((int) config('offers.deadline') + 300);
+        }
+    }
+
+    private static function bytes(string $value): int
+    {
+        $value = trim($value);
+        $number = (int) $value;
+
+        return match (strtolower(substr($value, -1))) {
+            'g' => $number * 1024 ** 3,
+            'm' => $number * 1024 ** 2,
+            'k' => $number * 1024,
+            default => $number,
+        };
     }
 }
