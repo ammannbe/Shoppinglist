@@ -18,6 +18,9 @@ Artisan::command('offers:prune', function () {
 
 Schedule::command('offers:prune')->daily();
 
+// The weekly offers of the shops change on Thursday (see AGENTS.md «Automatic offers import»).
+Schedule::command('offers:fetch')->weeklyOn(4, '05:30')->timezone('Europe/Zurich')->withoutOverlapping(30);
+
 // HOUSEHOLDS_DRIVER=account-manager: fallback for lost webhooks, and the state of proposed local households.
 Schedule::command('households:sync')->dailyAt('04:15')->withoutOverlapping();
 Schedule::command('households:import --check')->hourly()->withoutOverlapping();

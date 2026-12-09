@@ -35,6 +35,30 @@ class Offer extends Model
     }
 
     /**
+     * Offers of the automatic import (`offers:fetch`) have no user: nobody may edit or delete them,
+     * they are shared and expire like the others.
+     */
+    public function isSystem(): bool
+    {
+        return $this->user_id === null;
+    }
+
+    /**
+     * The same offer: same shop, region, name (case ignored), brand and end date. Dates and region
+     * must be normalized already (Offer::date, ShopRegions::valid).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function scopeSameAs(Builder $query, array $data): Builder
+    {
+        return $query->where('store', $data['store'] ?? null)
+            ->where('region', $data['region'] ?? null)
+            ->whereRaw('lower(name) = ?', [mb_strtolower(trim($data['name']))])
+            ->where('brand', $data['brand'] ?? null)
+            ->where(fn ($q) => isset($data['valid_until']) ? $q->whereDate('valid_until', $data['valid_until']) : $q->whereNull('valid_until'));
+    }
+
+    /**
      * Own and shared offers that have not expired; shared ones of other regions than the user's
      * (preferences.regions) are left out.
      */
