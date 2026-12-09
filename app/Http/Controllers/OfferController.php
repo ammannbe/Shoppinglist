@@ -87,12 +87,9 @@ class OfferController extends Controller
         $data['valid_until'] = Offer::date($data['valid_until'] ?? null);
         $data['region'] = ShopRegions::valid($data['store'] ?? null, $data['region'] ?? null);
 
+        // Also an offer of the automatic import (no user): it is shared and returned as it is.
         $same = Offer::visibleTo($user)
-            ->where('store', $data['store'] ?? null)
-            ->where('region', $data['region'])
-            ->whereRaw('lower(name) = ?', [mb_strtolower(trim($data['name']))])
-            ->where('brand', $data['brand'] ?? null)
-            ->where(fn ($q) => isset($data['valid_until']) ? $q->whereDate('valid_until', $data['valid_until']) : $q->whereNull('valid_until'))
+            ->sameAs($data)
             ->orderByRaw('user_id = ? desc', [$user->id])
             ->first();
 
