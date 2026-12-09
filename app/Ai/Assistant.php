@@ -18,6 +18,9 @@ class Assistant
      */
     public const SHOPS = ['Migros' => 'M', 'Coop' => 'C', 'Aldi' => 'A', 'Lidl' => 'L', 'Denner' => 'D'];
 
+    /** Answer language for German (the planner with a German locale, the offers import). */
+    public const SWISS_GERMAN = 'Swiss Standard German (use "ss" instead of "ß", Swiss terms like Rüebli, Poulet, Rahm)';
+
     /** Complexities of the recipe app's import format, used when it cannot be asked. */
     public const COMPLEXITIES = ['simple', 'normal', 'difficult'];
 

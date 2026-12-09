@@ -14,14 +14,18 @@ use Illuminate\Support\Facades\DB;
 class OfferImporter
 {
     /**
+     * With `$replace` (ReplacesOffers), imported offers of the shop in the same period (the earliest
+     * start to the latest end of `$offers`) that are not in `$offers` are deleted.
+     *
      * @param  list<array<string, mixed>>  $offers  normalized offers (OfferImporter::normalize)
-     * @return array{new: int, updated: int, skipped: int}
+     * @return array{new: int, updated: int, skipped: int, removed: int}
      */
-    public function import(string $shop, array $offers): array
+    public function import(string $shop, array $offers, bool $replace = false): array
     {
-        $counts = ['new' => 0, 'updated' => 0, 'skipped' => 0];
+        $counts = ['new' => 0, 'updated' => 0, 'skipped' => 0, 'removed' => 0];
 
-        DB::transaction(function () use ($shop, $offers, &$counts) {
+        DB::transaction(function () use ($shop, $offers, $replace, &$counts) {
+            $kept = [];
             foreach ($offers as $data) {
                 $data = [...$data, 'store' => $shop, 'shared' => true];
                 $same = Offer::sameAs($data)
@@ -29,15 +33,24 @@ class OfferImporter
                     ->orderByRaw('user_id is null desc')
                     ->first();
                 if ($same === null) {
-                    Offer::create($data);
+                    $kept[] = Offer::create($data)->id;
                     $counts['new']++;
                 } elseif ($same->isSystem()) {
                     $same->fill($data);
                     $same->isDirty() ? $same->save() : $same->touch();
+                    $kept[] = $same->id;
                     $counts['updated']++;
                 } else {
                     $counts['skipped']++;
                 }
+            }
+
+            $from = collect($offers)->pluck('valid_from')->filter()->min();
+            $until = collect($offers)->pluck('valid_until')->filter()->max();
+            if ($replace && $from !== null && $until !== null) {
+                $counts['removed'] = Offer::query()->whereNull('user_id')->where('store', $shop)
+                    ->whereDate('valid_from', '>=', $from)->whereDate('valid_until', '<=', $until)
+                    ->whereNotIn('id', $kept)->delete();
             }
         });
 
