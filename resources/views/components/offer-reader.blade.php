@@ -40,6 +40,7 @@
         <x-spinner x-show="busyKey === 'offerFiles'" />
         <span x-text="label('offerFiles', $t('Add screenshots, photos or PDF'))"></span>
     </label>
+    <x-planner-wait key="offerFiles" />
     <x-planner-error key="offerFiles" />
     <form @submit.prevent="readOfferText()" class="space-y-2">
         <textarea x-model="offerText" rows="2" class="field w-full text-sm" :placeholder="$t('… or paste the text of an offers page')"></textarea>
@@ -47,6 +48,7 @@
             <x-spinner x-show="busyKey === 'offerText'" />
             <span x-text="label('offerText', $t('Read text'))"></span>
         </button>
+        <x-planner-wait key="offerText" />
         <x-planner-error key="offerText" />
     </form>
     <div x-data="{ help: false }" class="space-y-2 text-sm">

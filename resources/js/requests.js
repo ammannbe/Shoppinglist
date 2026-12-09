@@ -10,6 +10,8 @@ export function requests() {
         // Progress label and the button it belongs to (shows the spinner and the label).
         busy: null,
         busyKey: null,
+        // Seconds the current request has been running (AI requests may take ~2 min: <x-planner-wait>).
+        busySeconds: 0,
         // Error and the button it belongs to (shown below it).
         error: null,
         errorKey: null,
@@ -31,6 +33,9 @@ export function requests() {
             this.busy = label;
             this.busyKey = key;
             this.error = null;
+            this.busySeconds = 0;
+            const started = Date.now();
+            const timer = setInterval(() => { this.busySeconds = Math.floor((Date.now() - started) / 1000); }, 1000);
             try {
                 await action();
             } catch (error) {
@@ -38,8 +43,10 @@ export function requests() {
                     ? (error.status === 429 ? this.$t('Too many requests. Please try again later.') : error.body?.message ?? error.message)
                     : this.$t('This needs an internet connection.');
             } finally {
+                clearInterval(timer);
                 this.busy = null;
                 this.busyKey = null;
+                this.busySeconds = 0;
             }
         },
     };

@@ -142,6 +142,7 @@
                 <span x-text="label('pantry', $t('Read from photos'))"></span>
             </label>
         </div>
+        <x-planner-wait key="pantry" />
         <x-planner-error key="pantry" />
         {{-- Pantry lists: take their open items, save the entries into one (RxDB, works offline) --}}
         <div class="flex flex-wrap gap-2">
@@ -195,6 +196,7 @@
             <span x-text="label('suggest', suggestions.length ? $t('Suggest more recipes') : $t('Suggest recipes'))"></span>
         </button>
         <p x-show="!selectedOffers.length && !selectedPantry.length" class="text-sm text-stone-500" x-text="$t('Select offers or add what is at home first.')"></p>
+        <x-planner-wait key="suggest" />
         <x-planner-error key="suggest" />
         <p x-show="warning" class="notice" x-text="warning"></p>
 
@@ -336,6 +338,7 @@
             <x-spinner x-show="busyKey === 'list'" />
             <span x-text="label('list', $t('Create shopping list'))"></span>
         </button>
+        <x-planner-wait key="list" />
         <x-planner-error key="list" />
 
         <template x-if="items.length">
