@@ -1,5 +1,7 @@
 <?php
 
+use App\Offers\Fetchers\DennerFetcher;
+
 /*
  * Automatic import of the weekly offers into the pool (`offers:fetch`, weekly on Thursday morning).
  * See AGENTS.md «Automatic offers import». The limits protect the shops: honest user agent,
@@ -8,7 +10,9 @@
 return [
     // One class per shop (App\Offers\Fetchers\OfferFetcher), run in this order. Migros and Coop are
     // not possible within the rules (AGENTS.md).
-    'fetchers' => [],
+    'fetchers' => [
+        DennerFetcher::class,
+    ],
 
     // Never a browser user agent: shops can see and block this reader.
     'user_agent' => 'NarrenEinkauf/1.0 (+https://shoppinglist.narrenhaus.ch; offers reader)',
