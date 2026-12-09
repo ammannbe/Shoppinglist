@@ -1,5 +1,6 @@
 <?php
 
+use App\Offers\Fetchers\AldiFetcher;
 use App\Offers\Fetchers\DennerFetcher;
 
 /*
@@ -12,6 +13,7 @@ return [
     // not possible within the rules (AGENTS.md).
     'fetchers' => [
         DennerFetcher::class,
+        AldiFetcher::class,
     ],
 
     // Never a browser user agent: shops can see and block this reader.
