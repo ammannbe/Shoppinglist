@@ -481,6 +481,7 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
         },
 
         clearPantry() {
+            if (!confirm(this.$t('Remove everything you have at home from the planner?'))) return;
             this.pantry = [];
         },
 
