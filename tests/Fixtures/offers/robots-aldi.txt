@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /tools
+Disallow: /*?q=
+Allow: /*?page=*
+
+Sitemap: https://www.aldi-suisse.ch/de/sitemap.xml

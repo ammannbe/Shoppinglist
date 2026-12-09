@@ -1,0 +1,29 @@
+{
+ "items": [
+  {
+   "kind": "product",
+   "name": "Bohnen",
+   "nameSubline": "Herkunft siehe Verpackung, 500 g",
+   "price": 1.79,
+   "insteadPriceText": "statt 2.30",
+   "discount_text": "22%",
+   "promotionLabel": "03.12.–09.12.2026",
+   "_tracking_item_brand": ""
+  },
+  {
+   "kind": "product",
+   "name": "Eisbergsalat",
+   "nameSubline": "Herkunft siehe Verpackung, 1 Stück",
+   "price": 0.89,
+   "insteadPriceText": "statt 1.50",
+   "discount_text": "40%",
+   "promotionLabel": "03.12.–09.12.2026",
+   "_tracking_item_brand": ""
+  }
+ ],
+ "stats": {
+  "totalResults": 6,
+  "totalPages": 2,
+  "currentPage": 2
+ }
+}

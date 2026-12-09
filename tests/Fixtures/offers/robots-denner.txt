@@ -1,0 +1,15 @@
+# START nuxt-robots (indexable)
+User-agent: *
+Allow: /
+Disallow: /headless-brick-preview/
+Disallow: /de/checkout
+Disallow: /fr/checkout
+Disallow: /it/checkout
+Disallow: /de/shopping-list
+Disallow: /fr/shopping-list
+Disallow: /it/shopping-list
+Disallow: */open-id-connect-/auth?_target*
+Disallow: */open-id-connect-/register?_target*
+
+Sitemap: https://www.denner.ch/sitemap.xml
+# END nuxt-robots
