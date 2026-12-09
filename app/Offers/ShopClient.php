@@ -8,6 +8,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use Throwable;
 
 /**
  * HTTP for one shop and run, with the rules every fetcher has to follow: the honest user agent,
@@ -52,6 +53,67 @@ class ShopClient
     public function postJson(string $url, array $json, array $headers = []): Response
     {
         return $this->send('POST', $url, $json, $headers);
+    }
+
+    /**
+     * Downloads a large file (a PDF flyer) straight into `$path`, never into memory: the same rules
+     * as every request, but the timeout `offers.download_timeout`, at most `offers.max_download_bytes`
+     * and no retry (a second download of a big file is not worth it). Returns false if the file does
+     * not exist (404, e.g. not published yet).
+     *
+     * @param  array<string, string>  $headers
+     */
+    public function download(string $url, string $path, array $headers = []): bool
+    {
+        $robots = $this->robotsFor($url);
+        $parts = parse_url($url);
+        if (! $robots->allows($parts['path'] ?? '/')) {
+            throw new FetchFailed("robots.txt disallows {$url}, skipped.");
+        }
+
+        $max = (int) config('offers.max_download_bytes');
+        $tooLarge = fn () => new FetchFailed('The file is larger than '.round($max / 1048576)." MB ({$url}), skipped.");
+        $this->beforeRequest($robots->crawlDelay);
+        try {
+            $response = $this->http()
+                ->timeout((int) config('offers.download_timeout'))
+                ->withHeaders($headers)
+                ->sink($path)
+                ->withOptions([
+                    'on_headers' => function ($response) use ($max, $tooLarge) {
+                        if ((int) $response->getHeaderLine('Content-Length') > $max) {
+                            throw $tooLarge();
+                        }
+                    },
+                    'progress' => function ($total, $downloaded) use ($max, $tooLarge) {
+                        if ($downloaded > $max) {
+                            throw $tooLarge();
+                        }
+                    },
+                ])
+                ->get($url);
+        } catch (Throwable $exception) {
+            // Guzzle wraps an exception of the size checks (on_headers, progress) one or two levels deep.
+            for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
+                if ($cause instanceof FetchFailed) {
+                    throw $cause;
+                }
+            }
+            throw new FetchFailed("No answer from {$url} (".class_basename($exception).').');
+        }
+
+        if ($response->status() === 404) {
+            return false;
+        }
+        $this->guardBlocked($url, $response);
+        if (! $response->successful()) {
+            throw new FetchFailed("HTTP {$response->status()} for {$url}.");
+        }
+        if (filesize($path) > $max) {
+            throw $tooLarge();
+        }
+
+        return true;
     }
 
     /**
