@@ -830,5 +830,14 @@
     "News by push": "Neuigkeiten per Push",
     "Get news as push notification.": "Erhalte Neuigkeiten als Push-Benachrichtigung.",
     "Vegetarian & substitutes": "Vegi & Ersatzprodukte",
-    "This can take up to 2 minutes, keep the app open. (:time)": "Das kann bis zu 2 Minuten dauern, lass die App offen. (:time)"
+    "This can take up to 2 minutes, keep the app open. (:time)": "Das kann bis zu 2 Minuten dauern, lass die App offen. (:time)",
+    "How the week planner works": "So funktioniert die Wochenplanung",
+    "Offers: tick what interests you this week.": "Aktionen: Hake an, was dich diese Woche interessiert.",
+    "At home: add what you already have (optional).": "Zu Hause: Gib an, was du schon hast (optional).",
+    "Recipes: let the AI suggest recipes and plan the ones you like.": "Rezepte: Lass dir Rezepte vorschlagen und plane die passenden ein.",
+    "List: the ingredients of the planned recipes go onto your shopping list.": "Liste: Die Zutaten der geplanten Rezepte kommen auf deine Einkaufsliste.",
+    "Your progress is kept, also on your other devices.": "Dein Stand bleibt gespeichert, auch auf deinen anderen Geräten.",
+    "Tick the offers that interest you, or tap “All” at your shop. The recipe suggestions are built on them.": "Hake die Aktionen an, die dich interessieren, oder tippe bei deinem Laden auf «Alle». Darauf bauen die Rezeptvorschläge auf.",
+    "Select all of :shops": "Alle von :shops auswählen",
+    "No offers yet. Read some below, or skip this step: your own recipes work without offers.": "Noch keine Aktionen. Lies unten welche ein oder überspringe den Schritt: Eigene Rezepte gehen auch ohne Aktionen."
 }

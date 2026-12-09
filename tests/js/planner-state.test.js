@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    allowedStep, builtRecipe, linkImportedSuggestions, migrateState, newSuggestions, plannerSelection, recipePayload, rejectSuggestion, REJECTED_LIMIT,
+    allowedStep, builtRecipe, FAVOURITE_SHOPS_LIMIT, favouriteShops, favouritesFirst, linkImportedSuggestions, migrateState, newSuggestions, plannerSelection, recipePayload, rejectSuggestion, REJECTED_LIMIT,
     remoteIsNewer, selectedOfferIds, stepAllowed, stepTrail, suggestionExclude, suggestionRequest, SYNCED_KEYS, syncedState, queueUsed, unbuiltRecipes,
     withoutPlanned, withoutUsed,
 } from '../../resources/js/planner-state.js';
@@ -274,5 +274,34 @@ describe('used recipes queue', () => {
         ];
         expect(withoutUsed(planned, queue).map((recipe) => recipe.id)).toEqual(['r2', 'r3']);
         expect(withoutUsed(planned, []).map((recipe) => recipe.id)).toEqual(['r1', 'r2', 'r3']);
+    });
+});
+
+describe('favouriteShops', () => {
+    it('puts the shops of the selected offers first and keeps the earlier ones', () => {
+        expect(favouriteShops(['C', 'D'], [{ store: 'L' }, { store: 'D' }, { store: 'L' }])).toEqual(['L', 'D', 'C']);
+    });
+
+    it('leaves out offers without shop and keeps the favourites without a selection', () => {
+        expect(favouriteShops(['M'], [{ store: null }, {}])).toEqual(['M']);
+        expect(favouriteShops(null, [])).toEqual([]);
+    });
+
+    it('keeps at most FAVOURITE_SHOPS_LIMIT shops', () => {
+        const many = Array.from({ length: FAVOURITE_SHOPS_LIMIT + 3 }, (_, index) => ({ store: `S${index}` }));
+        expect(favouriteShops(['old'], many)).toHaveLength(FAVOURITE_SHOPS_LIMIT);
+    });
+});
+
+describe('favouritesFirst', () => {
+    const groups = [{ store: 'A' }, { store: 'C' }, { store: 'D' }, { store: 'L' }, { store: '' }];
+
+    it('lists the favourite shops first in their order, the others keep theirs', () => {
+        expect(favouritesFirst(groups, ['L', 'C']).map((group) => group.store)).toEqual(['L', 'C', 'A', 'D', '']);
+    });
+
+    it('keeps the order without favourites and ignores unknown ones', () => {
+        expect(favouritesFirst(groups, []).map((group) => group.store)).toEqual(['A', 'C', 'D', 'L', '']);
+        expect(favouritesFirst(groups, ['X']).map((group) => group.store)).toEqual(['A', 'C', 'D', 'L', '']);
     });
 });

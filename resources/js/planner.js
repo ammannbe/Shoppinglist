@@ -5,7 +5,7 @@ import { offerReader } from './offers.js';
 import { closeDialogThen } from './layers.js';
 import { offerMatches, shortDate, uuid7 } from './helpers.js';
 import {
-    allowedStep, builtRecipe, linkImportedSuggestions, migrateState, newSuggestions, plannerSelection, queueUsed, recipePayload, rejectSuggestion, remoteIsNewer,
+    allowedStep, builtRecipe, favouriteShops, favouritesFirst, linkImportedSuggestions, migrateState, newSuggestions, plannerSelection, queueUsed, recipePayload, rejectSuggestion, remoteIsNewer,
     selectedOfferIds, STEPS, stepAllowed, stepTrail, suggestionRequest, SYNCED_KEYS, syncedState, unbuiltRecipes, withoutPlanned, withoutUsed,
 } from './planner-state.js';
 import { mergePantry, pantryEntries } from './pantry.js';
@@ -30,12 +30,17 @@ const OWNER_KEY = 'shoppinglist.owner';
 const PLANNED_KEY = 'shoppinglist.planned';
 // Recipes whose items were added to a list, "used" not sent yet ([{ ids, added_at }], device only).
 const USED_KEY = 'shoppinglist.planned-used';
+// Shops the user took offers from (tags, most recent first, device only): listed first in step 1,
+// "Select all of my shops" ticks their offers.
+const SHOPS_KEY = 'shoppinglist.planner-shops';
+// Short intro above the steps, dismissed once per device.
+const INTRO_KEY = 'shoppinglist.planner-intro';
 const PUSH_DELAY = 1000;
 const api = createApi();
 
 /** Logout or another account: the planner state of this device is removed with the local data. */
 export function clearPlannerState() {
-    [STORAGE_KEY, SYNC_KEY, STEP_KEY, PLANNED_KEY, USED_KEY].forEach((key) => localStorage.removeItem(key));
+    [STORAGE_KEY, SYNC_KEY, STEP_KEY, PLANNED_KEY, USED_KEY, SHOPS_KEY].forEach((key) => localStorage.removeItem(key));
 }
 
 let sendingUsed = null;
@@ -165,6 +170,10 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
         savedOffers: null,
         // Search in step 1 (device only, not synced): filters the offers by name and brand.
         offerSearch: '',
+        // Favourite shops (device only, SHOPS_KEY).
+        favouriteShops: readJson(SHOPS_KEY, []),
+        // Intro above the steps until dismissed (device only).
+        intro: localStorage.getItem(INTRO_KEY) === null,
         // Planned recipes (saved, not on a list yet), the list is built from them.
         planned: readJson(PLANNED_KEY, []),
         // Ingredients already open on the target list, asked before adding (null: not asked).
@@ -289,6 +298,11 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
             } else {
                 navigate(target, { trail: stepTrail(this.step, step).map((each) => `#/planner/${each}`) });
             }
+        },
+
+        dismissIntro() {
+            this.intro = false;
+            localStorage.setItem(INTRO_KEY, '1');
         },
 
         startOver() {
@@ -434,7 +448,25 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
          * "All"/"None" of a shop apply to the shown offers.
          */
         get offerGroups() {
-            return groupByStore((this.savedOffers ?? []).filter((offer) => offerMatches(offer, this.offerSearch)));
+            return favouritesFirst(groupByStore((this.savedOffers ?? []).filter((offer) => offerMatches(offer, this.offerSearch))), this.favouriteShops);
+        },
+
+        /** Favourite shops that have offers in the pool (step 1 shortcut). */
+        get favouriteGroups() {
+            const groups = groupByStore(this.savedOffers ?? []);
+
+            return this.favouriteShops.map((tag) => groups.find((group) => group.store === tag)).filter(Boolean);
+        },
+
+        /** Ticks all offers of the favourite shops. */
+        selectFavourites() {
+            this.selectOffers(this.favouriteGroups.flatMap((group) => group.offers), true);
+        },
+
+        /** The shops of the selected offers become favourites (when they are used). */
+        rememberShops() {
+            this.favouriteShops = favouriteShops(this.favouriteShops, this.selectedOffers);
+            localStorage.setItem(SHOPS_KEY, JSON.stringify(this.favouriteShops));
         },
 
         selectedIn(group) {
@@ -536,6 +568,7 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
          * recipes are left out ("Remove found recipes" starts afresh).
          */
         async suggest() {
+            this.rememberShops();
             await this.run('suggest', this.$t('Looking for recipes …'), async () => {
                 const shown = this.suggestions.length > 0;
                 const result = await api.post('/planner/suggestions', {
@@ -770,6 +803,7 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
                 }
             }
             this.mergeCount = null;
+            this.rememberShops();
             const listId = await addItems(this.target, this.listName.trim() || this.$t('Shopping list'), items, Boolean(merge));
             // The recipes are on a list now: no longer planned here at once, the server is told
             // (queued, sent again if offline or failed).

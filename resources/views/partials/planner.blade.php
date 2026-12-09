@@ -33,6 +33,20 @@
         </button>
     </nav>
 
+    {{-- Short intro for the first visits, dismissed once per device --}}
+    <section x-show="intro" x-cloak class="relative rounded-xl border border-emerald-200 bg-emerald-50 p-4 pr-12 text-sm text-emerald-950" :aria-label="$t('How the week planner works')">
+        <h2 class="font-semibold" x-text="$t('How the week planner works')"></h2>
+        <ol class="mt-2 list-decimal space-y-1 pl-5">
+            <li x-text="$t('Offers: tick what interests you this week.')"></li>
+            <li x-text="$t('At home: add what you already have (optional).')"></li>
+            <li x-text="$t('Recipes: let the AI suggest recipes and plan the ones you like.')"></li>
+            <li x-text="$t('List: the ingredients of the planned recipes go onto your shopping list.')"></li>
+        </ol>
+        <p class="mt-2 text-emerald-900" x-text="$t('Your progress is kept, also on your other devices.')"></p>
+        <button type="button" class="button mt-3" @click="dismissIntro()" x-text="$t('Got it')"></button>
+        <button type="button" class="icon-button absolute right-2 top-2 text-emerald-900 hover:bg-emerald-100" @click="dismissIntro()" :aria-label="$t('Close')" :title="$t('Close')">✕</button>
+    </section>
+
     <div x-show="step === 'recipes' && recipes && !recipes.connected" class="notice flex flex-wrap items-center justify-between gap-3">
         <span x-text="$t('Connect :name to get your own recipes suggested and to save new ones there.', { name: recipes?.name })"></span>
         <a href="/recipes/connect?from=planner" data-online class="button-secondary shrink-0 text-sm" x-text="$t('Connect')"></a>
@@ -55,6 +69,15 @@
 
         {{-- All offers of the pool per shop: collapsible, tick the ones to use (new ones are not ticked).
             The search (device only) shows the matching offers, their shops open; "All"/"None" apply to the shown ones. --}}
+        {{-- Nothing ticked yet (new users, after "Start over", the automatically imported offers of the week) --}}
+        <div x-show="savedOffers?.length && !selectedIds.length && !searchingOffers" class="space-y-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
+            <p x-text="$t('Tick the offers that interest you, or tap “All” at your shop. The recipe suggestions are built on them.')"></p>
+            <button type="button" x-show="favouriteGroups.length" class="button w-full" @click="selectFavourites()"
+                x-text="$t('Select all of :shops', { shops: favouriteGroups.map((group) => storeLabel(group.store)).join(', ') })"></button>
+        </div>
+        <p x-show="savedOffers !== null && !savedOffers.length && busyKey !== 'saved'" class="text-sm text-stone-600"
+            x-text="$t('No offers yet. Read some below, or skip this step: your own recipes work without offers.')"></p>
+
         <div x-show="savedOffers?.length" class="space-y-2">
             <div class="relative">
                 <input x-model="offerSearch" type="search" class="field w-full pr-10 [&::-webkit-search-cancel-button]:hidden" autocomplete="off"

@@ -269,3 +269,36 @@ export function withoutUsed(planned, queue) {
     return (planned ?? []).filter((recipe) => !addedAt.has(recipe.id)
         || (recipe.planned_at != null && Date.parse(recipe.planned_at) > addedAt.get(recipe.id)));
 }
+
+/** Favourite shops remembered on the device (tags, most recent first). */
+export const FAVOURITE_SHOPS_LIMIT = 8;
+
+/**
+ * Favourite shops after a change of the offer selection: the shops with selected offers come
+ * first (in the given order), then the earlier favourites; offers without shop are left out.
+ *
+ * @param {string[]} favourites earlier favourites (tags)
+ * @param {object[]} selected selected offers ({ store })
+ * @returns {string[]}
+ */
+export function favouriteShops(favourites, selected) {
+    const now = (selected ?? []).map((offer) => offer.store).filter(Boolean);
+
+    return [...new Set([...now, ...(favourites ?? [])])].slice(0, FAVOURITE_SHOPS_LIMIT);
+}
+
+/**
+ * Shop groups of step 1 with the favourite shops first (in their order), the others keep their
+ * order (by tag, offers without shop last).
+ *
+ * @param {{ store: string }[]} groups
+ * @param {string[]} favourites
+ */
+export function favouritesFirst(groups, favourites) {
+    const rank = new Map((favourites ?? []).map((tag, index) => [tag, index]));
+    const at = (group) => rank.get(group.store) ?? Infinity;
+
+    return groups.map((group, index) => ({ group, index }))
+        .sort((a, b) => (at(a.group) - at(b.group)) || (a.index - b.index))
+        .map(({ group }) => group);
+}
