@@ -11,6 +11,8 @@ import {
 import { mergePantry, pantryEntries } from './pantry.js';
 import { listRecipes } from './recipe-links.js';
 import { requests } from './requests.js';
+import { servingsCheck } from './servings-check.js';
+import { defaultWanted, servingsInfo } from './servings.js';
 
 // Week planner (#/planner/<step>): offers (screenshots, PDFs, text) and pantry photos are read
 // by the AI on the server, recipes come from the connected recipe app and/or the AI; planning a
@@ -190,6 +192,7 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
         ownTimer: null,
         ...requests(),
         ...offerReader(),
+        ...servingsCheck(),
 
         init() {
             syncedJson = JSON.stringify(syncedState(this));
@@ -582,8 +585,9 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
                     ...suggestionRequest(this),
                 });
                 // Not saved until planned (or imported into the recipe app).
+                // Own recipes of a batch (Blech, Form …) start with one batch, not the planner's servings.
                 const added = newSuggestions(result.suggestions, this).map((suggestion) => ({
-                    ...suggestion, servings: Number(this.servings) || 4, savedUrl: null,
+                    ...suggestion, servings: defaultWanted(servingsInfo(suggestion), this.servings), savedUrl: null,
                 }));
                 this.suggestions = [...this.suggestions, ...added];
                 this.warning = shown && !added.length ? this.$t('No further recipes found.') : result.warning;
@@ -647,7 +651,7 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
 
         /** Plans a recipe of the recipe app found by name. */
         async planOwn(recipe) {
-            await this.plan({ uses_offers: [], uses_pantry: [], uses_season: [], ...recipe, servings: Number(this.servings) || 4 });
+            await this.plan({ uses_offers: [], uses_pantry: [], uses_season: [], ...recipe, servings: defaultWanted(servingsInfo(recipe), this.servings) });
         },
 
         /** Plans the typed name as own dish: the AI then creates its ingredients and preparation (plan()). */
@@ -786,6 +790,11 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
         /** Planned recipes no items were built from yet (they stay planned until the items are added). */
         get unbuilt() {
             return unbuiltRecipes(this.planned, this.builtRecipes);
+        },
+
+        /** Servings of a recipe whose items were built already stay (servings-check.js). */
+        servingsLocked(recipe) {
+            return Boolean(recipe.id && this.isBuilt(recipe));
         },
 
         /** Whether items were built from the recipe (shown at the planned recipes). */

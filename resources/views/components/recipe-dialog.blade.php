@@ -14,7 +14,7 @@
                         <span class="rounded-full px-2 py-0.5"
                             :class="$recipeSource(detail.source).badge"
                             x-text="$recipeSource(detail.source).label"></span>
-                        <span x-show="detail.servings" class="text-stone-500" x-text="$t(':count servings', { count: detail.servings })"></span>
+                        <span x-show="detail.servings" class="text-stone-500" x-text="servingsText(detail)"></span>
                         <span x-show="detail.category" class="text-stone-500" x-text="detail.category"></span>
                     </div>
                     {{ $meta ?? '' }}
@@ -24,6 +24,8 @@
 
             <div class="space-y-4 px-5 py-4 text-sm">
                 {{ $linked ?? '' }}
+                {{-- Own recipes: the recipe's base and the wanted servings (checked, editable) --}}
+                <x-servings-check recipe="detail" />
                 <p x-show="detail.reason" class="text-stone-600" x-text="detail.reason"></p>
                 <div x-show="detail.uses_offers?.length || detail.uses_pantry?.length || detail.uses_season?.length" class="space-y-1 text-xs">
                     {{-- Saved recipes: the offers of the day it was planned --}}

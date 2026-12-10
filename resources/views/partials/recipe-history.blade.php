@@ -44,7 +44,7 @@
                                         :class="progress(recipe).done === progress(recipe).total ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'"
                                         x-text="$t(':done/:total done', progress(recipe))"></span>
                                 </span>
-                                <span class="mt-0.5 block truncate text-sm text-stone-500" x-text="[date(recipe.updated_at), recipe.servings ? $t(':count servings', { count: recipe.servings }) : null, recipe.reason].filter(Boolean).join(' · ')"></span>
+                                <span class="mt-0.5 block truncate text-sm text-stone-500" x-text="[date(recipe.updated_at), servingsText(recipe), recipe.reason].filter(Boolean).join(' · ')"></span>
                             </span>
                             <span class="shrink-0 text-stone-400" aria-hidden="true">›</span>
                         </button>

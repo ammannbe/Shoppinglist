@@ -6,6 +6,7 @@ import { currentSelection, sendUsedRecipes } from './planner.js';
 import { needsDishDetails } from './planner-state.js';
 import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.js';
 import { requests } from './requests.js';
+import { servingsCheck } from './servings-check.js';
 
 // Recipes tab (#/recipes, PlannedRecipeController): planner suggestions the user planned or put
 // on a shopping list, in two groups: planned (the planner builds the next list from them) and on
@@ -46,6 +47,7 @@ export function recipeHistory({ open: openTab, replace }) {
 
     return {
         ...requests(),
+        ...servingsCheck(),
         recipes: cached ?? [],
         loaded: cached !== null,
         // Recipe shown in the dialog (all details and actions).

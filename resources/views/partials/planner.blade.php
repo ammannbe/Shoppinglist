@@ -310,11 +310,13 @@
                             <span x-show="suggestion.uses_pantry?.length" class="block text-xs text-emerald-800" x-text="$t('At home') + ': ' + (suggestion.uses_pantry ?? []).join(', ')"></span>
                             <span x-show="suggestion.uses_season?.length" class="block text-xs text-lime-800" x-text="$t('In season') + ': ' + (suggestion.uses_season ?? []).join(', ')"></span>
                         </button>
-                        <label class="w-16 shrink-0 text-center">
+                        {{-- Own recipes with the recipe app's servings: checked below (x-servings-check) --}}
+                        <label x-show="!servingsInfo(suggestion)" class="w-16 shrink-0 text-center">
                             <span class="block text-xs text-stone-500" x-text="$t('Servings')"></span>
                             <input x-model.number="suggestion.servings" type="number" min="1" max="20" inputmode="numeric" class="field w-full px-2 text-center text-sm">
                         </label>
                     </div>
+                    <div class="mt-3"><x-servings-check recipe="suggestion" /></div>
                     <div class="mt-3 flex justify-end gap-2">
                         <button type="button" class="button-secondary min-h-11 px-3 py-1.5 text-sm text-stone-600" :disabled="busy" @click="reject(suggestion)"
                             :aria-label="$t('Reject “:name”', { name: suggestion.name })" x-text="$t('Reject')"></button>

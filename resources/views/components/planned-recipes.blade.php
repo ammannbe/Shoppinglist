@@ -10,8 +10,10 @@
             <li class="flex flex-wrap items-center gap-x-1 pl-3">
                 <button type="button" class="min-h-11 min-w-0 flex-1 py-2 text-left" @click="openDetail(recipe)" :aria-label="$t('Show “:name”', { name: recipe.name })">
                     <span class="block truncate font-medium" x-text="recipe.name"></span>
+                    {{-- The recipe's servings look wrong and are not confirmed: checked in the dialog --}}
+                    <span x-show="servingsWarning(recipe)" class="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900" x-text="$t('Check servings')"></span>
                     <span class="block truncate text-xs text-stone-500"
-                        x-text="[$recipeSource(recipe.source).label, recipe.servings ? $t(':count servings', { count: recipe.servings }) : null, isBuilt(recipe) ? $t('Ingredients created') : null, needsDetails(recipe) && busyKey !== `details:${recipe.id}` ? $t('No ingredients yet') : null].filter(Boolean).join(' · ')"></span>
+                        x-text="[$recipeSource(recipe.source).label, servingsText(recipe), isBuilt(recipe) ? $t('Ingredients created') : null, needsDetails(recipe) && busyKey !== `details:${recipe.id}` ? $t('No ingredients yet') : null].filter(Boolean).join(' · ')"></span>
                 </button>
                 <x-spinner x-show="busyKey === `unplan:${recipe.id}`" />
                 <button type="button" class="icon-button shrink-0 text-stone-400" :disabled="busy" @click="unplan(recipe)"

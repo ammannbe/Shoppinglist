@@ -857,5 +857,18 @@
     "Creating ingredients and preparation …": "Zutaten und Zubereitung werden erstellt …",
     "Create ingredients and preparation": "Zutaten und Zubereitung erstellen",
     "Ingredients and preparation of this dish are not created yet.": "Zutaten und Zubereitung dieses Gerichts sind noch nicht erstellt.",
-    "No ingredients yet": "Noch ohne Zutaten"
+    "No ingredients yet": "Noch ohne Zutaten",
+    "servings": "Portionen",
+    "(about :count pieces)": "(ca. :count Stücke)",
+    "Recipe made for": "Rezept gerechnet für",
+    "Recipe makes": "Rezept ergibt",
+    "You need": "Du brauchst",
+    "Please check: the recipe gives no servings. How many is it for?": "Bitte prüfen: Das Rezept gibt keine Portionen an. Für wie viele ist es?",
+    "Please check: the recipe says :count serving. Is that right?": "Bitte prüfen: Das Rezept gibt :count Portion an. Stimmt das?",
+    "Please check: the recipe says :count servings. Is that right?": "Bitte prüfen: Das Rezept gibt :count Portionen an. Stimmt das?",
+    "Baking recipe (:unit): planned in whole units, not in servings.": "Backrezept (:unit): Geplant wird in ganzen Einheiten, nicht in Portionen.",
+    "Ingredients × :factor": "Zutaten × :factor",
+    "That is right": "Stimmt so",
+    "Correct in :name": "In :name korrigieren",
+    "Check servings": "Portionen prüfen"
 }
