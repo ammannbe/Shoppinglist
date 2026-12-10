@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    allowedStep, builtRecipe, FAVOURITE_SHOPS_LIMIT, favouriteShops, favouritesFirst, linkImportedSuggestions, migrateState, newSuggestions, plannerSelection, recipePayload, rejectSuggestion, REJECTED_LIMIT,
+    allowedStep, builtRecipe, FAVOURITE_SHOPS_LIMIT, favouriteShops, favouritesFirst, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerSelection, recipePayload, rejectSuggestion, REJECTED_LIMIT,
     remoteIsNewer, selectedOfferIds, stepAllowed, stepTrail, suggestionExclude, suggestionRequest, SYNCED_KEYS, syncedState, queueUsed, unbuiltRecipes,
     withoutPlanned, withoutUsed,
 } from '../../resources/js/planner-state.js';
@@ -303,5 +303,26 @@ describe('favouritesFirst', () => {
     it('keeps the order without favourites and ignores unknown ones', () => {
         expect(favouritesFirst(groups, []).map((group) => group.store)).toEqual(['A', 'C', 'D', 'L', '']);
         expect(favouritesFirst(groups, ['X']).map((group) => group.store)).toEqual(['A', 'C', 'D', 'L', '']);
+    });
+});
+
+describe('needsDishDetails', () => {
+    const dish = { id: '0190a0b0-0000-7000-8000-000000000001', source: 'custom', name: 'Risotto' };
+    const details = { ingredients: [{ amount: 300, unit: 'g', name: 'Risottoreis' }], instructions: '1. Kochen.' };
+
+    it('offers to create the details of a saved typed dish without them', () => {
+        expect(needsDishDetails(dish)).toBe(true);
+        expect(needsDishDetails({ ...dish, ingredients: details.ingredients })).toBe(true);
+        expect(needsDishDetails({ ...dish, instructions: '  ' })).toBe(true);
+        expect(needsDishDetails({ ...dish, ...details })).toBe(false);
+    });
+
+    it('leaves other recipes, unsaved and read only ones alone', () => {
+        expect(needsDishDetails({ ...dish, source: 'ai' })).toBe(false);
+        expect(needsDishDetails({ ...dish, source: 'recipes' })).toBe(false);
+        expect(needsDishDetails({ ...dish, id: undefined })).toBe(false);
+        expect(needsDishDetails({ ...dish, shared: true })).toBe(false);
+        expect(needsDishDetails({ ...dish, unavailable: true })).toBe(false);
+        expect(needsDishDetails(null)).toBe(false);
     });
 });
