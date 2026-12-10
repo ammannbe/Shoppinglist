@@ -86,12 +86,8 @@ Route::middleware('auth')->group(function () {
             'emails' => $request->user()->announcement_emails ?? AnnouncementDispatcher::EMAILS_MAINTENANCE,
         ] : null,
         // The connected recipe app, null when not configured.
-        'recipes' => RecipesClient::enabled() ? [
-            'name' => config('services.recipes.name'),
-            'url' => config('services.recipes.url'),
-            'connected' => RecipesClient::connected($request->user()),
-            'account' => $request->user()->recipes_connection['account'] ?? null,
-        ] : null,
+        // `expired`: the recipe app refused the refresh token, the settings and the planner ask to connect again.
+        'recipes' => RecipesClient::state($request->user()),
     ])->name('me');
     Route::put('preferences', [PreferenceController::class, 'update'])->name('preferences.update');
 

@@ -110,7 +110,8 @@ class PlannerController extends Controller
             ];
 
             // Not saved: the user saves the ones to keep (POST /planned-recipes), the ones a list is built from are saved then.
-            return ['suggestions' => $suggestions, 'warning' => $warning];
+            // `recipe_app`: the device updates its connection state (it may have ended meanwhile).
+            return ['suggestions' => $suggestions, 'warning' => $warning, 'recipe_app' => RecipesClient::state($user)];
         });
     }
 
@@ -127,7 +128,9 @@ class PlannerController extends Controller
                     try {
                         $details = $this->recipes->get($user, '/api/recipes/'.$recipe['recipe_id'], ['servings' => $recipe['servings']])['data'] ?? [];
                     } catch (RecipesException $e) {
-                        throw new AiException(__('The recipes of :name could not be loaded.', ['name' => config('services.recipes.name')]), previous: $e);
+                        throw new AiException(RecipesClient::connected($user)
+                            ? __('The recipes of :name could not be loaded.', ['name' => config('services.recipes.name')])
+                            : $this->reconnectMessage($user), previous: $e);
                     }
                     $loaded[$index] = $details['ingredients'] ?? [];
                     $recipes[$index] = ['name' => $details['name'] ?? $recipe['name'], 'servings' => $recipe['servings']];
@@ -181,13 +184,16 @@ class PlannerController extends Controller
         $name = config('services.recipes.name');
 
         if (! RecipesClient::connected($user)) {
-            return response()->json(['message' => __('Connect :name first.', ['name' => $name])], 409);
+            return $this->notConnected($user);
         }
 
         try {
             $found = $this->recipes->post($user, '/api/recipes/search', ['query' => trim($data['query']), 'limit' => 20])['data'] ?? [];
         } catch (RecipesException|ConnectionException $e) {
             report($e);
+            if (! RecipesClient::connected($user)) {
+                return $this->notConnected($user);
+            }
 
             return response()->json(['message' => __('The recipes of :name could not be loaded.', ['name' => $name])], 502);
         }
@@ -230,7 +236,7 @@ class PlannerController extends Controller
         $user = $request->user();
 
         try {
-            $result = $this->recipes->post($request->user(), '/api/recipe-drafts', [
+            $result = $this->recipes->post($user, '/api/recipe-drafts', [
                 'name' => $data['name'],
                 // Required by the import format; an unknown category is matched in the import wizard.
                 'category' => filled($data['category'] ?? null) ? $data['category'] : __('Recipe ideas'),
@@ -241,6 +247,9 @@ class PlannerController extends Controller
             ]);
         } catch (RecipesException $e) {
             report($e);
+            if (! RecipesClient::connected($user)) {
+                return $this->notConnected($user);
+            }
 
             return response()->json(['message' => __('The recipe could not be handed over to :name.', ['name' => config('services.recipes.name')])], 502);
         }
@@ -330,8 +339,11 @@ class PlannerController extends Controller
             $found = collect($found)->unique('id')->values()->all();
         } catch (RecipesException $e) {
             report($e);
+            $warning = RecipesClient::connected($user)
+                ? __('The recipes of :name could not be loaded.', ['name' => config('services.recipes.name')])
+                : $this->reconnectMessage($user);
 
-            return [[], [], __('The recipes of :name could not be loaded.', ['name' => config('services.recipes.name')]), $foods];
+            return [[], [], $warning, $foods];
         }
 
         $foodNames = array_column($foods, 'name', 'id');
@@ -371,8 +383,28 @@ class PlannerController extends Controller
         try {
             return response()->json($work());
         } catch (AiException $e) {
-            return response()->json(['message' => __($e->getMessage())], 503);
+            $user = request()->user();
+
+            return response()->json(['message' => __($e->getMessage()), 'recipe_app' => $user ? RecipesClient::state($user) : null], 503);
         }
+    }
+
+    /**
+     * Not connected (never, disconnected, or the recipe app refused the refresh token): the device
+     * gets the current state with it (`recipe_app`) and shows "Connect" instead of a stale "connected".
+     */
+    private function notConnected($user): JsonResponse
+    {
+        return response()->json(['message' => $this->reconnectMessage($user), 'recipe_app' => RecipesClient::state($user)], 409);
+    }
+
+    private function reconnectMessage($user): string
+    {
+        $name = config('services.recipes.name');
+
+        return (RecipesClient::state($user)['expired'] ?? false)
+            ? __('The connection to :name has expired. Please connect again.', ['name' => $name])
+            : __('Connect :name first.', ['name' => $name]);
     }
 
     private function language(): string
