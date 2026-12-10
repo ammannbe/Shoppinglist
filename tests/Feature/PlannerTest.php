@@ -6,6 +6,7 @@ use App\Ai\Assistant;
 use App\Http\Controllers\OfferController;
 use App\Models\PlannedRecipe;
 use App\Models\User;
+use App\Recipes\RecipesClient;
 use App\Recipes\RecipesException;
 use App\Support\Seasons;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -814,8 +815,9 @@ class PlannerTest extends TestCase
         Http::fake(['recipes.test/*' => Http::sequence()->push([], 401)->push(['error' => 'invalid_grant'], 400)]);
         $this->actingAs($user)->postJson('/planner/recipes', [
             'name' => 'X', 'servings' => 1, 'instructions' => 'y', 'ingredients' => [['name' => 'Eier']],
-        ])->assertStatus(502);
-        $this->assertNull($user->fresh()->recipes_connection);
+        ])->assertStatus(409)->assertJsonPath('recipe_app.expired', true);
+        $this->assertFalse(RecipesClient::connected($user->fresh()));
+        $this->assertArrayNotHasKey('refresh_token', $user->fresh()->recipes_connection);
     }
 
     public function test_a_connection_encrypted_with_another_key_reads_as_not_connected(): void

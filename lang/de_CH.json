@@ -850,5 +850,8 @@
     "Name of the new list": "Name der neuen Liste",
     "Remove “:name” from your recipes? Items on your lists keep the name.": "«:name» aus deinen Rezepten entfernen? Einträge auf deinen Listen behalten den Namen.",
     "Remove all recipes, also the :count planned ones?": "Alle Rezepte entfernen, auch die :count geplanten?",
-    "Open the week planner": "Zur Wochenplanung"
+    "Open the week planner": "Zur Wochenplanung",
+    "The connection to :name has expired. Please connect again.": "Die Verbindung mit :name ist abgelaufen. Bitte verbinde dich erneut.",
+    "The connection to :name has expired.": "Die Verbindung mit :name ist abgelaufen.",
+    "Connect again": "Erneut verbinden"
 }
