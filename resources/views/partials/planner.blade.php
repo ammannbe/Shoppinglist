@@ -246,7 +246,7 @@
         {{-- Planned recipes (saved; the list is built from them) --}}
         <x-planned-recipes />
 
-        {{-- Own recipe: one of the recipe app found by name, or the typed name as own dish (the AI adds its ingredients for the list) --}}
+        {{-- Own recipe: one of the recipe app found by name, or the typed name as own dish (the AI creates its ingredients and preparation when planned) --}}
         <details class="group/own rounded-lg border border-stone-200 bg-white" :open="ownQuery !== ''">
             <summary class="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span class="font-medium" x-text="$t('Add your own recipe')"></span>
@@ -279,7 +279,7 @@
                     <li class="flex items-center gap-2 py-1.5 pl-3 pr-1.5">
                         <span class="min-w-0 flex-1">
                             <span class="block truncate text-sm font-medium" x-text="ownQuery.trim()"></span>
-                            <span class="block text-xs text-stone-500" x-text="$t('Own dish, the AI adds the ingredients')"></span>
+                            <span class="block text-xs text-stone-500" x-text="$t('Own dish, the AI writes ingredients and preparation')"></span>
                         </span>
                         <button type="button" class="button-secondary inline-flex shrink-0 items-center gap-2 px-3 py-1.5 text-sm" :disabled="busy" @click="planCustom()"
                             :aria-label="$t('Plan “:name”', { name: ownQuery.trim() })">

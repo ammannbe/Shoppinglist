@@ -5,7 +5,7 @@ import { offerReader } from './offers.js';
 import { closeDialogThen } from './layers.js';
 import { offerMatches, shortDate, uuid7 } from './helpers.js';
 import {
-    allowedStep, builtRecipe, favouriteShops, favouritesFirst, linkImportedSuggestions, migrateState, newSuggestions, plannerSelection, queueUsed, recipePayload, rejectSuggestion, remoteIsNewer,
+    allowedStep, builtRecipe, favouriteShops, favouritesFirst, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerSelection, queueUsed, recipePayload, rejectSuggestion, remoteIsNewer,
     selectedOfferIds, STEPS, stepAllowed, stepTrail, suggestionRequest, SYNCED_KEYS, syncedState, unbuiltRecipes, withoutPlanned, withoutUsed,
 } from './planner-state.js';
 import { mergePantry, pantryEntries } from './pantry.js';
@@ -650,17 +650,19 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
             await this.plan({ uses_offers: [], uses_pantry: [], uses_season: [], ...recipe, servings: Number(this.servings) || 4 });
         },
 
-        /** Plans the typed name as own dish: the AI adds the usual ingredients when the list is built. */
+        /** Plans the typed name as own dish: the AI then creates its ingredients and preparation (plan()). */
         async planCustom() {
             const name = this.ownQuery.trim();
             if (!name) return;
             const key = `custom-${uuid7()}`;
-            await this.plan({ key, source: 'custom', name, servings: Number(this.servings) || 4, uses_offers: [], uses_pantry: [], uses_season: [] });
-            if (this.planned.some((recipe) => recipe.key === key)) {
-                this.ownQuery = '';
-                this.ownResults = [];
-                this.ownSearched = '';
-            }
+            await this.plan({ key, source: 'custom', name, servings: Number(this.servings) || 4, uses_offers: [], uses_pantry: [], uses_season: [] }, {
+                // Planned: the field is cleared before the details are created.
+                planned: () => {
+                    this.ownQuery = '';
+                    this.ownResults = [];
+                    this.ownSearched = '';
+                },
+            });
         },
 
         // ---- planned recipes (saved, planned_recipes; the list is built from them)
@@ -696,13 +698,40 @@ export function planner({ addItems, merges, lists, open, navigate, pantries = ()
             if (recipe.planned) this.suggestions = withoutPlanned(this.suggestions, [recipe]);
         },
 
-        /** Plans a suggestion: saved into the recipes (Recipes tab), it leaves the suggestions. */
-        async plan(suggestion) {
+        /**
+         * Plans a suggestion: saved into the recipes (Recipes tab), it leaves the suggestions. A typed
+         * dish without ingredients and preparation gets them created right after (createDetails).
+         */
+        async plan(suggestion, { planned = null } = {}) {
+            let saved = null;
             await this.run(`plan:${suggestion.key}`, this.$t('Planning …'), async () => {
                 const { recipe } = await api.post('/planned-recipes', recipePayload(suggestion));
+                saved = recipe;
                 const done = () => this.updatePlanned({ ...recipe, draft_url: recipe.draft_url ?? suggestion.savedUrl ?? null });
                 if (this.detail?.key === suggestion.key) closeDialogThen(this.$refs.recipeDialog, done);
                 else done();
+            });
+            if (!saved) return;
+            planned?.(saved);
+            if (needsDishDetails(saved)) await this.createDetails(saved);
+        },
+
+        /** Whether the dialog offers to create the ingredients and preparation of a typed dish. */
+        needsDetails(recipe) {
+            return needsDishDetails(recipe);
+        },
+
+        /**
+         * Ingredients and preparation of a typed dish, created by the AI once and saved on the planned
+         * recipe (the list is built from them). A failure keeps the dish planned, the row and the
+         * dialog offer to try again.
+         */
+        async createDetails(recipe) {
+            await this.run(`details:${recipe.id}`, this.$t('Creating ingredients and preparation …'), async () => {
+                const { recipe: saved } = await api.post(`/planner/dishes/${recipe.id}`);
+                // The planner (updatePlanned) and the Recipes tab take the saved recipe.
+                window.dispatchEvent(new CustomEvent('planned-recipe', { detail: saved }));
+                if (this.detail?.id === saved.id) this.detail = saved;
             });
         },
 

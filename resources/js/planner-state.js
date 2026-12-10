@@ -203,6 +203,15 @@ export function linkImportedSuggestions(suggestions, recipes) {
 /** Fields of a suggestion the server saves (POST /planned-recipes, recipes of POST /planner/list). */
 const RECIPE_FIELDS = ['key', 'source', 'recipe_id', 'name', 'url', 'servings', 'reason', 'category', 'complexity', 'ingredients', 'instructions', 'uses_offers', 'uses_pantry', 'uses_season'];
 
+/**
+ * Whether a saved typed dish (`custom`) still lacks its ingredients or preparation, so the
+ * dialog offers to create them (POST /planner/dishes/{id}). Not for read only (shared) recipes.
+ */
+export function needsDishDetails(recipe) {
+    return Boolean(recipe?.id && recipe.source === 'custom' && !recipe.shared && !recipe.unavailable
+        && !(recipe.ingredients?.length && String(recipe.instructions ?? '').trim()));
+}
+
 /** Plain copy of a suggestion with the saved fields only (no selection or other device state). */
 export function recipePayload(suggestion) {
     const picked = Object.fromEntries(RECIPE_FIELDS.filter((field) => suggestion[field] != null).map((field) => [field, suggestion[field]]));

@@ -3,6 +3,7 @@ import { createApi } from './api.js';
 import { shortDate } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import { currentSelection, sendUsedRecipes } from './planner.js';
+import { needsDishDetails } from './planner-state.js';
 import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.js';
 import { requests } from './requests.js';
 
@@ -189,6 +190,20 @@ export function recipeHistory({ open: openTab, replace }) {
                 await api.delete('/planned-recipes');
                 this.plannedRecipes.forEach((recipe) => plannedChanged({ ...recipe, planned: false }));
                 this.store([]);
+            });
+        },
+
+        /** Whether the dialog offers to create the ingredients and preparation of a typed dish. */
+        needsDetails(recipe) {
+            return needsDishDetails(recipe);
+        },
+
+        /** Like the planner: the AI creates the ingredients and preparation of a typed dish once (saved). */
+        async createDetails(recipe) {
+            await this.run(`details:${recipe.id}`, this.$t('Creating ingredients and preparation …'), async () => {
+                const { recipe: saved } = await api.post(`/planner/dishes/${recipe.id}`);
+                this.updated(saved);
+                if (this.detail?.id === saved.id) this.detail = saved;
             });
         },
 

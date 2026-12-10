@@ -33,7 +33,19 @@
                     <p x-show="detail.uses_season?.length" class="text-lime-800" x-text="$t('In season') + ': ' + (detail.uses_season ?? []).join(', ')"></p>
                 </div>
 
-                <p x-show="detail.source === 'custom' && !detail.ingredients?.length" class="text-stone-600" x-text="$t('The AI adds the usual ingredients when the shopping list is built.')"></p>
+                {{-- Typed dish without ingredients or preparation (not created yet, or creating failed): the AI creates them once (`needsDetails`, `createDetails`) --}}
+                <template x-if="needsDetails(detail)">
+                    <section class="space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-3">
+                        <p class="flex items-center gap-2 text-stone-600">
+                            <x-spinner x-show="busyKey === `details:${detail.id}`" />
+                            <span x-text="busyKey === `details:${detail.id}` ? busy : $t('Ingredients and preparation of this dish are not created yet.')"></span>
+                        </p>
+                        <button type="button" x-show="busyKey !== `details:${detail.id}`" class="button-secondary inline-flex items-center gap-2" :disabled="busy" @click="createDetails(detail)"
+                            x-text="error && errorKey === `details:${detail.id}` ? $t('Try again') : $t('Create ingredients and preparation')"></button>
+                        <x-planner-wait expression="`details:${detail.id}`" />
+                        <p x-show="error && errorKey === `details:${detail.id}`" class="rounded-lg bg-red-50 px-3 py-2 text-red-800" role="alert" x-text="error"></p>
+                    </section>
+                </template>
                 <template x-if="detail.ingredients?.length">
                     <section>
                         <h3 class="mb-1 font-semibold" x-text="$t('Ingredients')"></h3>
