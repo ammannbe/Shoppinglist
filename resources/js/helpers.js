@@ -1,6 +1,17 @@
 /**
  * UUID v7 (RFC 9562): time ordered, so sorting by id keeps the order of creation.
  */
+/**
+ * The user of /me with the recipe app state an answer sent along (`recipe_app`, RecipesClient::state):
+ * the server's state wins over the one the device loaded earlier. Unchanged (same object) without one.
+ */
+export function withRecipeApp(user, data) {
+    if (!user || !data || typeof data !== 'object' || !('recipe_app' in data)) return user;
+    if (JSON.stringify(user.recipes ?? null) === JSON.stringify(data.recipe_app ?? null)) return user;
+
+    return { ...user, recipes: data.recipe_app ?? null };
+}
+
 export function uuid7() {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     const time = BigInt(Date.now());

@@ -14,6 +14,20 @@ export class HttpError extends Error {
  * @param {typeof fetch} [options.fetch]
  * @param {() => string|null} [options.xsrfToken]
  */
+// Listeners for the body of every answer (also failed ones), of all api instances: e.g. the
+// connection state of the recipe app (`recipe_app`) that requests needing it send along.
+const listeners = new Set();
+
+/**
+ * @param {(data: any) => void} listener
+ * @returns {() => void} removes the listener
+ */
+export function onResponseData(listener) {
+    listeners.add(listener);
+
+    return () => listeners.delete(listener);
+}
+
 export function createApi({ baseUrl = '', fetch: fetchImpl = globalThis.fetch.bind(globalThis), xsrfToken = cookieXsrfToken } = {}) {
     async function request(method, path, body) {
         const headers = { Accept: 'application/json' };
@@ -30,6 +44,15 @@ export function createApi({ baseUrl = '', fetch: fetchImpl = globalThis.fetch.bi
         });
 
         const data = response.status === 204 ? null : await response.json().catch(() => null);
+        if (data && typeof data === 'object') {
+            for (const listener of listeners) {
+                try {
+                    listener(data);
+                } catch {
+                    // A listener must never break the request.
+                }
+            }
+        }
         if (!response.ok) throw new HttpError(response, data);
 
         return data;

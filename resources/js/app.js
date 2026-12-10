@@ -5,9 +5,9 @@ import { oidcNudge } from './oidc-nudge.js';
 import { addRxPlugin } from 'rxdb/plugins/core';
 import { CATEGORY_LABELS, categoryOrder, categoryResolver, groupByCategory, moveCategory, sortByCategory } from './categories.js';
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie';
-import { createApi, HttpError } from './api.js';
+import { createApi, HttpError, onResponseData } from './api.js';
 import { createDatabase, removeDatabase, startReplication } from './db/index.js';
-import { byPosition, compareBy, csvFirstColumn, csvValue, formatAmount, mergedAmount, nextPosition, normalizeName, parseItemInput, sameName, uuid7 } from './helpers.js';
+import { byPosition, compareBy, csvFirstColumn, csvValue, formatAmount, mergedAmount, nextPosition, normalizeName, parseItemInput, sameName, uuid7, withRecipeApp } from './helpers.js';
 import { hasPendingLocale, htmlLang, initialLocale, LOCALES, storeLocale, translate } from './i18n.js';
 import { registerServiceWorker } from './pwa.js';
 import { currentSubscription, pushPermission, pushSupported, subscribePush, unsubscribePush } from './push.js';
@@ -27,6 +27,8 @@ import { createUndoStore } from './undo.js';
 import { createInstallStore } from './install.js';
 
 const RESYNC_INTERVAL = 30_000;
+// /me is loaded again on foreground and when the settings or the planner open, at most this often.
+const USER_REFRESH_INTERVAL = 30_000;
 const DEFAULT_UNITS = ['Stk.', 'g', 'kg', 'ml', 'dl', 'l', 'Pck.', 'Bund', 'Fl.'];
 // Standard shops for guests and the first start, the public ones arrive with the sync.
 const DEFAULT_STORES = [['Migros', 'M', ['CH']], ['Coop', 'C', ['CH']], ['Aldi', 'A', []], ['Lidl', 'L', []], ['Denner', 'D', ['CH']]]
@@ -213,6 +215,8 @@ Alpine.data('shoppinglist', () => ({
             this.catalogSearch = '';
             this.catalogLimit = CATALOG_PAGE;
             if (this.route.view === 'news') this.openNews(id);
+            // The recipe app connection may have changed on another device or on the server.
+            if (['settings', 'planner'].includes(this.route.view)) refreshUser();
         };
         window.addEventListener('hashchange', parse);
         parse();
@@ -1579,6 +1583,7 @@ async function connect() {
     try {
         const { notice, ...user } = await api.get('/me');
         sync.user = user;
+        userRefreshedAt = Date.now();
         // Result of linking or a failed confirmation at the provider (OidcController), shown once.
         if (notice) Alpine.store('notice').show(notice);
     } catch (error) {
@@ -1626,6 +1631,32 @@ async function connect() {
 
     localStorage.setItem(OWNER_KEY, sync.user.email);
     if (!replication) startSync();
+}
+
+let userRefreshedAt = 0;
+
+/**
+ * Loads /me again for a logged-in user (e.g. the recipe app was connected or disconnected on another
+ * device, or its connection expired). Failures keep the known state: the sync status shows them.
+ */
+async function refreshUser() {
+    const sync = Alpine.store('sync');
+    if (!sync.user || !navigator.onLine || document.visibilityState !== 'visible') return;
+    if (Date.now() - userRefreshedAt < USER_REFRESH_INTERVAL) return;
+    userRefreshedAt = Date.now();
+    try {
+        const { notice, ...user } = await api.get('/me');
+        // Another account logged in meanwhile: connect() wipes the device's data first.
+        if (user.email !== sync.user?.email) {
+            location.reload();
+            return;
+        }
+        sync.user = user;
+        localStorage.setItem(USER_KEY, JSON.stringify(user));
+        if (notice) Alpine.store('notice').show(notice);
+    } catch {
+        // Offline, signed out or blocked: handled by connect() and the replication.
+    }
 }
 
 /** 403 with `access`: the AccountManager blocked the access (EnsureEntitlementAccess). */
@@ -1680,6 +1711,17 @@ document.addEventListener('click', (event) => {
     event.preventDefault();
     Alpine.store('notice').show(translate(Alpine.store('i18n').locale, 'This needs an internet connection.'));
 });
+
+// The server's state of the account wins over the one loaded at the start: answers of requests that
+// needed the recipe app send its connection state along (`recipe_app`), /me is loaded again on foreground.
+onResponseData((data) => {
+    const sync = Alpine.store('sync');
+    const user = withRecipeApp(sync.user, data);
+    if (user === sync.user) return;
+    sync.user = user;
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+});
+document.addEventListener('visibilitychange', () => refreshUser());
 
 // Announcements: newer ones when the app comes to the foreground or back online, marks made offline are sent.
 const refreshAnnouncements = () => document.visibilityState === 'visible' && Alpine.store('announcements').refresh();
