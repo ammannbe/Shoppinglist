@@ -121,6 +121,10 @@ class PlannerController extends Controller
         $user = $request->user();
 
         return $this->answer(function () use ($data, $user) {
+            // Typed dishes sent without ingredients (older clients) use the ones saved for them.
+            $typed = PlannedRecipe::where('user_id', $user->id)->where('source', 'custom')
+                ->whereIn('key', array_filter(array_column($data['recipes'], 'key')))->get()
+                ->mapWithKeys(fn (PlannedRecipe $recipe) => [$recipe->key => $recipe->data['ingredients'] ?? []])->all();
             $recipes = [];
             $loaded = [];
             foreach ($data['recipes'] as $index => $recipe) {
@@ -135,7 +139,7 @@ class PlannerController extends Controller
                     $loaded[$index] = $details['ingredients'] ?? [];
                     $recipes[$index] = ['name' => $details['name'] ?? $recipe['name'], 'servings' => $recipe['servings']];
                 } else {
-                    $recipes[$index] = ['name' => $recipe['name'], 'servings' => $recipe['servings'], 'ingredients' => $recipe['ingredients'] ?? []];
+                    $recipes[$index] = ['name' => $recipe['name'], 'servings' => $recipe['servings'], 'ingredients' => ($recipe['ingredients'] ?? []) ?: ($typed[$recipe['key'] ?? ''] ?? [])];
                 }
             }
 
@@ -170,6 +174,34 @@ class PlannerController extends Controller
                 // Ids of the saved recipes: the items link to them (`items.recipes[].key`).
                 'recipes' => array_map(fn (array $recipe, PlannedRecipe $planned) => ['key' => $recipe['key'], 'id' => $planned->id], array_values($saving), $saved),
             ];
+        });
+    }
+
+    /**
+     * Ingredients and preparation of a typed dish (`custom`, step 3), created by the AI once and
+     * saved on the planned recipe: the dialog shows them, building the list uses them. A dish that
+     * has both already is returned without asking the AI again.
+     */
+    public function dishDetails(Request $request, PlannedRecipe $plannedRecipe): JsonResponse
+    {
+        abort_unless($plannedRecipe->user_id === $request->user()->id, 404);
+        abort_unless($plannedRecipe->source === 'custom', 422, __('Only own dishes get their details created.'));
+
+        if ($plannedRecipe->hasDetails()) {
+            return response()->json(['recipe' => $plannedRecipe->toClient()]);
+        }
+
+        return $this->answer(function () use ($plannedRecipe) {
+            $details = $this->assistant->dishDetails($plannedRecipe->name, max(1, (int) ($plannedRecipe->servings ?: 4)), $this->language());
+            if ($details['ingredients'] === [] || $details['instructions'] === '') {
+                throw new AiException('The AI answer could not be read.');
+            }
+            // Saved on the current row (it may have changed while the AI was writing).
+            $plannedRecipe->refresh();
+            $plannedRecipe->data = [...$plannedRecipe->data ?? [], ...$details];
+            $plannedRecipe->save();
+
+            return ['recipe' => $plannedRecipe->toClient()];
         });
     }
 

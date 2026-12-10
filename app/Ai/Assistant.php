@@ -221,6 +221,43 @@ class Assistant
     }
 
     /**
+     * Ingredients and preparation of a dish the user typed (planner step 3, `custom`), for its servings.
+     * Same shape as the ingredients and instructions of an AI idea.
+     *
+     * @return array{ingredients: list<array{amount: int|float|null, unit: ?string, name: string}>, instructions: string}
+     */
+    public function dishDetails(string $name, int $servings, string $language): array
+    {
+        $result = $this->client->structured(
+            'You write the recipe of a dish a user typed into a meal planner. Use the usual, home-style version of the dish '
+            .'(if the name is unclear, the most common dish of that name). Give the ingredients for '.$servings.' servings '
+            .'(amount as number or null, unit like g, kg, ml, dl, l, Stk., EL, TL, Prise or null) and short step-by-step '
+            .'instructions as a numbered list. Ingredients have short, generic names without brand, label or quality '
+            .'(e.g. "Kartoffeln", not "Bio-Kartoffeln"). Write in '.$language.'.',
+            [OpenAiClient::text(json_encode(['dish' => $name, 'servings' => $servings], JSON_UNESCAPED_UNICODE))],
+            'dish',
+            $this->object([
+                'ingredients' => $this->list($this->ingredient()),
+                'instructions' => ['type' => 'string'],
+            ]),
+        );
+
+        return [
+            'ingredients' => collect($result['ingredients'] ?? [])
+                ->filter(fn ($ingredient) => filled($ingredient['name'] ?? null))
+                ->map(fn (array $ingredient) => [
+                    'amount' => is_numeric($ingredient['amount'] ?? null) && $ingredient['amount'] > 0 ? $ingredient['amount'] : null,
+                    'unit' => filled($ingredient['unit'] ?? null) ? mb_substr($ingredient['unit'], 0, 50) : null,
+                    'name' => mb_substr($ingredient['name'], 0, 255),
+                ])
+                ->take(100)
+                ->values()
+                ->all(),
+            'instructions' => mb_substr(trim((string) ($result['instructions'] ?? '')), 0, 20000),
+        ];
+    }
+
+    /**
      * Shopping list for the chosen recipes: merged ingredients, offers marked (shop, note),
      * what is at home flagged.
      *
@@ -240,7 +277,7 @@ class Assistant
             .'(e.g. "Kartoffeln", not "Bio-Kartoffeln"; the offer is linked by "offer"). '
             .'If it is in the pantry, set "at_home" true. '
             .'"recipes" lists the recipe names that need it. '
-            .'A recipe without ingredients is a dish the user typed: use the usual ingredients of that dish for its servings. '
+            .'A recipe without ingredients is a dish the user typed whose details were not created: use the usual ingredients of that dish for its servings. '
             .'Write in '.$language.'.',
             [OpenAiClient::text(json_encode(compact('recipes', 'offers', 'pantry'), JSON_UNESCAPED_UNICODE))],
             'shopping_list',

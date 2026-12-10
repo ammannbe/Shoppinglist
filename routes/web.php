@@ -130,6 +130,7 @@ Route::middleware('auth')->group(function () {
             Route::post('suggestions', [PlannerController::class, 'suggestions'])->name('suggestions');
             Route::post('list', [PlannerController::class, 'list'])->name('list');
             Route::post('recipes', [PlannerController::class, 'saveRecipe'])->name('recipes');
+            Route::post('dishes/{plannedRecipe}', [PlannerController::class, 'dishDetails'])->name('dish-details');
         });
 
         // Own recipes by name for the planner (no AI request).

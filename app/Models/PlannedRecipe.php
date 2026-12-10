@@ -153,6 +153,12 @@ class PlannedRecipe extends Model
         });
     }
 
+    /** Ingredients and preparation are saved (AI ideas always, typed dishes once created: PlannerController::dishDetails). */
+    public function hasDetails(): bool
+    {
+        return ! empty($this->data['ingredients']) && filled($this->data['instructions'] ?? null);
+    }
+
     /**
      * Plans the recipe again (Recipes tab): the offers, pantry items and foods in season it uses
      * are taken from the current ones by the ingredient names (FoodNames, Seasons::among, no AI).

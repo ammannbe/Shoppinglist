@@ -853,5 +853,6 @@
     "Open the week planner": "Zur Wochenplanung",
     "The connection to :name has expired. Please connect again.": "Die Verbindung mit :name ist abgelaufen. Bitte verbinde dich erneut.",
     "The connection to :name has expired.": "Die Verbindung mit :name ist abgelaufen.",
-    "Connect again": "Erneut verbinden"
+    "Connect again": "Erneut verbinden",
+    "Only own dishes get their details created.": "Zutaten und Zubereitung werden nur für eigene Gerichte erstellt."
 }
