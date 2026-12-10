@@ -48,8 +48,10 @@
     </section>
 
     <div x-show="step === 'recipes' && recipes && !recipes.connected" class="notice flex flex-wrap items-center justify-between gap-3">
-        <span x-text="$t('Connect your recipe app :name to get your own recipes suggested and to save new ones there.', { name: recipes?.name })"></span>
-        <a href="/recipes/connect?from=planner" data-online class="button-secondary shrink-0 text-sm" x-text="$t('Connect')"></a>
+        <span x-text="recipes?.expired
+            ? $t('The connection to :name has expired. Please connect again.', { name: recipes?.name })
+            : $t('Connect your recipe app :name to get your own recipes suggested and to save new ones there.', { name: recipes?.name })"></span>
+        <a href="/recipes/connect?from=planner" data-online class="button-secondary shrink-0 text-sm" x-text="recipes?.expired ? $t('Connect again') : $t('Connect')"></a>
     </div>
 
     {{-- Progress and errors are shown at the button that started the request; screen readers get the progress here --}}

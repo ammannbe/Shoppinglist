@@ -182,8 +182,10 @@
                 </template>
                 <template x-if="!recipeApp.connected">
                     <div class="space-y-3">
+                        {{-- Expired: the recipe app refused the refresh token (RecipesClient), connecting again renews it --}}
+                        <p x-show="recipeApp.expired" class="font-medium text-amber-800" x-text="$t('The connection to :name has expired.', { name: recipeApp.name })"></p>
                         <p class="text-stone-600" x-text="$t('Connect your account so the week planner suggests your recipes and can save new ones.')"></p>
-                        <a href="/recipes/connect" data-online class="button inline-block" x-text="$t('Connect with :name', { name: recipeApp.name })"></a>
+                        <a href="/recipes/connect" data-online class="button inline-block" x-text="recipeApp.expired ? $t('Connect again') : $t('Connect with :name', { name: recipeApp.name })"></a>
                     </div>
                 </template>
             </div>
