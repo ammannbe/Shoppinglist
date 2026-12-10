@@ -9,12 +9,14 @@ use App\Http\Requests\PlannerSuggestionsRequest;
 use App\Models\PlannedRecipe;
 use App\Recipes\RecipeIngredients;
 use App\Recipes\RecipesClient;
+use App\Recipes\RecipeServings;
 use App\Recipes\RecipesException;
 use App\Support\Seasons;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
@@ -76,6 +78,9 @@ class PlannerController extends Controller
             // Shown, planned or rejected recipes are not offered again.
             $excludedIds = [...$data['exclude']['recipe_ids'] ?? [], ...$data['rejected']['recipe_ids'] ?? []];
             $candidates = array_values(array_filter($candidates, fn (array $candidate) => ! in_array($candidate['id'], $excludedIds, true)));
+            // Servings go to the client, not to the AI.
+            $servingsOf = array_column($candidates, 'servings', 'id');
+            $candidates = array_map(fn (array $candidate) => Arr::except($candidate, 'servings'), $candidates);
             $rejected = array_values(array_unique($data['rejected']['names'] ?? []));
             $result = $this->assistant->suggest(
                 $offers, $pantry, $candidates, (int) $data['servings'], (int) $data['count'],
@@ -99,6 +104,8 @@ class PlannerController extends Controller
                     'uses_offers' => $pick['uses_offers'],
                     'uses_pantry' => $pick['uses_pantry'],
                     'uses_season' => $seasonOf[$pick['recipe_id']] ?? [],
+                    // Servings of the recipe app: the user checks them before planning.
+                    ...$servingsOf[$pick['recipe_id']] ?? [],
                 ], $result['picks']),
                 // Unique keys: "suggest more" appends to the shown suggestions.
                 ...array_map(fn (array $idea) => [
@@ -130,13 +137,20 @@ class PlannerController extends Controller
             foreach ($data['recipes'] as $index => $recipe) {
                 if ($recipe['source'] === 'recipes') {
                     try {
-                        $details = $this->recipes->get($user, '/api/recipes/'.$recipe['recipe_id'], ['servings' => $recipe['servings']])['data'] ?? [];
+                        // Scaled from the base the user confirmed (older clients: by the recipe app's servings).
+                        $details = RecipeServings::load(
+                            $this->recipes, $user, (int) $recipe['recipe_id'], (float) $recipe['servings'],
+                            isset($recipe['base_servings']) ? (float) $recipe['base_servings'] : null,
+                            isset($recipe['recipe_servings']) ? (float) $recipe['recipe_servings'] : null,
+                        );
                     } catch (RecipesException $e) {
                         throw new AiException(RecipesClient::connected($user)
                             ? __('The recipes of :name could not be loaded.', ['name' => config('services.recipes.name')])
                             : $this->reconnectMessage($user), previous: $e);
                     }
                     $loaded[$index] = $details['ingredients'] ?? [];
+                    // The recipe app's current servings data is saved with the recipe.
+                    $data['recipes'][$index] = [...$data['recipes'][$index], ...RecipeServings::info($details)];
                     $recipes[$index] = ['name' => $details['name'] ?? $recipe['name'], 'servings' => $recipe['servings']];
                 } else {
                     $recipes[$index] = ['name' => $recipe['name'], 'servings' => $recipe['servings'], 'ingredients' => ($recipe['ingredients'] ?? []) ?: ($typed[$recipe['key'] ?? ''] ?? [])];
@@ -236,6 +250,7 @@ class PlannerController extends Controller
             'recipe_id' => $recipe['id'],
             'name' => $recipe['name'],
             'url' => $recipe['url'] ?? null,
+            ...RecipeServings::info($recipe),
         ], array_filter($found, fn ($recipe) => is_array($recipe) && isset($recipe['id'], $recipe['name']))))]);
     }
 
@@ -336,9 +351,10 @@ class PlannerController extends Controller
 
     /**
      * Recipes of the recipe app that use the offers or the pantry; recipes using several offers come
-     * first, then by pantry and by foods in season. Also returns the recipe app's foods (null if unknown).
+     * first, then by pantry and by foods in season (`servings`: RecipeServings::info, for the client only).
+     * Also returns the recipe app's foods (null if unknown).
      *
-     * @return array{0: list<array{id: int, name: string, foods: list<string>, offers: list<string>, pantry: list<string>, season: list<string>}>, 1: array<int, string>, 2: ?string, 3: ?list<array<string, mixed>>}
+     * @return array{0: list<array{id: int, name: string, foods: list<string>, offers: list<string>, pantry: list<string>, season: list<string>, servings: array<string, mixed>}>, 1: array<int, string>, 2: ?string, 3: ?list<array<string, mixed>>}
      */
     private function candidates($user, array $offers, array $pantry, int $month): array
     {
@@ -393,6 +409,7 @@ class PlannerController extends Controller
                     'offers' => array_map('strval', $using($recipe, $offerFoods)),
                     'pantry' => array_map('strval', $using($recipe, $pantryFoods)),
                     'season' => array_values(array_filter(array_map(fn ($id) => in_array($id, $seasonal, true) ? $foodNames[$id] ?? null : null, $recipe['food_ids'] ?? []))),
+                    'servings' => RecipeServings::info($recipe),
                 ])
                 // Offers first, then the pantry, then foods in season.
                 ->sortByDesc(fn (array $recipe) => count($recipe['offers']) * 10000 + count($recipe['pantry']) * 100 + count($recipe['season']))

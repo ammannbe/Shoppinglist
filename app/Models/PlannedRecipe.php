@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Recipes\RecipeServings;
 use App\Support\FoodNames;
 use App\Support\Seasons;
 use Carbon\CarbonInterface;
@@ -25,8 +26,11 @@ class PlannedRecipe extends Model
     /** Entries kept per user, the oldest ones are removed. */
     public const LIMIT = 200;
 
-    /** Fields of a suggestion kept in `data`. */
-    public const DATA = ['reason', 'uses_offers', 'uses_pantry', 'uses_season', 'ingredients', 'instructions', 'category', 'complexity'];
+    /** Fields of a suggestion kept in `data` (own recipes also their servings, see App\Recipes\RecipeServings). */
+    public const DATA = ['reason', 'uses_offers', 'uses_pantry', 'uses_season', 'ingredients', 'instructions', 'category', 'complexity', ...self::SERVINGS];
+
+    /** Servings data of own recipes: the recipe app's ones and the base confirmed by the user (`base_servings`, `servings_checked`). */
+    public const SERVINGS = [...RecipeServings::FIELDS, 'base_servings', 'servings_checked'];
 
     protected function casts(): array
     {
@@ -151,6 +155,18 @@ class PlannedRecipe extends Model
                 'draft_expires_at' => null,
             ])->save();
         });
+    }
+
+    /**
+     * Base confirmed by the user and the recipe app's servings of an own recipe (RecipeServings::load).
+     *
+     * @return array{base: ?float, recipeServings: ?float}
+     */
+    public function servingsBase(): array
+    {
+        $number = fn (mixed $value) => is_numeric($value) && $value > 0 ? (float) $value : null;
+
+        return ['base' => $number($this->data['base_servings'] ?? null), 'recipeServings' => $number($this->data['recipe_servings'] ?? null)];
     }
 
     /** Ingredients and preparation are saved (AI ideas always, typed dishes once created: PlannerController::dishDetails). */

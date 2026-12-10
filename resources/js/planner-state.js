@@ -201,7 +201,7 @@ export function linkImportedSuggestions(suggestions, recipes) {
 }
 
 /** Fields of a suggestion the server saves (POST /planned-recipes, recipes of POST /planner/list). */
-const RECIPE_FIELDS = ['key', 'source', 'recipe_id', 'name', 'url', 'servings', 'reason', 'category', 'complexity', 'ingredients', 'instructions', 'uses_offers', 'uses_pantry', 'uses_season'];
+const RECIPE_FIELDS = ['key', 'source', 'recipe_id', 'name', 'url', 'servings', 'recipe_servings', 'serving_type', 'servings_unit', 'servings_kind', 'portions_per_batch', 'base_servings', 'servings_checked', 'reason', 'category', 'complexity', 'ingredients', 'instructions', 'uses_offers', 'uses_pantry', 'uses_season'];
 
 /**
  * Whether a saved typed dish (`custom`) still lacks its ingredients or preparation, so the

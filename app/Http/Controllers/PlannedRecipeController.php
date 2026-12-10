@@ -8,6 +8,7 @@ use App\Models\PlannedRecipe;
 use App\Recipes\RecipeDrafts;
 use App\Recipes\RecipeIngredients;
 use App\Recipes\RecipesClient;
+use App\Recipes\RecipeServings;
 use App\Recipes\RecipesException;
 use App\Support\Seasons;
 use Illuminate\Http\Client\ConnectionException;
@@ -61,7 +62,10 @@ class PlannedRecipeController extends Controller
         if (RecipesClient::connected($user)) {
             try {
                 if ($plannedRecipe->source === 'recipes' && empty($plannedRecipe->data['ingredients']) && $plannedRecipe->recipe_id) {
-                    $details = $recipes->get($user, '/api/recipes/'.$plannedRecipe->recipe_id, array_filter(['servings' => $plannedRecipe->servings]))['data'] ?? [];
+                    $details = RecipeServings::load(
+                        $recipes, $user, (int) $plannedRecipe->recipe_id, $plannedRecipe->servings ? (float) $plannedRecipe->servings : null,
+                        ...$plannedRecipe->servingsBase(),
+                    );
                     $plannedRecipe->data = [...$plannedRecipe->data, 'ingredients' => RecipeIngredients::forSaving($details['ingredients'] ?? [])];
                 }
                 // Season data of the recipe app, like the suggestions.
@@ -74,6 +78,39 @@ class PlannedRecipeController extends Controller
 
         $offers = Offer::visibleTo($user)->whereIn('id', $data['offer_ids'] ?? [])->orderBy('store')->orderBy('name')->pluck('name')->unique()->values()->all();
         $plannedRecipe->planAgain($offers, array_values($data['pantry'] ?? []), Seasons::names(Seasons::month(), $foods));
+
+        return response()->json(['recipe' => $plannedRecipe->toClient()]);
+    }
+
+    /**
+     * Servings of a saved recipe (planner and Recipes tab): the wanted ones and, for own recipes, the
+     * base the user confirmed (what the recipe really makes). Ingredients saved for the old
+     * servings of an own recipe are dropped (loaded again when needed: building the list, planning again).
+     */
+    public function servings(Request $request, PlannedRecipe $plannedRecipe): JsonResponse
+    {
+        abort_unless($plannedRecipe->user_id === $request->user()->id, 403);
+        $data = $request->validate([
+            'servings' => ['required', 'numeric', 'min:0.5', 'max:100'],
+            'base_servings' => ['nullable', 'numeric', 'min:0.5', 'max:1000'],
+            'servings_checked' => ['nullable', 'boolean'],
+        ]);
+
+        $own = $plannedRecipe->source === 'recipes';
+        $servings = (int) max(1, round($data['servings']));
+        $base = $own && isset($data['base_servings']) ? $data['base_servings'] + 0 : ($plannedRecipe->data['base_servings'] ?? null);
+        $changed = $servings !== $plannedRecipe->servings || $base !== ($plannedRecipe->data['base_servings'] ?? null);
+        $recipeData = $plannedRecipe->data ?? [];
+        if ($own) {
+            $recipeData['base_servings'] = $base;
+            $recipeData['servings_checked'] = (bool) ($data['servings_checked'] ?? $recipeData['servings_checked'] ?? false);
+            if ($changed) {
+                unset($recipeData['ingredients']);
+            }
+        }
+        $plannedRecipe->servings = $servings;
+        $plannedRecipe->data = $recipeData;
+        $plannedRecipe->save();
 
         return response()->json(['recipe' => $plannedRecipe->toClient()]);
     }

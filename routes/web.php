@@ -146,6 +146,7 @@ Route::middleware('auth')->group(function () {
         Route::get('planned-recipes/{plannedRecipe}', [PlannedRecipeController::class, 'show'])->name('planned-recipes.show');
         Route::post('planned-recipes/{plannedRecipe}/plan', [PlannedRecipeController::class, 'plan'])->name('planned-recipes.plan');
         Route::delete('planned-recipes/{plannedRecipe}/plan', [PlannedRecipeController::class, 'unplan'])->name('planned-recipes.unplan');
+        Route::put('planned-recipes/{plannedRecipe}/servings', [PlannedRecipeController::class, 'servings'])->name('planned-recipes.servings');
         Route::delete('planned-recipes', [PlannedRecipeController::class, 'destroyAll'])->name('planned-recipes.destroy-all');
         Route::delete('planned-recipes/{plannedRecipe}', [PlannedRecipeController::class, 'destroy'])->name('planned-recipes.destroy');
 
