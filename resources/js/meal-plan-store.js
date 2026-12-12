@@ -1,7 +1,7 @@
 import Alpine from 'alpinejs';
 import { uuid7 } from './helpers.js';
 import {
-    activePlan, capSnapshot, householdSize, nextEntryPosition, openEntryOf, personsDefault, recipeSnapshot, sortPlans,
+    activePlan, capSnapshot, householdSize, localDate, localOnly, nextEntryPosition, openEntryOf, personsDefault, recipeSnapshot, sortPlans,
 } from './meal-plan.js';
 
 // Recipe week plan on the device (RxDB `mealplans` + `mealentries`, synced in the background): the active
@@ -121,9 +121,16 @@ export async function renamePlan(id, name) {
     await (await db.mealplans.findOne(id).exec())?.incrementalPatch({ name });
 }
 
-/** Owner: deletes the plan for all (the server sends its entries as deleted). */
+/**
+ * Owner: deletes the plan for all (the server sends its entries as deleted). A plan the server never
+ * confirmed (created offline, `localOnly`) takes its entries along on the device: the server never gets
+ * that plan, its entries would wait for it forever. Entries of a synced plan stay to the server (a
+ * refused deletion, e.g. a conflict, must not lose them).
+ */
 export async function removePlan(id) {
-    await (await db.mealplans.findOne(id).exec())?.remove();
+    const plan = await db.mealplans.findOne(id).exec();
+    if (plan && localOnly(plan.toJSON())) await db.mealentries.find({ selector: { meal_plan_id: id } }).remove();
+    await plan?.remove();
     if (Alpine.store('menu').planId === id) Alpine.store('menu').choose(plans().find((plan) => plan.id !== id)?.id ?? null);
 }
 
@@ -157,9 +164,12 @@ export async function removeEntry(id) {
 
 // ---- the planner (plan sheet) writes into the plan
 
-/** Open (saved or scheduled) entry of a planner recipe in the plan: same saved recipe or same planner key. */
+/**
+ * Open entry (bookmarked, or scheduled from today on and not on a list) of a planner recipe in the plan:
+ * same saved recipe or same planner key.
+ */
 export function openRecipeEntry(planId, recipe) {
-    return openEntryOf(entries(), planId, recipe);
+    return openEntryOf(entries(), planId, recipe, localDate());
 }
 
 /**

@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Ramsey\Uuid\Uuid;
 use Tests\TestCase;
 
 /**
@@ -64,6 +65,18 @@ class MealPlanTest extends TestCase
     private function entryDoc(User $user, string $id): ?array
     {
         return collect($this->pull($user, 'mealentries')->json('documents'))->firstWhere('id', $id);
+    }
+
+    /**
+     * A deleted document without any content of the entry.
+     *
+     * @param  array<string, mixed>  $doc
+     */
+    private function assertTombstone(array $doc): void
+    {
+        $this->assertTrue($doc['_deleted']);
+        $this->assertSame(['id', 'meal_plan_id', 'title', 'version', 'updated_at', '_deleted'], array_keys($doc));
+        $this->assertSame('', $doc['title']);
     }
 
     private function household(User $admin, string $name = 'Familie Muster'): Household
@@ -164,6 +177,22 @@ class MealPlanTest extends TestCase
             ->assertStatus(409);
     }
 
+    public function test_deleted_entries_of_a_plan_the_server_never_got_do_not_block_the_sync(): void
+    {
+        $user = User::factory()->create();
+        $plan = $this->createPlan($user);
+        $orphan = (string) Str::uuid();
+        $entryId = (string) Str::uuid();
+
+        // Plan created and deleted offline (never pushed): its deleted entries are dropped, the batch goes through.
+        $this->push($user, 'mealentries', [
+            ['newDocumentState' => ['id' => (string) Str::uuid(), 'meal_plan_id' => $orphan, 'title' => 'X', '_deleted' => true]],
+            ['newDocumentState' => ['id' => $entryId, 'meal_plan_id' => $plan->id, 'title' => 'Müesli', 'kind' => 'text']],
+        ])->assertOk()->assertExactJson([]);
+        $this->assertSame('Müesli', MealEntry::find($entryId)->title);
+        $this->assertSame(1, MealEntry::withTrashed()->count());
+    }
+
     public function test_plan_conflicts_and_renames(): void
     {
         $user = User::factory()->create();
@@ -210,17 +239,38 @@ class MealPlanTest extends TestCase
         $this->actingAs($owner)->postJson("/meal-plans/{$plan->id}/members", ['email' => 'neu@example.com'])->assertNoContent();
         $this->assertNotNull(User::firstWhere('email', 'neu@example.com'));
 
-        // Leaving: plan and entries arrive as deleted documents, offline pushes are ignored.
+        // Leaving: plan and entries arrive as deleted documents without content, offline pushes are ignored.
+        $planCheckpoint = $this->pull($member, 'mealplans')->json('checkpoint');
         $checkpoint = $this->pull($member, 'mealentries')->json('checkpoint');
         $this->travel(1)->seconds();
         $this->actingAs($member)->deleteJson("/meal-plans/{$plan->id}/members/{$member->email}")->assertNoContent();
-        $this->assertTrue($this->planDoc($member, $plan)['_deleted']);
-        $deleted = $this->pull($member, 'mealentries', $checkpoint)->json('documents');
-        $this->assertCount(2, $deleted);
-        $this->assertTrue(collect($deleted)->every(fn ($doc) => $doc['_deleted']));
+        $planDocs = $this->pull($member, 'mealplans', $planCheckpoint)->json('documents');
+        $this->assertCount(1, $planDocs);
+        $this->assertSame(['id', 'name', 'version', 'updated_at', '_deleted'], array_keys($planDocs[0]));
+        $this->assertSame([$plan->id, '', true], [$planDocs[0]['id'], $planDocs[0]['name'], $planDocs[0]['_deleted']]);
+        $deleted = $this->pull($member, 'mealentries', $checkpoint);
+        $this->assertCount(2, $deleted->json('documents'));
+        collect($deleted->json('documents'))->each(fn (array $doc) => $this->assertTombstone($doc));
+        $this->assertStringNotContainsString('Kürbis', $deleted->getContent());
+        $this->assertStringNotContainsString($owner->email, $deleted->getContent());
         $this->push($member, 'mealentries', [['newDocumentState' => ['id' => (string) Str::uuid(), 'meal_plan_id' => $plan->id, 'title' => 'Hack']]])->assertOk();
         $this->assertSame(2, $plan->entries()->count());
         $this->assertFalse($this->entryDoc($owner, $entryId)['_deleted']);
+
+        // Later changes of the plan and its entries never reach the former member, not even as deletions.
+        $planCheckpoint = $this->pull($member, 'mealplans', $planCheckpoint)->json('checkpoint');
+        $checkpoint = $deleted->json('checkpoint');
+        $this->travel(1)->minutes();
+        $ownerDoc = $this->planDoc($owner, $plan);
+        $this->push($owner, 'mealplans', [['assumedMasterState' => $ownerDoc, 'newDocumentState' => [...$ownerDoc, 'name' => 'Geheim', 'version' => 2]]])->assertExactJson([]);
+        $later = $this->createEntry($owner, $plan, ['title' => 'Geheimrezept']);
+        $ownerEntry = $this->entryDoc($owner, $entryId);
+        $this->push($owner, 'mealentries', [['assumedMasterState' => $ownerEntry, 'newDocumentState' => [...$ownerEntry, 'title' => 'Neu', 'version' => 3]]])->assertExactJson([]);
+        $this->pull($member, 'mealplans', $planCheckpoint)->assertJsonCount(0, 'documents');
+        $this->pull($member, 'mealentries', $checkpoint)->assertJsonCount(0, 'documents');
+        $this->assertNull($this->entryDoc($member, $later));
+        $this->assertStringNotContainsString('Geheim', $this->pull($member, 'mealentries')->getContent());
+        $this->assertStringNotContainsString('Geheim', $this->pull($member, 'mealplans')->getContent());
     }
 
     public function test_a_member_deleting_the_plan_leaves_it_and_the_owner_deletes_it_for_all(): void
@@ -288,14 +338,23 @@ class MealPlanTest extends TestCase
         $this->travel(1)->seconds();
         $this->actingAs($owner)->delete(route('households.members.destroy', [$household, $member]))->assertRedirect();
 
-        $this->pull($member, 'mealplans', $planCheckpoint)->assertJsonCount(1, 'documents')->assertJsonPath('documents.0._deleted', true);
-        $this->pull($member, 'mealentries', $entryCheckpoint)->assertJsonCount(1, 'documents')
-            ->assertJsonPath('documents.0.id', $entryId)->assertJsonPath('documents.0._deleted', true);
+        $removedPlan = $this->pull($member, 'mealplans', $planCheckpoint)->assertJsonCount(1, 'documents')->assertJsonPath('documents.0._deleted', true)
+            ->assertJsonPath('documents.0.name', '')->assertJsonMissingPath('documents.0.households');
+        $removed = $this->pull($member, 'mealentries', $entryCheckpoint)->assertJsonCount(1, 'documents')->assertJsonPath('documents.0.id', $entryId);
+        $this->assertTombstone($removed->json('documents.0'));
         // Offline pushes of the removed member are ignored.
         $this->push($member, 'mealentries', [['assumedMasterState' => $entry, 'newDocumentState' => [...$entry, 'title' => 'Hack', 'version' => 2]]])->assertOk();
         $this->assertSame('Kürbissuppe', MealEntry::find($entryId)->title);
         $this->assertFalse($this->entryDoc($owner, $entryId)['_deleted']);
         $this->assertSame(2, $this->planDoc($owner, $plan)['household_size']);
+
+        // Entries created or changed after the removal do not reach the former member.
+        $this->travel(1)->minutes();
+        $this->createEntry($owner, $plan, ['title' => 'Geheimrezept']);
+        $this->actingAs($owner)->postJson("/meal-plans/{$plan->id}/members", ['email' => 'gast@example.com'])->assertNoContent();
+        $this->pull($member, 'mealentries', $removed->json('checkpoint'))->assertJsonCount(0, 'documents');
+        $this->pull($member, 'mealplans', $removedPlan->json('checkpoint'))->assertJsonCount(0, 'documents');
+        $this->assertStringNotContainsString('Geheimrezept', $this->pull($member, 'mealentries')->getContent());
     }
 
     public function test_unsharing_deleting_the_household_and_removing_the_owner_end_the_access(): void
@@ -359,10 +418,53 @@ class MealPlanTest extends TestCase
         $list->owner()->associate($member)->save();
         $list->addMember($member);
         $itemId = (string) Str::uuid();
-        $foreign = (string) Str::uuid();
+        // A real saved recipe of someone the member shares nothing with.
+        $stranger = User::factory()->create();
+        $foreign = PlannedRecipe::forceCreate(['user_id' => $stranger->id, 'key' => 'idea-geheim', 'source' => 'ai', 'name' => 'Geheim', 'data' => ['ingredients' => [], 'instructions' => 'geheim']]);
         $this->push($member, 'items', [['newDocumentState' => ['id' => $itemId, 'shopping_list_id' => $list->id, 'name' => 'Kürbis',
-            'recipes' => [['name' => 'Suppe', 'key' => $recipe->id], ['name' => 'Müesli', 'key' => $entryId], ['name' => 'Fremd', 'key' => $foreign]]]]])->assertExactJson([]);
+            'recipes' => [['name' => 'Suppe', 'key' => $recipe->id], ['name' => 'Müesli', 'key' => $entryId], ['name' => 'Fremd', 'key' => $foreign->id]]]]])->assertExactJson([]);
         $this->assertSame([$recipe->id, $entryId, null], array_column(Item::find($itemId)->recipes, 'key'));
+        $this->actingAs($member)->getJson("/planned-recipes/{$foreign->id}")->assertNotFound();
+    }
+
+    public function test_entries_cannot_link_foreign_saved_recipes(): void
+    {
+        $user = User::factory()->create();
+        $stranger = User::factory()->create();
+        $plan = $this->createPlan($user);
+        $foreign = PlannedRecipe::forceCreate(['user_id' => $stranger->id, 'key' => 'idea-geheim', 'source' => 'ai', 'name' => 'Geheim', 'data' => ['ingredients' => [], 'instructions' => 'geheim']]);
+        $own = PlannedRecipe::forceCreate(['user_id' => $user->id, 'key' => 'idea-suppe', 'source' => 'ai', 'name' => 'Suppe', 'data' => ['ingredients' => [], 'instructions' => 'x']]);
+
+        // A new entry with someone else's saved recipe: the key is dropped, the recipe stays unreadable.
+        $entryId = $this->createEntry($user, $plan, ['title' => 'Geheim', 'recipe' => ['source' => 'ai', 'key' => $foreign->id, 'suggestion_key' => 'idea-geheim']]);
+        $this->assertNull(MealEntry::find($entryId)->recipe['key']);
+        $this->assertNull(MealEntry::find($entryId)->recipe_key);
+        $this->actingAs($user)->getJson("/planned-recipes/{$foreign->id}")->assertNotFound();
+
+        // Nor by changing an entry, and list items do not get it through the entry.
+        $ownEntry = $this->createEntry($user, $plan, ['title' => 'Suppe', 'recipe' => ['source' => 'ai', 'key' => $own->id]]);
+        $this->assertSame($own->id, MealEntry::find($ownEntry)->recipe_key);
+        $doc = $this->entryDoc($user, $ownEntry);
+        $this->push($user, 'mealentries', [['assumedMasterState' => $doc, 'newDocumentState' => [...$doc, 'recipe' => [...$doc['recipe'], 'key' => $foreign->id], 'version' => 2]]])
+            ->assertExactJson([]);
+        $this->assertNull(MealEntry::find($ownEntry)->recipe_key);
+        $this->actingAs($user)->getJson("/planned-recipes/{$foreign->id}")->assertNotFound();
+        $list = new ShoppingList(['name' => 'Einkauf']);
+        $list->owner()->associate($user)->save();
+        $list->addMember($user);
+        $itemId = (string) Str::uuid();
+        $this->push($user, 'items', [['newDocumentState' => ['id' => $itemId, 'shopping_list_id' => $list->id, 'name' => 'X', 'recipes' => [['name' => 'Geheim', 'key' => $foreign->id]]]]])
+            ->assertExactJson([]);
+        $this->assertNull(Item::find($itemId)->recipes[0]['key']);
+
+        // The key an entry has stays, also another member's saved recipe the user can read already.
+        $kept = $this->createEntry($user, $plan, ['title' => 'Suppe', 'recipe' => ['source' => 'ai', 'key' => $own->id]]);
+        $keptDoc = $this->entryDoc($user, $kept);
+        $this->push($user, 'mealentries', [['assumedMasterState' => $keptDoc, 'newDocumentState' => [...$keptDoc, 'persons' => 4, 'version' => 2]]])->assertExactJson([]);
+        $this->assertSame($own->id, MealEntry::find($kept)->recipe_key);
+        $plan->addMember($stranger);
+        $shared = $this->createEntry($stranger, $plan, ['title' => 'Suppe', 'recipe' => ['source' => 'ai', 'key' => $own->id]]);
+        $this->assertSame($own->id, MealEntry::find($shared)->recipe_key);
     }
 
     // ---- first plan and migration of the planned recipes
@@ -374,12 +476,38 @@ class MealPlanTest extends TestCase
         $this->assertTrue(Str::isUuid($firstId));
 
         $this->push($user, 'mealplans', [['newDocumentState' => ['id' => $firstId, 'name' => 'Wochenplan']]])->assertExactJson([]);
-        $this->assertSame($firstId, MealPlan::firstFor($user)->id);
+        $this->assertSame($firstId, MealPlan::ownFirstFor($user)->id);
+
+        // Not guessable: an HMAC of the user id with APP_KEY (UUID v8), not derivable without the key.
+        $this->assertSame('8', $firstId[14]);
+        $this->assertNotSame(Uuid::uuid5('6f1d3c52-8a4e-4b7e-9a51-2f0c7d9e4b13', 'meal-plan:'.$user->id)->toString(), $firstId);
+        $other = User::factory()->create();
+        $this->assertNotSame($firstId, MealPlan::derivedFirstId($other));
+        $key = config('app.key');
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('k', 32))]);
+        $this->assertNotSame($firstId, MealPlan::derivedFirstId($user));
+        config(['app.key' => $key]);
 
         // Deleted: the device uses a new id.
         $doc = $this->planDoc($user, MealPlan::find($firstId));
         $this->push($user, 'mealplans', [['assumedMasterState' => $doc, 'newDocumentState' => [...$doc, '_deleted' => true, 'version' => 2]]])->assertExactJson([]);
         $this->actingAs($user)->getJson('/me')->assertJsonPath('meal_plans.first_id', null);
+    }
+
+    public function test_nobody_creates_a_plan_with_another_users_first_plan_id(): void
+    {
+        $victim = User::factory()->create();
+        $attacker = User::factory()->create();
+        $victimId = MealPlan::derivedFirstId($victim);
+
+        $this->push($attacker, 'mealplans', [['newDocumentState' => ['id' => $victimId, 'name' => 'Falle', 'version' => 1]]])
+            ->assertOk()->assertJsonPath('0.id', $victimId)->assertJsonPath('0._deleted', true);
+        $this->assertNull(MealPlan::withTrashed()->find($victimId));
+
+        // The victim's own device still creates its first plan with it.
+        $this->push($victim, 'mealplans', [['newDocumentState' => ['id' => $victimId, 'name' => 'Wochenplan']]])->assertExactJson([]);
+        $this->assertSame($victim->id, MealPlan::find($victimId)->owner_id);
+        $this->assertNull($this->planDoc($attacker, MealPlan::find($victimId)));
     }
 
     public function test_planned_recipes_are_migrated_into_the_first_plan(): void
@@ -410,6 +538,121 @@ class MealPlanTest extends TestCase
         $this->artisan('meal-plans:migrate-planned')->expectsOutputToContain('2 skipped')->assertSuccessful();
         $this->assertSame(2, MealEntry::count());
         $this->assertSame(2, PlannedRecipe::count());
+
+        // An entry the user removed does not come back.
+        $doc = $this->entryDoc($user, $saved->id);
+        $this->push($user, 'mealentries', [['assumedMasterState' => $doc, 'newDocumentState' => [...$doc, '_deleted' => true, 'version' => 2]]])->assertExactJson([]);
+        $this->artisan('meal-plans:migrate-planned')->expectsOutputToContain('2 skipped')->assertSuccessful();
+        $this->assertSame(1, MealEntry::count());
+    }
+
+    public function test_the_migration_only_uses_a_plan_the_user_owns(): void
+    {
+        $user = User::factory()->create();
+        PlannedRecipe::forceCreate(['user_id' => $user->id, 'key' => 'idea-privat', 'source' => 'ai', 'name' => 'Privat', 'planned' => true, 'data' => ['instructions' => 'geheim']]);
+        $this->artisan('meal-plans:migrate-planned')->assertSuccessful();
+        $first = MealPlan::sole();
+        $this->assertSame(1, $first->entries()->count());
+
+        // The user deletes the first plan and uses a household's plan: a second run puts nothing anywhere.
+        $doc = $this->planDoc($user, $first);
+        $this->push($user, 'mealplans', [['assumedMasterState' => $doc, 'newDocumentState' => [...$doc, '_deleted' => true, 'version' => 2]]])->assertExactJson([]);
+        $owner = User::factory()->create();
+        $household = $this->household($owner);
+        $household->addMember($user);
+        $shared = $this->createPlan($owner, 'Familie');
+        $shared->shareWith($household);
+        PlannedRecipe::forceCreate(['user_id' => $user->id, 'key' => 'idea-neu', 'source' => 'ai', 'name' => 'Neu', 'planned' => true, 'data' => []]);
+
+        $this->artisan('meal-plans:migrate-planned')->expectsOutputToContain('1 users skipped')->assertSuccessful();
+        $this->assertSame(0, $shared->entries()->count());
+        $this->assertSame(1, MealPlan::withTrashed()->where('owner_id', $user->id)->count());
+        $this->assertSame(1, MealEntry::withTrashed()->count());
+        $this->assertSame(0, MealEntry::where('title', 'Neu')->count());
+
+        // A user who only has shared plans and never had an own one gets an own plan.
+        $member = User::factory()->create();
+        $household->addMember($member);
+        PlannedRecipe::forceCreate(['user_id' => $member->id, 'key' => 'idea-m', 'source' => 'ai', 'name' => 'Mitglied', 'planned' => true, 'data' => []]);
+        $this->artisan('meal-plans:migrate-planned', ['--user' => [$member->email]])->assertSuccessful();
+        $this->assertSame(0, $shared->entries()->count());
+        $this->assertSame(1, MealPlan::where('owner_id', $member->id)->sole()->entries()->count());
+    }
+
+    // ---- clients from before the week plan
+
+    public function test_recipes_planned_by_old_clients_reach_the_week_plan(): void
+    {
+        $user = User::factory()->create();
+        $recipe = ['source' => 'ai', 'key' => 'idea-0190a0b0-0000-7000-8000-000000000001', 'name' => 'Curry', 'servings' => 3, 'instructions' => '1. Kochen.',
+            'ingredients' => [['name' => 'Reis', 'amount' => 200, 'unit' => 'g']]];
+
+        $saved = $this->actingAs($user)->postJson('/planned-recipes', $recipe)->assertCreated()->json('recipe');
+        $plan = MealPlan::where('owner_id', $user->id)->sole();
+        $this->assertSame(MealPlan::firstIdFor($user), $plan->id);
+        $entry = MealEntry::where('recipe_key', $saved['id'])->sole();
+        $this->assertSame(['saved', 3, 'Curry', 'idea-0190a0b0-0000-7000-8000-000000000001', '1. Kochen.'], [
+            $entry->state, $entry->persons, $entry->title, $entry->recipe['suggestion_key'], $entry->recipe['instructions'],
+        ]);
+        $this->assertSame($user->id, $entry->creator_id);
+        // The devices get plan and entry with the normal pull.
+        $this->assertFalse($this->planDoc($user, $plan)['_deleted']);
+        $this->assertSame('Curry', $this->entryDoc($user, $entry->id)['title']);
+
+        // Planned again while it is open: no second entry.
+        $this->actingAs($user)->postJson('/planned-recipes', $recipe)->assertOk();
+        $this->actingAs($user)->postJson("/planned-recipes/{$saved['id']}/plan", [])->assertOk();
+        $this->assertSame(1, MealEntry::where('recipe_key', $saved['id'])->count());
+
+        // Done: «Plan again» of an old client bookmarks a new entry, the new Recipes tab bookmarks it itself.
+        $entry->update(['state' => 'done', 'date' => '2026-12-01']);
+        $this->actingAs($user)->postJson("/planned-recipes/{$saved['id']}/plan", ['meal_entry' => false])->assertOk();
+        $this->assertSame(1, MealEntry::where('recipe_key', $saved['id'])->count());
+        $this->actingAs($user)->postJson("/planned-recipes/{$saved['id']}/plan", [])->assertOk();
+        $this->assertSame(1, MealEntry::where('recipe_key', $saved['id'])->where('state', 'saved')->count());
+        $this->assertSame(2, MealEntry::where('recipe_key', $saved['id'])->count());
+    }
+
+    // ---- snapshot size
+
+    public function test_the_snapshot_size_is_measured_like_on_the_device(): void
+    {
+        $user = User::factory()->create();
+        $plan = $this->createPlan($user);
+
+        // 12 000 umlauts are 24 000 bytes (escaped as \u00fc they would be 72 000): kept.
+        $kept = $this->createEntry($user, $plan, ['recipe' => ['source' => 'ai', 'url' => 'https://rezepte.test/a/b', 'instructions' => str_repeat('ü', 12_000)]]);
+        $this->assertSame(str_repeat('ü', 12_000), MealEntry::find($kept)->recipe['instructions']);
+        $this->assertSame(24_000 + strlen('{"source":"ai","url":"https://rezepte.test/a/b","instructions":""}'), MealEntry::bytes(MealEntry::find($kept)->recipe));
+
+        // 17 000 umlauts are 34 000 bytes: over the limit, the preparation goes.
+        $capped = $this->createEntry($user, $plan, ['recipe' => ['source' => 'ai', 'instructions' => str_repeat('ü', 17_000), 'ingredients' => [['name' => 'Rüebli']]]]);
+        $this->assertArrayNotHasKey('instructions', MealEntry::find($capped)->recipe);
+        $this->assertSame([['name' => 'Rüebli']], MealEntry::find($capped)->recipe['ingredients']);
+    }
+
+    // ---- rate limits
+
+    public function test_sharing_is_rate_limited(): void
+    {
+        Notification::fake();
+        $owner = User::factory()->create();
+        $plan = $this->createPlan($owner);
+        $list = new ShoppingList(['name' => 'Einkauf']);
+        $list->owner()->associate($owner)->save();
+        $list->addMember($owner);
+
+        foreach (range(1, 15) as $index) {
+            $this->actingAs($owner)->postJson("/meal-plans/{$plan->id}/members", ['email' => "gast{$index}@example.com"])->assertNoContent();
+            $this->actingAs($owner)->postJson("/lists/{$list->id}/members", ['email' => "gast{$index}@example.com"])->assertNoContent();
+        }
+        $this->actingAs($owner)->postJson("/meal-plans/{$plan->id}/members", ['email' => 'zuviel@example.com'])->assertTooManyRequests();
+        $this->actingAs($owner)->postJson("/lists/{$list->id}/members", ['email' => 'zuviel@example.com'])->assertTooManyRequests();
+        $this->actingAs($owner)->deleteJson("/meal-plans/{$plan->id}/households/".Str::uuid())->assertTooManyRequests();
+        $this->assertNull(User::firstWhere('email', 'zuviel@example.com'));
+
+        // Other requests are not affected.
+        $this->pull($owner, 'mealplans')->assertOk();
     }
 
     public function test_the_migration_takes_the_newest_recipes_up_to_the_limit(): void

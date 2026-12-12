@@ -233,6 +233,25 @@ class PlannedRecipe extends Model
     }
 
     /**
+     * Recipe snapshot of a week plan entry of this saved recipe (MealEntry::RECIPE_FIELDS, capped by
+     * MealEntry::snapshot()): `key` is its id (the link key of list items), `suggestion_key` its planner key.
+     *
+     * @return array<string, mixed>
+     */
+    public function snapshot(): array
+    {
+        return [
+            ...array_intersect_key($this->data ?? [], array_flip(self::DATA)),
+            'source' => $this->source,
+            'recipe_id' => $this->recipe_id,
+            'url' => $this->url,
+            'key' => $this->id,
+            'suggestion_key' => $this->key,
+            'servings' => $this->servings,
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function toClient(): array

@@ -2,13 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Ai\AiRateLimit;
 use App\Models\Offer;
 use App\Models\PlannedRecipe;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
@@ -184,6 +187,49 @@ class PlannerRecipeItemsTest extends TestCase
         // Only typed dishes get ingredients created.
         $this->actingAs($user)->postJson('/planner/recipe-items', ['source' => 'custom', 'key' => 'idea-0190a0b0-0000-7000-8000-000000000003', 'name' => 'X', 'servings' => 2])
             ->assertStatus(422);
+    }
+
+    public function test_a_dish_typed_again_reuses_the_saved_one(): void
+    {
+        Http::fake(['openai.test/*' => Http::response($this->ai(['ingredients' => [['amount' => 200, 'unit' => 'g', 'name' => 'Reis']], 'instructions' => '1. Kochen.']))]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/planner/recipe-items', ['source' => 'custom', 'key' => self::KEY, 'name' => 'Risotto', 'servings' => 2])->assertOk();
+        // The device gives every typed dish a new key: no second row, no second AI request.
+        $other = 'custom-0190a0b0-0000-7000-8000-000000000043';
+        $this->actingAs($user)->postJson('/planner/recipe-items', ['source' => 'custom', 'key' => $other, 'name' => ' risotto ', 'servings' => 4])->assertOk()
+            ->assertJsonPath('items.0.amount', 400)
+            ->assertJsonPath('recipe.key', self::KEY);
+        Http::assertSentCount(1);
+        $this->assertSame(1, PlannedRecipe::where('user_id', $user->id)->count());
+    }
+
+    public function test_ai_connection_errors_answer_with_the_usual_message(): void
+    {
+        Http::fake(['openai.test/*' => fn () => throw new ConnectionException('Operation timed out')]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/planner/recipe-items', ['source' => 'custom', 'key' => self::KEY, 'name' => 'Risotto', 'servings' => 2])
+            ->assertStatus(503)
+            ->assertJsonPath('message', __('The AI request failed.'));
+    }
+
+    public function test_typed_dishes_count_against_the_ai_budget_of_the_planner(): void
+    {
+        Http::fake(['openai.test/*' => Http::response($this->ai(['ingredients' => [['amount' => 200, 'unit' => 'g', 'name' => 'Reis']], 'instructions' => '1. Kochen.']))]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/planner/recipe-items', ['source' => 'custom', 'key' => self::KEY, 'name' => 'Risotto', 'servings' => 2])->assertOk();
+        // 59 more AI requests: the planner's AI routes (throttle:ai) see the budget used up.
+        foreach (range(1, AiRateLimit::PER_HOUR - 1) as $ignored) {
+            RateLimiter::hit(AiRateLimit::key($user), 3600);
+        }
+        $this->actingAs($user)->postJson('/planner/suggestions', [])->assertTooManyRequests();
+        $this->actingAs($user)->postJson('/planner/recipe-items', ['source' => 'custom', 'key' => 'custom-0190a0b0-0000-7000-8000-000000000044', 'name' => 'Curry', 'servings' => 2])
+            ->assertTooManyRequests();
+        Http::assertSentCount(1);
+        // Refused: no saved dish without ingredients is left behind.
+        $this->assertSame(0, PlannedRecipe::where('user_id', $user->id)->where('name', 'Curry')->count());
     }
 
     public function test_creating_a_typed_dish_needs_the_ai_feature_and_items_need_a_verified_account(): void

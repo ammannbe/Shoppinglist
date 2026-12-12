@@ -4,6 +4,7 @@ namespace App\Ai;
 
 use App\Entitlements\Entitlements;
 use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -62,7 +63,8 @@ class OpenAiClient
                 ->post(config('services.openai.url').'/responses', $payload)
                 ->throw()
                 ->json();
-        } catch (RequestException $e) {
+        } catch (RequestException|ConnectionException $e) {
+            // Also a timeout or no connection: the usual message (503), not an error page.
             report($e);
             throw new AiException('The AI request failed.', previous: $e);
         }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePlannedRecipeRequest;
+use App\Models\MealEntry;
 use App\Models\Offer;
 use App\Models\PlannedRecipe;
 use App\Offers\OfferSelection;
@@ -36,9 +37,14 @@ class PlannedRecipeController extends Controller
             ->map(fn (PlannedRecipe $recipe) => $recipe->toClient())]);
     }
 
+    /**
+     * «Plan» of cached clients from before the week plan: the recipe is saved and bookmarked in the user's
+     * own first plan (MealEntry::bookmark), so it reaches the week plan like the plan sheet's entries.
+     */
     public function store(StorePlannedRecipeRequest $request): JsonResponse
     {
         [$recipe] = PlannedRecipe::remember($request->user(), [$request->validated()], planned: true);
+        MealEntry::bookmark($request->user(), $recipe);
 
         return response()->json(['recipe' => $recipe->toClient()], $recipe->wasRecentlyCreated ? 201 : 200);
     }
@@ -59,6 +65,9 @@ class PlannedRecipeController extends Controller
             'use_offers' => ['sometimes', 'boolean'],
             'pantry' => ['nullable', 'array', 'max:200'],
             'pantry.*' => ['string', 'max:255'],
+            // false: the client bookmarked the entry itself (Recipes tab); missing (clients from before the
+            // week plan): bookmarked here (MealEntry::bookmark).
+            'meal_entry' => ['sometimes', 'boolean'],
         ]);
 
         $foods = null;
@@ -83,6 +92,9 @@ class PlannedRecipeController extends Controller
             ? OfferSelection::for($user)->offers()->sortBy(fn (Offer $offer) => [$offer->store, $offer->name])->pluck('name')->unique()->values()->all()
             : Offer::visibleTo($user)->whereIn('id', $data['offer_ids'] ?? [])->orderBy('store')->orderBy('name')->pluck('name')->unique()->values()->all();
         $plannedRecipe->planAgain($offers, array_values($data['pantry'] ?? []), Seasons::names(Seasons::month(), $foods));
+        if ($data['meal_entry'] ?? true) {
+            MealEntry::bookmark($user, $plannedRecipe);
+        }
 
         return response()->json(['recipe' => $plannedRecipe->toClient()]);
     }

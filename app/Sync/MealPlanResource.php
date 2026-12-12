@@ -12,8 +12,10 @@ use Illuminate\Support\Collection;
 
 /**
  * Recipe week plans, pulled through the user's sync rows like ListResource: revoked access and deleted
- * plans arrive as deleted documents. Members of a household the plan is shared with have a sync row
- * too (`direct` false), see MealPlan::syncHouseholdAccess().
+ * plans arrive as tombstones (id, version, no name, members or households). Revoked rows are not touched
+ * after their deletion (MealPlan::touchForMembers), so later changes do not reach former members. Members
+ * of a household the plan is shared with have a sync row too (`direct` false), see
+ * MealPlan::syncHouseholdAccess().
  */
 class MealPlanResource extends SyncResource
 {
@@ -21,6 +23,11 @@ class MealPlanResource extends SyncResource
      * @var array<int, Collection<int, int>>
      */
     private array $householdIds = [];
+
+    /**
+     * @var array<int, Collection<int, string>>
+     */
+    private array $accessible = [];
 
     protected function pullQuery(User $user): Builder
     {
@@ -40,6 +47,9 @@ class MealPlanResource extends SyncResource
     public function document(Model $model, User $user): array
     {
         $plan = $model->mealPlan;
+        if ($model->trashed() || $plan->trashed() || ! $this->accessibleIds($user)->contains($plan->id)) {
+            return self::tombstone($plan->id, $plan->version, $model->syncTimestamp());
+        }
         $isOwner = $plan->isOwnedBy($user);
 
         return [
@@ -63,18 +73,34 @@ class MealPlanResource extends SyncResource
             'household_size' => $plan->households->isEmpty() ? null : $plan->householdSize(),
             'version' => $plan->version,
             'updated_at' => $model->syncTimestamp(),
-            '_deleted' => $model->trashed() || $plan->trashed(),
+            '_deleted' => false,
         ];
+    }
+
+    /**
+     * Deleted plan document without content.
+     *
+     * @return array<string, mixed>
+     */
+    private static function tombstone(string $id, int $version, ?string $updatedAt): array
+    {
+        return ['id' => $id, 'name' => '', 'version' => $version, 'updated_at' => $updatedAt, '_deleted' => true];
     }
 
     protected function pushRow(User $user, ?array $assumed, array $new): ?array
     {
+        // The access may change with every row.
+        $this->accessible = [];
         /** @var MealPlan|null $plan */
         $plan = $this->findForUpdate(MealPlan::class, $new['id']);
 
         if ($plan === null) {
             if (! empty($new['_deleted'])) {
                 return null;
+            }
+            // Another user's first plan id (MealPlan::derivedFirstId): refused, the device removes the plan.
+            if (MealPlan::isFirstIdOfOther($new['id'], $user)) {
+                return self::tombstone($new['id'], max(1, (int) ($new['version'] ?? 1)), null);
             }
 
             $plan = new MealPlan(['name' => $new['name']]);
@@ -129,6 +155,14 @@ class MealPlanResource extends SyncResource
         $membership->update(['position' => $new['position'] ?? null]);
 
         return null;
+    }
+
+    /**
+     * @return Collection<int, string>
+     */
+    private function accessibleIds(User $user): Collection
+    {
+        return $this->accessible[$user->id] ??= $user->accessibleMealPlanIds()->pluck('id');
     }
 
     /**

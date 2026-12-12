@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Ai\AiException;
+use App\Ai\AiRateLimit;
 use App\Ai\Assistant;
 use App\Ai\OpenAiClient;
 use App\Http\Requests\PlannerListRequest;
@@ -23,7 +24,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 /**
@@ -272,20 +272,21 @@ class PlannerController extends Controller
     private function typedDish($user, array $data, float $wanted): PlannedRecipe|JsonResponse
     {
         abort_if(blank($data['key'] ?? null) || ! str_starts_with($data['key'], 'custom-'), 422, __('Only own dishes get their details created.'));
+        // The dish saved by its key, else the same dish typed before (every typed dish gets a new key on
+        // the device): no second row and no second AI request for it.
         $saved = PlannedRecipe::where('user_id', $user->id)->where('key', $data['key'])->first()
-            ?? PlannedRecipe::remember($user, [['source' => 'custom', 'key' => $data['key'], 'name' => $data['name'], 'servings' => max(1, round($wanted))]])[0];
-        if (! empty($saved->data['ingredients'])) {
+            ?? $this->typedBefore($user, $data['name']);
+        if ($saved !== null && ! empty($saved->data['ingredients'])) {
             return $saved;
         }
         if (OpenAiClient::enabled() && ! OpenAiClient::enabledFor($user)) {
             return response()->json(['message' => __('The AI features are not enabled for your account.'), 'feature' => OpenAiClient::FEATURE], 403);
         }
-        // Same budget as the planner's AI routes (throttle:ai, 60 per hour), counted on its own.
-        $limit = 'planner-recipe-items-ai:'.$user->id;
-        if (RateLimiter::tooManyAttempts($limit, 60)) {
+        // The same budget as the planner's AI routes (throttle:ai, the same limiter key).
+        if (! AiRateLimit::attempt($user)) {
             return response()->json(['message' => __('Too many requests. Please try again later.')], 429);
         }
-        RateLimiter::hit($limit, 3600);
+        $saved ??= PlannedRecipe::remember($user, [['source' => 'custom', 'key' => $data['key'], 'name' => $data['name'], 'servings' => max(1, round($wanted))]])[0];
 
         $created = $this->answer(function () use ($saved) {
             $details = $this->assistant->dishDetails($saved->name, max(1, (int) ($saved->servings ?: 4)), $this->language());
@@ -300,6 +301,20 @@ class PlannerController extends Controller
         });
 
         return $created->getStatusCode() === 200 ? $saved : $created;
+    }
+
+    /**
+     * A typed dish of the user with the same name (case-insensitive), the one with ingredients first.
+     */
+    private function typedBefore($user, string $name): ?PlannedRecipe
+    {
+        $name = mb_strtolower(trim($name));
+
+        // Max. PlannedRecipe::LIMIT rows per user; compared here, the same in MariaDB and SQLite.
+        return PlannedRecipe::where('user_id', $user->id)->where('source', 'custom')->latest('updated_at')->get()
+            ->filter(fn (PlannedRecipe $recipe) => mb_strtolower(trim($recipe->name)) === $name)
+            ->sortByDesc(fn (PlannedRecipe $recipe) => ! empty($recipe->data['ingredients']))
+            ->first();
     }
 
     /**

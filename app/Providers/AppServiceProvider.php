@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Ai\AiRateLimit;
 use App\Auth\OidcProvider;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -30,6 +31,6 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // The AI requests use one key for all users: limit them per user.
-        RateLimiter::for('ai', fn (Request $request) => Limit::perHour(60)->by((string) $request->user()?->id));
+        RateLimiter::for(AiRateLimit::NAME, fn (Request $request) => Limit::perHour(AiRateLimit::PER_HOUR)->by((string) $request->user()?->id));
     }
 }
