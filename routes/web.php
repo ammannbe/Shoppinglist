@@ -141,6 +141,9 @@ Route::middleware('auth')->group(function () {
 
         // Own recipes by name for the planner (no AI request).
         Route::post('planner/recipe-search', [PlannerController::class, 'searchRecipes'])->middleware('throttle:60,1')->name('planner.recipe-search');
+        // Ingredients of one recipe for the plan sheet (no AI request, except creating the details of a
+        // typed dish once: checked for the AI feature and limited per hour in the controller).
+        Route::post('planner/recipe-items', [PlannerController::class, 'recipeItems'])->middleware('throttle:60,1')->name('planner.recipe-items');
 
         // Planner state across devices (no AI request, not rate limited like the planner).
         Route::get('planner/state', [PlannerStateController::class, 'show'])->name('planner.state.show');

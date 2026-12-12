@@ -1,98 +1,118 @@
-// Week planner steps and the state synced with the server (PlannerStateController), without
-// Alpine or the browser so they can be tested (tests/js/planner-state.test.js).
-
-/** Steps of the planner, the route is #/planner/<step>. */
-export const STEPS = ['offers', 'pantry', 'recipes', 'list'];
+// Week planner page (#/planner, static, no steps) and its plan sheet: the state synced with the server
+// (PlannerStateController), the options (preferences.planner) and the plan sheet's rules, without Alpine
+// or the browser so they can be tested (tests/js/planner-state.test.js).
 
 /**
- * Parts of the planner state kept on the server (cross-device). Busy flags, errors, warnings
- * and the current step stay on the device. The planned recipes are saved recipes on the server
- * (planned_recipes), not part of the state.
+ * Parts of the planner state kept on the server (cross-device): the found suggestions, the rejected ones
+ * and the name search (`query` + its results `found`). Busy flags, errors and warnings stay on the
+ * device. The options are preferences (`preferences.planner`), recipes chosen in the plan sheet are
+ * entries of the recipe week plan (RxDB), neither is part of the state.
  */
-export const SYNCED_KEYS = ['offerIds', 'pantry', 'servings', 'count', 'ideas', 'wishes', 'suggestions', 'rejected', 'items', 'builtRecipes', 'target', 'listName'];
+export const SYNCED_KEYS = ['suggestions', 'rejected', 'query', 'found'];
 
 /** Rejected suggestions remembered per planner run (the server takes 100 names and ids). */
 export const REJECTED_LIMIT = 100;
 
+/** Wish chips (PreferenceController::WISHES) with their translation keys. */
+export const WISHES = [
+    { key: 'vegetarian', label: 'vegetarian' },
+    { key: 'vegan', label: 'vegan' },
+    { key: 'quick', label: 'quick' },
+    { key: 'no_fish', label: 'no fish' },
+    { key: 'no_pork', label: 'no pork' },
+    { key: 'child_friendly', label: 'child-friendly' },
+    { key: 'light', label: 'light' },
+];
+
+/** Options of the planner page when the user has none (preferences.planner). */
+export const OPTION_DEFAULTS = { persons: 4, count: 3, ideas: true, wishes: [], wish_text: '', use_offers: true, use_pantry: true, household_size: null };
+
+const clamp = (value, min, max, fallback) => {
+    const number = Math.round(Number(value));
+
+    return Number.isFinite(number) && number >= min ? Math.min(number, max) : fallback;
+};
+
 /**
- * Whether a step can be opened: recipes need selected offers, pantry items or planned recipes,
- * the list needs planned recipes (or a list built already).
+ * The planner's options from the stored preferences: invalid or missing values get the defaults.
+ * Persons («Für wie viele Personen?»): the household size when the active week plan is shared with a
+ * household whose size differs from the one the persons were last set with (`household_size`), else
+ * the last set value.
  *
- * @param {string} step
- * @param {{ offerIds?: string[], pantry?: object[], planned?: object[], items?: object[] }} state
+ * @param {object|null} stored preferences.planner
+ * @param {{ householdSize?: number|null }} context
  */
-export function stepAllowed(step, state) {
-    const planned = (state.planned ?? []).length > 0;
-    switch (step) {
-        // Always: own recipes can be added there without offers or pantry (the suggestions need them).
-        case 'recipes':
-            return true;
-        case 'list':
-            return planned || (state.items ?? []).length > 0;
-        default:
-            return STEPS.includes(step);
-    }
-}
+export function plannerOptions(stored, { householdSize = null } = {}) {
+    const prefs = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+    const household = clamp(householdSize, 1, 20, null);
+    const persons = household && household !== prefs.household_size ? household : clamp(prefs.persons, 1, 20, household ?? OPTION_DEFAULTS.persons);
+    const known = new Set(WISHES.map((wish) => wish.key));
 
-/** The step itself if it can be opened, otherwise the last one before it that can. */
-export function allowedStep(step, state) {
-    const index = STEPS.indexOf(step);
-    for (let each = index < 0 ? 0 : index; each > 0; each--) {
-        if (stepAllowed(STEPS[each], state)) return STEPS[each];
-    }
-
-    return STEPS[0];
+    return {
+        persons,
+        count: clamp(prefs.count, 1, 10, OPTION_DEFAULTS.count),
+        ideas: typeof prefs.ideas === 'boolean' ? prefs.ideas : OPTION_DEFAULTS.ideas,
+        wishes: [...new Set(Array.isArray(prefs.wishes) ? prefs.wishes.filter((wish) => known.has(wish)) : [])],
+        wish_text: typeof prefs.wish_text === 'string' ? prefs.wish_text.slice(0, 500) : '',
+        use_offers: typeof prefs.use_offers === 'boolean' ? prefs.use_offers : true,
+        use_pantry: typeof prefs.use_pantry === 'boolean' ? prefs.use_pantry : true,
+        household_size: household,
+    };
 }
 
 /**
- * Steps between two steps when jumping forward (pushed to the history first, so the back
- * gesture goes back one step at a time).
+ * Options of an older planner state (servings, count, ideas, wishes of the wizard) as preferences, used
+ * once when the user has none stored yet; null when the state has none.
  */
-export function stepTrail(from, to) {
-    const [start, end] = [STEPS.indexOf(from), STEPS.indexOf(to)];
+export function legacyOptions(state) {
+    if (!state || typeof state !== 'object' || !['servings', 'count', 'ideas', 'wishes'].some((key) => key in state)) return null;
 
-    return start < 0 || end <= start + 1 ? [] : STEPS.slice(start + 1, end);
+    return {
+        persons: clamp(state.servings, 1, 20, OPTION_DEFAULTS.persons),
+        count: clamp(state.count, 1, 10, OPTION_DEFAULTS.count),
+        ideas: typeof state.ideas === 'boolean' ? state.ideas : true,
+        wishes: [],
+        wish_text: typeof state.wishes === 'string' ? state.wishes.slice(0, 500) : '',
+        use_offers: true,
+        use_pantry: true,
+        household_size: null,
+    };
 }
 
 /**
- * State of an older version in the current shape (stored on the device or on the server):
- * - the taken offers (`offers`, each with `selected`) become the selection of offer ids;
- * - suggestions lose their selection (planning saves them now);
- * - a list built from the selected suggestions keeps their links (`builtRecipes`).
+ * Wishes sent to the AI: the labels of the chosen chips and the free text (max. 500 characters).
+ *
+ * @param {string[]} keys chosen chips
+ * @param {string} text free text
+ * @param {(key: string) => string} label translated label of a chip
+ */
+export function wishesText(keys, text, label = (key) => key) {
+    const labels = WISHES.filter((wish) => (keys ?? []).includes(wish.key)).map((wish) => label(wish.label));
+    const joined = [...labels, String(text ?? '').trim()].filter(Boolean).join(', ');
+
+    return joined ? joined.slice(0, 500) : null;
+}
+
+/**
+ * State of an older version in the current shape (stored on the device or on the server): only the
+ * suggestions (without their selection), the rejected ones and the name search stay. The wizard's
+ * offers, pantry, built items and list target are dropped (the planned recipes are entries of the week
+ * plan since its migration, nothing planned is lost).
  */
 export function migrateState(state) {
     if (!state || typeof state !== 'object' || Array.isArray(state)) return {};
-    const { offers, ...migrated } = state;
-    if (!Array.isArray(migrated.offerIds)) {
-        migrated.offerIds = (Array.isArray(offers) ? offers : []).filter((offer) => offer?.id && offer.selected !== false).map((offer) => offer.id);
+    const migrated = {};
+    if (Array.isArray(state.suggestions)) {
+        migrated.suggestions = state.suggestions.filter((suggestion) => suggestion?.key).map(({ selected, saved, planned_id: plannedId, ...suggestion }) => suggestion);
     }
-    const suggestions = Array.isArray(migrated.suggestions) ? migrated.suggestions : [];
-    if (!Array.isArray(migrated.builtRecipes)) {
-        migrated.builtRecipes = (migrated.items ?? []).length
-            ? suggestions.filter((suggestion) => suggestion.selected).map((suggestion) => builtRecipe(suggestion, suggestion.planned_id))
-            : [];
-    }
-    if (Array.isArray(migrated.suggestions)) {
-        migrated.suggestions = suggestions.map(({ selected, saved, planned_id: plannedId, ...suggestion }) => suggestion);
-    }
-    // Older states have no rejected suggestions.
-    if ('rejected' in migrated && !Array.isArray(migrated.rejected)) migrated.rejected = [];
+    if ('rejected' in state) migrated.rejected = Array.isArray(state.rejected) ? state.rejected.slice(-REJECTED_LIMIT) : [];
+    if (typeof state.query === 'string') migrated.query = state.query.slice(0, 100);
+    if (Array.isArray(state.found)) migrated.found = state.found.filter((recipe) => recipe?.key);
 
     return migrated;
 }
 
-/**
- * A recipe the list was built from: the items link to it (`items.recipes`, recipe-links.js). `entry`: the
- * week plan entry it came from (marked as on a list when the items are added, meal-plan-store.js).
- */
-export function builtRecipe(recipe, key = null) {
-    return { name: recipe.name, url: recipe.url ?? null, key: key ?? null, ...(recipe.entryId ? { entry: recipe.entryId } : {}) };
-}
-
-/**
- * Plain copy of the synced parts (Alpine proxies become plain values). Data URLs (photos) are
- * not synced, they stay on the device.
- */
+/** Plain copy of the synced parts (Alpine proxies become plain values), data URLs dropped. */
 export function syncedState(state) {
     const picked = Object.fromEntries(SYNCED_KEYS.filter((key) => state[key] !== undefined).map((key) => [key, state[key]]));
 
@@ -100,17 +120,106 @@ export function syncedState(state) {
 }
 
 /**
- * The selected offer ids still available: offers removed from the pool or expired drop out
- * (all are kept while the pool is not loaded).
+ * The selection a recipe planned again in the Recipes tab is matched with (POST /planned-recipes/{id}/plan):
+ * the user's offers (resolved by the server) unless switched off in the planner, and the Vorrat names.
  *
- * @param {string[]} ids
- * @param {object[]|null} pool offers of GET /offers
+ * @param {object|null} options preferences.planner
+ * @param {string[]} pantryNames open items of the Vorrat
  */
-export function selectedOfferIds(ids, pool) {
-    if (!pool) return ids ?? [];
-    const known = new Set(pool.map((offer) => offer.id));
+export function plannerSelection(options, pantryNames = []) {
+    const { use_offers: useOffers, use_pantry: usePantry } = plannerOptions(options);
 
-    return (ids ?? []).filter((id) => known.has(id));
+    return { use_offers: useOffers, pantry: usePantry ? [...new Set(pantryNames)].slice(0, 200) : [] };
+}
+
+// ---- plan sheet («Auf Liste …»)
+
+/** Meals of the week plan the sheet offers (meal-plan.js MEALS). */
+const SHEET_MEALS = ['breakfast', 'lunch', 'dinner'];
+
+/**
+ * What the plan sheet writes into the week plan (rules of the recipe week plan): on a list with a day →
+ * scheduled + `list_added_at`; on a list without a day → done (dated today) + `list_added_at`; only
+ * bookmarked («Nur vormerken») → saved, or scheduled without list when a day is chosen.
+ *
+ * @param {{ toList: boolean, date?: string|null, meal?: string|null, at: number, today: string }} choice
+ * @returns {{ state: string, date: string|null, meal: string|null, list_added_at: number|null }}
+ */
+export function sheetOutcome({ toList, date = null, meal = null, at, today }) {
+    const slotMeal = SHEET_MEALS.includes(meal) ? meal : 'dinner';
+    if (date) return { state: 'scheduled', date, meal: slotMeal, list_added_at: toList ? at : null };
+    if (toList) return { state: 'done', date: today, meal: null, list_added_at: at };
+
+    return { state: 'saved', date: null, meal: null, list_added_at: null };
+}
+
+/**
+ * Items of the sheet with their checkbox: ingredients in the Vorrat (`at_home`) start unticked, the
+ * others ticked; a reload (persons changed) keeps what the user changed by name.
+ *
+ * @param {object[]} items answer of POST /planner/recipe-items
+ * @param {object[]} previous items shown before ({ name, selected, at_home })
+ */
+export function sheetItems(items, previous = []) {
+    const changed = new Map((previous ?? []).filter((item) => item.selected === Boolean(item.at_home)).map((item) => [String(item.name).toLowerCase(), item.selected]));
+
+    return (items ?? []).map((item) => {
+        const key = String(item.name).toLowerCase();
+
+        return { ...item, selected: changed.has(key) ? changed.get(key) : !item.at_home };
+    });
+}
+
+/**
+ * List of the sheet: the last used one (`shoppinglist.planner-list`), else the only shopping list; with
+ * several the user picks one (`pick`, nothing preselected), without any a new one is named (`create`).
+ *
+ * @returns {{ target: string|null, mode: 'add'|'pick'|'create' }}
+ */
+export function sheetTarget(lists, lastId = null) {
+    const last = lastId ? (lists ?? []).find((list) => list.id === lastId) : null;
+    if (last) return { target: last.id, mode: 'add' };
+    if ((lists ?? []).length === 1) return { target: lists[0].id, mode: 'add' };
+
+    return lists?.length ? { target: null, mode: 'pick' } : { target: '', mode: 'create' };
+}
+
+/**
+ * Entries of the shopping list from the ticked items: the shop of the offer as tag, its note, and the
+ * recipe link (`items.recipes`, recipe-links.js).
+ *
+ * @param {object[]} items sheet items
+ * @param {{ name: string, url?: string|null, key: string }} recipe link
+ */
+export function sheetListItems(items, recipe) {
+    const link = { name: recipe.name, url: recipe.url ?? null, key: recipe.key ?? null };
+
+    return (items ?? []).filter((item) => item.selected).map(({ name, amount, unit, store, note }) => ({
+        name, amount: amount ?? null, unit: unit ?? null, note: note ?? null, stores: store ? [store] : [], recipes: [link],
+    }));
+}
+
+/**
+ * Ingredients of an AI idea scaled to the persons on the device (offline fallback of the sheet, no
+ * offers): from the servings they are written for (`ingredients_servings`, else the suggestion's).
+ */
+export function scaledIngredients(recipe, persons) {
+    const base = Number(recipe.ingredients_servings ?? recipe.servings) || null;
+    const factor = base && persons ? persons / base : 1;
+
+    return (recipe.ingredients ?? []).filter((ingredient) => ingredient?.name).map((ingredient) => ({
+        name: ingredient.name,
+        amount: ingredient.amount == null || ingredient.amount === '' ? null : Math.round(Number(ingredient.amount) * factor * 100) / 100,
+        unit: ingredient.unit || null,
+        store: null,
+        note: null,
+        at_home: false,
+    }));
+}
+
+/** Days the sheet offers for the week plan: today and the next six (Y-m-d). */
+export function sheetDays(today, addDays, count = 7) {
+    return Array.from({ length: count }, (_, index) => addDays(today, index));
 }
 
 /** Suggestions without the recipes planned already (same key; own recipes are "recipe-<id>"). */
@@ -224,19 +333,6 @@ export function recipePayload(suggestion) {
 }
 
 /**
- * The planner's selection a recipe planned again is matched with (POST /planned-recipes/{id}/plan),
- * from the stored planner state.
- */
-export function plannerSelection(state) {
-    const migrated = migrateState(state);
-
-    return {
-        offer_ids: migrated.offerIds ?? [],
-        pantry: (migrated.pantry ?? []).filter((item) => item.selected).map((item) => item.name),
-    };
-}
-
-/**
  * Whether the server's state replaces the local one: newer than the local change (last write
  * wins). `local`/`remote`: { updated_at } in milliseconds, 0 if never changed.
  */
@@ -244,73 +340,3 @@ export function remoteIsNewer(local, remote) {
     return Boolean(remote?.state) && (remote.updated_at ?? 0) > (local?.updated_at ?? 0);
 }
 
-/**
- * Planned recipes the list step has not built items from yet (a second build only adds those).
- *
- * @param {object[]} planned saved planned recipes
- * @param {{ key: string|null }[]} builtRecipes recipes the items were built from (key = saved id)
- */
-export function unbuiltRecipes(planned, builtRecipes) {
-    const built = new Set((builtRecipes ?? []).map((recipe) => recipe.key).filter(Boolean));
-
-    return (planned ?? []).filter((recipe) => !built.has(recipe.id));
-}
-
-/**
- * Queue of recipes whose items were added to a list but whose "used" mark (POST
- * /planned-recipes/used) was not sent yet (device only): adds an entry for the built recipes.
- *
- * @param {{ ids: string[], added_at: number }[]} queue
- * @param {{ key: string|null }[]} builtRecipes
- * @param {number} addedAt ms
- */
-export function queueUsed(queue, builtRecipes, addedAt) {
-    const ids = [...new Set((builtRecipes ?? []).map((recipe) => recipe.key).filter(Boolean))];
-
-    return ids.length ? [...(queue ?? []), { ids, added_at: addedAt }] : [...(queue ?? [])];
-}
-
-/**
- * Planned recipes without the ones added to a list meanwhile (queued, not sent yet); a recipe
- * planned again after it was added stays (like the server, PlannedRecipe::markUsed).
- */
-export function withoutUsed(planned, queue) {
-    const addedAt = new Map();
-    for (const entry of queue ?? []) entry.ids.forEach((id) => addedAt.set(id, Math.max(addedAt.get(id) ?? 0, entry.added_at)));
-
-    return (planned ?? []).filter((recipe) => !addedAt.has(recipe.id)
-        || (recipe.planned_at != null && Date.parse(recipe.planned_at) > addedAt.get(recipe.id)));
-}
-
-/** Favourite shops remembered on the device (tags, most recent first). */
-export const FAVOURITE_SHOPS_LIMIT = 8;
-
-/**
- * Favourite shops after a change of the offer selection: the shops with selected offers come
- * first (in the given order), then the earlier favourites; offers without shop are left out.
- *
- * @param {string[]} favourites earlier favourites (tags)
- * @param {object[]} selected selected offers ({ store })
- * @returns {string[]}
- */
-export function favouriteShops(favourites, selected) {
-    const now = (selected ?? []).map((offer) => offer.store).filter(Boolean);
-
-    return [...new Set([...now, ...(favourites ?? [])])].slice(0, FAVOURITE_SHOPS_LIMIT);
-}
-
-/**
- * Shop groups of step 1 with the favourite shops first (in their order), the others keep their
- * order (by tag, offers without shop last).
- *
- * @param {{ store: string }[]} groups
- * @param {string[]} favourites
- */
-export function favouritesFirst(groups, favourites) {
-    const rank = new Map((favourites ?? []).map((tag, index) => [tag, index]));
-    const at = (group) => rank.get(group.store) ?? Infinity;
-
-    return groups.map((group, index) => ({ group, index }))
-        .sort((a, b) => (at(a.group) - at(b.group)) || (a.index - b.index))
-        .map(({ group }) => group);
-}

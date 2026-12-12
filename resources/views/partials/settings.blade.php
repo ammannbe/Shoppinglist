@@ -89,7 +89,7 @@
     {{-- Offers the week planner uses (App\Offers\OfferSelection, resources/js/offers.js offerSettings): shops on/off,
          region of regional shops (Migros cooperatives), link to the offers page. Choices are preferences. --}}
     <template x-if="loggedIn">
-        <div x-data="offerSettings({ storeLabel: (tag) => storeLabel(tag) })">
+        <div id="settings-offers" class="scroll-mt-20" x-data="offerSettings({ storeLabel: (tag) => storeLabel(tag) })">
             <h2 class="mb-2 text-sm font-medium text-stone-600" x-text="`🏷️ ${$t('Offers')}`"></h2>
             <div class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
                 <p class="flex items-center gap-2 p-4 text-sm text-stone-600">

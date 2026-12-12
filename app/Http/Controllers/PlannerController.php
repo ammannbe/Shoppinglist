@@ -4,14 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Ai\AiException;
 use App\Ai\Assistant;
+use App\Ai\OpenAiClient;
 use App\Http\Requests\PlannerListRequest;
+use App\Http\Requests\PlannerRecipeItemsRequest;
 use App\Http\Requests\PlannerSuggestionsRequest;
+use App\Models\Offer;
 use App\Models\PlannedRecipe;
 use App\Offers\OfferSelection;
 use App\Recipes\RecipeIngredients;
 use App\Recipes\RecipesClient;
 use App\Recipes\RecipeServings;
 use App\Recipes\RecipesException;
+use App\Support\FoodNames;
 use App\Support\Seasons;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Http\Client\ConnectionException;
@@ -19,6 +23,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 /**
@@ -192,6 +197,144 @@ class PlannerController extends Controller
                 'recipes' => array_map(fn (array $recipe, PlannedRecipe $planned) => ['key' => $recipe['key'], 'id' => $planned->id], array_values($saving), $saved),
             ];
         });
+    }
+
+    /**
+     * Ingredients of one recipe for the plan sheet («Auf Liste …»), scaled to `servings`, without the
+     * AI (fast): own recipes from the recipe app (RecipeServings::load, the confirmed base), AI ideas
+     * and typed dishes from the sent ingredients (scaled from `ingredients_servings`). A typed dish
+     * without ingredients is saved (not planned) and gets them created once (the only AI call here,
+     * needs the AI feature and counts against its own hourly limit). Each ingredient gets the shop and
+     * the note of the best matching offer of the user (OfferSelection, FoodNames like `uses_offers`)
+     * and `at_home` when its name is among the sent Vorrat names.
+     */
+    public function recipeItems(PlannerRecipeItemsRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $user = $request->user();
+        $wanted = (float) $data['servings'];
+        $answer = ['servings' => $wanted + 0];
+
+        if ($data['source'] === 'recipes') {
+            if (! RecipesClient::connected($user)) {
+                return $this->notConnected($user);
+            }
+            try {
+                $details = RecipeServings::load(
+                    $this->recipes, $user, (int) $data['recipe_id'], $wanted,
+                    isset($data['base_servings']) ? (float) $data['base_servings'] : null,
+                    isset($data['recipe_servings']) ? (float) $data['recipe_servings'] : null,
+                );
+            } catch (RecipesException|ConnectionException $e) {
+                report($e);
+                if (! RecipesClient::connected($user)) {
+                    return $this->notConnected($user);
+                }
+
+                return response()->json(['message' => __('The recipes of :name could not be loaded.', ['name' => config('services.recipes.name')]), 'recipe_app' => RecipesClient::state($user)], 502);
+            }
+            $ingredients = RecipeIngredients::unify([$details['ingredients'] ?? []])[0];
+            // The recipe app's current servings data (the sheet's servings check uses it).
+            $answer['servings_info'] = RecipeServings::info($details);
+            $answer['recipe_app'] = RecipesClient::state($user);
+        } else {
+            $ingredients = $data['ingredients'] ?? [];
+            $base = (float) ($data['ingredients_servings'] ?? $data['servings']);
+            if ($ingredients === [] && $data['source'] === 'custom') {
+                $saved = $this->typedDish($user, $data, $wanted);
+                if ($saved instanceof JsonResponse) {
+                    return $saved;
+                }
+                $ingredients = $saved->data['ingredients'] ?? [];
+                $base = (float) ($saved->servings ?: $wanted);
+                $answer['recipe'] = $saved->toClient();
+            }
+            $factor = $base > 0 ? $wanted / $base : 1.0;
+            $ingredients = array_map(fn (array $ingredient) => [
+                'name' => $ingredient['name'],
+                'amount' => is_numeric($ingredient['amount'] ?? null) ? round($ingredient['amount'] * $factor, 2) : null,
+                'unit' => $ingredient['unit'] ?? null,
+            ], $ingredients);
+        }
+
+        $answer['items'] = $this->sheetItems($user, $ingredients, $data['pantry'] ?? [], $data['use_offers'] ?? true);
+
+        return response()->json($answer);
+    }
+
+    /**
+     * The saved typed dish of the plan sheet (saved by its key if it is not yet, not planned) with
+     * ingredients and preparation, created by the AI once (like dishDetails). Refused without the AI
+     * feature or beyond the hourly limit (the response is returned).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function typedDish($user, array $data, float $wanted): PlannedRecipe|JsonResponse
+    {
+        abort_if(blank($data['key'] ?? null) || ! str_starts_with($data['key'], 'custom-'), 422, __('Only own dishes get their details created.'));
+        $saved = PlannedRecipe::where('user_id', $user->id)->where('key', $data['key'])->first()
+            ?? PlannedRecipe::remember($user, [['source' => 'custom', 'key' => $data['key'], 'name' => $data['name'], 'servings' => max(1, round($wanted))]])[0];
+        if (! empty($saved->data['ingredients'])) {
+            return $saved;
+        }
+        if (OpenAiClient::enabled() && ! OpenAiClient::enabledFor($user)) {
+            return response()->json(['message' => __('The AI features are not enabled for your account.'), 'feature' => OpenAiClient::FEATURE], 403);
+        }
+        // Same budget as the planner's AI routes (throttle:ai, 60 per hour), counted on its own.
+        $limit = 'planner-recipe-items-ai:'.$user->id;
+        if (RateLimiter::tooManyAttempts($limit, 60)) {
+            return response()->json(['message' => __('Too many requests. Please try again later.')], 429);
+        }
+        RateLimiter::hit($limit, 3600);
+
+        $created = $this->answer(function () use ($saved) {
+            $details = $this->assistant->dishDetails($saved->name, max(1, (int) ($saved->servings ?: 4)), $this->language());
+            if ($details['ingredients'] === [] || $details['instructions'] === '') {
+                throw new AiException('The AI answer could not be read.');
+            }
+            $saved->refresh();
+            $saved->data = [...$saved->data ?? [], ...$details];
+            $saved->save();
+
+            return [];
+        });
+
+        return $created->getStatusCode() === 200 ? $saved : $created;
+    }
+
+    /**
+     * Items of the plan sheet: amounts rounded to what one buys, the shop and note of the best
+     * matching offer (ranked like the AI budget: highest discount first), `at_home` for Vorrat names.
+     *
+     * @param  list<array<string, mixed>>  $ingredients  name, amount, unit
+     * @param  list<string>  $pantry
+     * @return list<array<string, mixed>>
+     */
+    private function sheetItems($user, array $ingredients, array $pantry, bool $useOffers): array
+    {
+        $offers = $useOffers ? OfferSelection::ranked(OfferSelection::for($user)->offers())->values() : collect();
+        $offerNames = $offers->pluck('name')->all();
+        $items = [];
+        foreach ($ingredients as $ingredient) {
+            $name = mb_substr(trim((string) ($ingredient['name'] ?? '')), 0, 255);
+            if ($name === '') {
+                continue;
+            }
+            $unit = filled($ingredient['unit'] ?? null) ? mb_substr((string) $ingredient['unit'], 0, 50) : null;
+            $index = FoodNames::firstMatch($name, $offerNames);
+            $offer = $index === null ? null : $offers[$index];
+            $items[] = [
+                'name' => $name,
+                'amount' => $this->assistant->roundForShopping(is_numeric($ingredient['amount'] ?? null) ? $ingredient['amount'] + 0 : null, $unit),
+                'unit' => $unit,
+                'store' => $offer?->store,
+                'note' => $offer ? Offer::note([...$offer->only(['name', 'brand', 'price', 'regular_price', 'discount']), 'valid_until' => $offer->valid_until?->format('Y-m-d')], $name) : null,
+                'offer' => $offer?->name,
+                'at_home' => FoodNames::firstMatch($name, $pantry) !== null,
+            ];
+        }
+
+        return $items;
     }
 
     /**

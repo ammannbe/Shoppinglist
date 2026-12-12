@@ -76,6 +76,25 @@ class PreferenceTest extends TestCase
         $this->assertNotContains('Rosenkohl', $season['foods']);
     }
 
+    public function test_the_options_of_the_week_planner_are_stored_and_validated(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->getJson('/me')->assertJsonPath('preferences.planner', []);
+
+        $options = ['persons' => 3, 'count' => 5, 'ideas' => false, 'wishes' => ['vegetarian', 'quick'], 'wish_text' => 'mit Reis', 'use_offers' => true, 'use_pantry' => false, 'household_size' => 3];
+        $this->actingAs($user)->putJson('/preferences', ['planner' => $options])->assertNoContent();
+        $this->actingAs($user->fresh())->getJson('/me')->assertJsonPath('preferences.planner', $options);
+
+        foreach ([
+            ['persons' => 0], ['persons' => 21], ['count' => 11], ['ideas' => 'maybe'], ['wishes' => ['spicy']], ['wishes' => ['quick', 'quick']],
+            ['wish_text' => str_repeat('a', 501)], ['use_offers' => 'yes'], ['household_size' => 0], ['unknown' => 1], 'text',
+        ] as $invalid) {
+            $this->actingAs($user)->putJson('/preferences', ['planner' => $invalid])->assertUnprocessable();
+        }
+        // Nothing invalid was stored, other settings stay.
+        $this->assertSame($options, $user->fresh()->preferences['planner']);
+    }
+
     public function test_invalid_values_and_guests_are_rejected(): void
     {
         $user = User::factory()->create();

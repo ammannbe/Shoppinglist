@@ -166,7 +166,7 @@ Alpine.data('shoppinglist', () => ({
     moving: null,
     // Product whose category is picked in the products view (dialog): { name, category }.
     pickingCategory: null,
-    // Offer being added to a list (dialog, offers pool and planner step 1) and the list asked to merge into.
+    // Offer being added to a list (dialog, offers pool) and the list asked to merge into.
     addingOffer: null,
     offerMergeList: null,
     catalogSearch: '',
@@ -216,6 +216,9 @@ Alpine.data('shoppinglist', () => ({
             this.catalogSearch = '';
             this.catalogLimit = CATALOG_PAGE;
             if (this.route.view === 'news') this.openNews(id);
+            // A section of the settings (#/settings/offers from the planner): scrolled into view.
+            // After the view is shown (x-show) and the hash change's own scrolling.
+            if (this.route.view === 'settings' && id) setTimeout(() => document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start' }), 150);
             // The recipe app connection may have changed on another device or on the server.
             if (['settings', 'planner'].includes(this.route.view)) refreshUser();
         };
@@ -527,7 +530,7 @@ Alpine.data('shoppinglist', () => ({
      * Opens a hash: an earlier entry of the history is reached by going back (so the back
      * gesture does not return to the pages in between), otherwise it is pushed, or with
      * `replace` replaces the current entry. `trail`: entries pushed before the target
-     * (planner steps skipped when jumping forward).
+     * (e.g. pages skipped when jumping forward).
      */
     navigate(target, { replace = false, trail = [] } = {}) {
         const index = this.navStack.lastIndexOf(target);
@@ -1154,7 +1157,7 @@ Alpine.data('shoppinglist', () => ({
         this.editing = null;
     },
 
-    // ---- adding an offer to a list (offers pool, planner step 1); works offline like any item
+    // ---- adding an offer to a list (offers pool); works offline like any item
 
     openOfferToList(offer) {
         this.addingOffer = offer;

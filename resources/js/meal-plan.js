@@ -88,13 +88,23 @@ export function groupEntries(entries, { today, start = today, count = WINDOW_DAY
  * @param {{ plan?: object|null, households?: { id: string, members?: number }[], lastUsed?: number|null }} context
  */
 export function personsDefault({ plan = null, households = [], lastUsed = null } = {}) {
-    if (plan?.household_size) return plan.household_size;
-    const shared = new Set((plan?.households ?? []).map((household) => household.id));
-    const sizes = (households ?? []).filter((household) => shared.has(household.id) && household.members).map((household) => household.members);
-    if (sizes.length) return Math.max(...sizes);
+    const size = householdSize({ plan, households });
+    if (size) return size;
     const last = Number(lastUsed);
 
     return Number.isInteger(last) && last >= 1 && last <= 100 ? last : 1;
+}
+
+/**
+ * Size of the largest household the plan is shared with (plan document `household_size`, else the sizes
+ * of /me `households` it is shared with), null when it is not shared with a household.
+ */
+export function householdSize({ plan = null, households = [] } = {}) {
+    if (plan?.household_size) return plan.household_size;
+    const shared = new Set((plan?.households ?? []).map((household) => household.id));
+    const sizes = (households ?? []).filter((household) => shared.has(household.id) && household.members).map((household) => household.members);
+
+    return sizes.length ? Math.max(...sizes) : null;
 }
 
 /** Persons within the server's limits (1–100), null when not a number. */
@@ -208,7 +218,7 @@ export function entryRecipe(entry) {
 }
 
 /**
- * The planner's planned recipes (steps 3 and 4): recipe entries of the plan not on a list yet (saved, or
+ * The planner's planned recipes (not suggested again): recipe entries of the plan not on a list yet (saved, or
  * scheduled without list_added_at) that came from the planner (`suggestion_key`), oldest first, with the
  * saved recipe of GET /planned-recipes merged in when it is the user's own (details created later).
  *

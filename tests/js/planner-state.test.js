@@ -1,59 +1,189 @@
 import { describe, expect, it } from 'vitest';
 import {
-    allowedStep, builtRecipe, FAVOURITE_SHOPS_LIMIT, favouriteShops, favouritesFirst, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerSelection, recipePayload, rejectSuggestion, REJECTED_LIMIT,
-    remoteIsNewer, selectedOfferIds, stepAllowed, stepTrail, suggestionExclude, suggestionRequest, SYNCED_KEYS, syncedState, queueUsed, unbuiltRecipes,
-    withoutPlanned, withoutUsed,
+    legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, OPTION_DEFAULTS, plannerOptions, plannerSelection, recipePayload,
+    rejectSuggestion, REJECTED_LIMIT, remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, suggestionExclude,
+    suggestionRequest, SYNCED_KEYS, syncedState, wishesText, withoutPlanned,
 } from '../../resources/js/planner-state.js';
-
-const empty = { offerIds: [], pantry: [], planned: [], items: [] };
-
-describe('stepAllowed', () => {
-    it('always allows offers and pantry', () => {
-        expect(stepAllowed('offers', empty)).toBe(true);
-        expect(stepAllowed('pantry', empty)).toBe(true);
-        expect(stepAllowed('unknown', empty)).toBe(false);
-    });
-
-    it('always allows the recipes (own recipes need neither offers nor pantry)', () => {
-        expect(stepAllowed('recipes', empty)).toBe(true);
-        expect(stepAllowed('recipes', { ...empty, offerIds: ['o1'] })).toBe(true);
-    });
-
-    it('needs planned recipes (or a built list) for the list', () => {
-        expect(stepAllowed('list', { ...empty, offerIds: ['o1'] })).toBe(false);
-        expect(stepAllowed('list', { ...empty, planned: [{ id: 'r1' }] })).toBe(true);
-        expect(stepAllowed('list', { ...empty, items: [{ name: 'Reis' }] })).toBe(true);
-    });
-});
-
-describe('allowedStep', () => {
-    it('falls back to the last step that can be opened', () => {
-        expect(allowedStep('list', empty)).toBe('recipes');
-        expect(allowedStep('list', { ...empty, offerIds: ['o1'] })).toBe('recipes');
-        expect(allowedStep('recipes', { ...empty, offerIds: ['o1'] })).toBe('recipes');
-        expect(allowedStep('offers', empty)).toBe('offers');
-        expect(allowedStep(undefined, empty)).toBe('offers');
-    });
-});
-
-describe('stepTrail', () => {
-    it('lists the skipped steps when jumping forward', () => {
-        expect(stepTrail('offers', 'list')).toEqual(['pantry', 'recipes']);
-        expect(stepTrail('offers', 'pantry')).toEqual([]);
-        expect(stepTrail('list', 'offers')).toEqual([]);
-        expect(stepTrail(null, 'list')).toEqual([]);
-    });
-});
+import { addDays } from '../../resources/js/meal-plan.js';
 
 describe('syncedState', () => {
-    it('keeps only the synced parts as plain values', () => {
-        const state = { ...empty, offerIds: ['a'], suggestions: [], busy: 'Loading', error: 'x', warning: 'y', step: 'pantry', wishes: 'quick', savedOffers: [{ id: 'a' }] };
+    it('keeps only the suggestions, the rejected ones and the name search, as plain values', () => {
+        const state = { suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Lasagne', found: [], busy: 'Loading', error: 'x', persons: 4, sheet: { recipe: {} } };
 
-        expect(syncedState(state)).toEqual({ offerIds: ['a'], pantry: [], items: [], suggestions: [], wishes: 'quick' });
+        expect(SYNCED_KEYS).toEqual(['suggestions', 'rejected', 'query', 'found']);
+        expect(syncedState(state)).toEqual({ suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Lasagne', found: [] });
     });
 
     it('drops data URLs', () => {
-        expect(syncedState({ pantry: [{ name: 'Reis', photo: 'data:image/jpeg;base64,AAAA' }] })).toEqual({ pantry: [{ name: 'Reis', photo: null }] });
+        expect(syncedState({ suggestions: [{ key: 'idea-1', image: 'data:image/jpeg;base64,AAAA' }] })).toEqual({ suggestions: [{ key: 'idea-1', image: null }] });
+    });
+});
+
+describe('migrateState', () => {
+    it('keeps the suggestions (without their selection), the rejected ones and the search of an older state', () => {
+        const old = {
+            offerIds: ['a'], offers: [{ id: 'b', selected: true }], pantry: [{ name: 'Reis', selected: true }], servings: 3, count: 4, ideas: false, wishes: 'schnell',
+            suggestions: [
+                { key: 'recipe-5', name: 'Lasagne', url: 'https://recipes.test/5', selected: true, saved: true, planned_id: 'r1' },
+                { key: 'idea-1', name: 'Omelette', selected: false, saved: false },
+                { name: 'without key' },
+            ],
+            rejected: [{ key: 'idea-2', name: 'Tacos', recipe_id: null }],
+            items: [{ name: 'Hackfleisch', recipes: ['Lasagne'] }], builtRecipes: [{ name: 'Lasagne', key: 'r1' }], target: 'l1', listName: 'Woche',
+        };
+
+        expect(migrateState(old)).toEqual({
+            suggestions: [{ key: 'recipe-5', name: 'Lasagne', url: 'https://recipes.test/5' }, { key: 'idea-1', name: 'Omelette' }],
+            rejected: [{ key: 'idea-2', name: 'Tacos', recipe_id: null }],
+        });
+    });
+
+    it('keeps the current shape and tolerates anything else', () => {
+        const current = { suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Risotto', found: [{ key: 'recipe-7', name: 'Risotto' }] };
+
+        expect(migrateState(current)).toEqual(current);
+        expect(migrateState({ query: 'x'.repeat(150), found: 'broken' })).toEqual({ query: 'x'.repeat(100) });
+        expect(migrateState(null)).toEqual({});
+        expect(migrateState([])).toEqual({});
+    });
+});
+
+describe('plannerOptions', () => {
+    it('gives the defaults without stored options and drops invalid values', () => {
+        expect(plannerOptions(null)).toEqual(OPTION_DEFAULTS);
+        expect(plannerOptions({ persons: 0, count: 50, ideas: 'yes', wishes: ['quick', 'spicy', 'quick'], wish_text: 7, use_offers: null })).toEqual({
+            ...OPTION_DEFAULTS, count: 10, wishes: ['quick'],
+        });
+    });
+
+    it('keeps the last set options', () => {
+        const stored = { persons: 2, count: 5, ideas: false, wishes: ['vegetarian'], wish_text: 'mit Reis', use_offers: false, use_pantry: false, household_size: null };
+
+        expect(plannerOptions(stored)).toEqual(stored);
+    });
+
+    it('starts with the household size of a plan shared with a household, until the persons are set for it', () => {
+        // Set before the plan was shared with a household of 3: the household wins.
+        expect(plannerOptions({ persons: 2, household_size: null }, { householdSize: 3 }).persons).toBe(3);
+        // Set with the household of 3 (overridden in place): the set value stays.
+        expect(plannerOptions({ persons: 5, household_size: 3 }, { householdSize: 3 }).persons).toBe(5);
+        // Another household size: its size again.
+        expect(plannerOptions({ persons: 5, household_size: 3 }, { householdSize: 4 })).toMatchObject({ persons: 4, household_size: 4 });
+        // No stored persons: the household size, else the default.
+        expect(plannerOptions({}, { householdSize: 6 }).persons).toBe(6);
+        expect(plannerOptions({ persons: 2 }).persons).toBe(2);
+    });
+});
+
+describe('legacyOptions', () => {
+    it('takes the options of the former wizard once', () => {
+        expect(legacyOptions({ servings: 3, count: 4, ideas: false, wishes: 'schnell' })).toEqual({
+            persons: 3, count: 4, ideas: false, wishes: [], wish_text: 'schnell', use_offers: true, use_pantry: true, household_size: null,
+        });
+        expect(legacyOptions({ suggestions: [] })).toBeNull();
+        expect(legacyOptions(null)).toBeNull();
+    });
+});
+
+describe('wishesText', () => {
+    it('joins the labels of the chosen chips and the free text', () => {
+        const label = (key) => ({ vegetarian: 'vegetarisch', quick: 'schnell' })[key] ?? key;
+
+        expect(wishesText(['quick', 'vegetarian'], ' mit Reis ', label)).toBe('vegetarisch, schnell, mit Reis');
+        expect(wishesText([], '', label)).toBeNull();
+        expect(wishesText(['unknown'], '', label)).toBeNull();
+        expect(wishesText([], 'x'.repeat(600))).toHaveLength(500);
+    });
+});
+
+describe('plannerSelection', () => {
+    it('matches a recipe planned again with the offers and the Vorrat unless switched off', () => {
+        expect(plannerSelection(null, ['Reis', 'Milch', 'Reis'])).toEqual({ use_offers: true, pantry: ['Reis', 'Milch'] });
+        expect(plannerSelection({ use_offers: false, use_pantry: false }, ['Reis'])).toEqual({ use_offers: false, pantry: [] });
+    });
+});
+
+describe('sheetOutcome', () => {
+    const at = 1_765_000_000_000;
+    const today = '2026-12-12';
+
+    it('puts a recipe with a day on the list as scheduled', () => {
+        expect(sheetOutcome({ toList: true, date: '2026-12-14', meal: 'lunch', at, today }))
+            .toEqual({ state: 'scheduled', date: '2026-12-14', meal: 'lunch', list_added_at: at });
+    });
+
+    it('marks a recipe on a list without a day as done today', () => {
+        expect(sheetOutcome({ toList: true, date: '', meal: 'lunch', at, today })).toEqual({ state: 'done', date: today, meal: null, list_added_at: at });
+    });
+
+    it('only bookmarks without a list (scheduled without list with a day)', () => {
+        expect(sheetOutcome({ toList: false, at, today })).toEqual({ state: 'saved', date: null, meal: null, list_added_at: null });
+        expect(sheetOutcome({ toList: false, date: '2026-12-13', meal: 'teatime', at, today }))
+            .toEqual({ state: 'scheduled', date: '2026-12-13', meal: 'dinner', list_added_at: null });
+    });
+});
+
+describe('sheetItems', () => {
+    const items = [{ name: 'Kürbis', at_home: false }, { name: 'Zwiebeln', at_home: true }, { name: 'Bouillon', at_home: false }];
+
+    it('leaves the items of the Vorrat unticked', () => {
+        expect(sheetItems(items).map((item) => item.selected)).toEqual([true, false, true]);
+    });
+
+    it('keeps what the user changed when the items are loaded again', () => {
+        const shown = [{ name: 'Kürbis', at_home: false, selected: false }, { name: 'Zwiebeln', at_home: true, selected: false }, { name: 'Bouillon', at_home: false, selected: true }];
+        const reloaded = sheetItems([{ name: 'kürbis', amount: 2, at_home: false }, { name: 'Zwiebeln', at_home: true }, { name: 'Salz', at_home: false }], shown);
+
+        expect(reloaded.map((item) => [item.name, item.selected])).toEqual([['kürbis', false], ['Zwiebeln', false], ['Salz', true]]);
+        expect(reloaded[0].amount).toBe(2);
+    });
+});
+
+describe('sheetTarget', () => {
+    const lists = [{ id: 'a' }, { id: 'b' }];
+
+    it('takes the last used list, else the only one', () => {
+        expect(sheetTarget(lists, 'b')).toEqual({ target: 'b', mode: 'add' });
+        expect(sheetTarget([{ id: 'a' }], 'gone')).toEqual({ target: 'a', mode: 'add' });
+    });
+
+    it('asks to pick one of several or to name a new one, never silently', () => {
+        expect(sheetTarget(lists, 'gone')).toEqual({ target: null, mode: 'pick' });
+        expect(sheetTarget(lists, null)).toEqual({ target: null, mode: 'pick' });
+        expect(sheetTarget([], 'a')).toEqual({ target: '', mode: 'create' });
+    });
+});
+
+describe('sheetListItems', () => {
+    it('puts the ticked items with shop, note and the recipe link on the list', () => {
+        const items = [
+            { name: 'Kürbis', amount: 500, unit: 'g', store: 'C', note: 'Aktion −30 %', at_home: false, offer: 'Butternut', selected: true },
+            { name: 'Zwiebeln', amount: 1, unit: null, store: null, note: null, at_home: true, selected: false },
+            { name: 'Salz', amount: null, selected: true },
+        ];
+
+        expect(sheetListItems(items, { name: 'Kürbissuppe', url: 'https://recipes.test/5', key: 'e1' })).toEqual([
+            { name: 'Kürbis', amount: 500, unit: 'g', note: 'Aktion −30 %', stores: ['C'], recipes: [{ name: 'Kürbissuppe', url: 'https://recipes.test/5', key: 'e1' }] },
+            { name: 'Salz', amount: null, unit: null, note: null, stores: [], recipes: [{ name: 'Kürbissuppe', url: 'https://recipes.test/5', key: 'e1' }] },
+        ]);
+    });
+});
+
+describe('scaledIngredients', () => {
+    it('scales an idea from the servings it was written for (offline)', () => {
+        const idea = { servings: 4, ingredients_servings: 2, ingredients: [{ name: 'Eier', amount: 4, unit: 'Stk.' }, { name: 'Salz', amount: null }, { amount: 1 }] };
+
+        expect(scaledIngredients(idea, 3)).toEqual([
+            { name: 'Eier', amount: 6, unit: 'Stk.', store: null, note: null, at_home: false },
+            { name: 'Salz', amount: null, unit: null, store: null, note: null, at_home: false },
+        ]);
+        expect(scaledIngredients({ servings: 2, ingredients: [{ name: 'Reis', amount: 150, unit: 'g' }] }, 3)[0].amount).toBe(225);
+    });
+});
+
+describe('sheetDays', () => {
+    it('offers today and the next six days', () => {
+        expect(sheetDays('2026-12-30', addDays)).toEqual(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05']);
     });
 });
 
@@ -67,67 +197,10 @@ describe('remoteIsNewer', () => {
     });
 });
 
-describe('migrateState', () => {
-    it('turns the taken offers into the selection', () => {
-        const old = { offers: [{ id: 'a', selected: true }, { id: 'b', selected: false }, { name: 'without id', selected: true }, { id: 'c' }], pantry: [] };
-
-        expect(migrateState(old)).toEqual({ offerIds: ['a', 'c'], pantry: [], builtRecipes: [] });
-    });
-
-    it('drops the selection of suggestions and keeps the links of a built list', () => {
-        const old = {
-            suggestions: [
-                { key: 'recipe-5', name: 'Lasagne', url: 'https://recipes.test/5', selected: true, saved: true, planned_id: 'r1' },
-                { key: 'idea-1', name: 'Omelette', selected: false, saved: false },
-            ],
-            items: [{ name: 'Hackfleisch', recipes: ['Lasagne'] }],
-        };
-        const migrated = migrateState(old);
-
-        expect(migrated.suggestions).toEqual([{ key: 'recipe-5', name: 'Lasagne', url: 'https://recipes.test/5' }, { key: 'idea-1', name: 'Omelette' }]);
-        expect(migrated.builtRecipes).toEqual([{ name: 'Lasagne', url: 'https://recipes.test/5', key: 'r1' }]);
-        expect(migrated.offerIds).toEqual([]);
-    });
-
-    it('keeps the current shape and tolerates anything else', () => {
-        const current = { offerIds: ['a'], suggestions: [{ key: 'idea-1', name: 'Omelette' }], items: [], builtRecipes: [] };
-
-        expect(migrateState(current)).toEqual(current);
-        expect(migrateState(null)).toEqual({});
-        expect(migrateState([])).toEqual({});
-    });
-});
-
-describe('selectedOfferIds', () => {
-    it('drops offers no longer in the pool once it is loaded', () => {
-        expect(selectedOfferIds(['a', 'gone'], [{ id: 'a' }, { id: 'b' }])).toEqual(['a']);
-        expect(selectedOfferIds(['a', 'gone'], null)).toEqual(['a', 'gone']);
-        expect(selectedOfferIds(undefined, [])).toEqual([]);
-    });
-});
-
 describe('withoutPlanned', () => {
     it('leaves out suggestions planned already', () => {
         expect(withoutPlanned([{ key: 'recipe-5' }, { key: 'idea-1' }], [{ id: 'r1', key: 'recipe-5' }])).toEqual([{ key: 'idea-1' }]);
         expect(withoutPlanned([{ key: 'idea-1' }], undefined)).toEqual([{ key: 'idea-1' }]);
-    });
-});
-
-describe('builtRecipe', () => {
-    it('keeps name, url and the saved recipe', () => {
-        expect(builtRecipe({ name: 'Omelette', source: 'ai' }, 'r2')).toEqual({ name: 'Omelette', url: null, key: 'r2' });
-        expect(builtRecipe({ name: 'Lasagne', url: 'https://recipes.test/5' })).toEqual({ name: 'Lasagne', url: 'https://recipes.test/5', key: null });
-        // Planned recipes of the week plan name their entry (marked as on a list when the items are added).
-        expect(builtRecipe({ name: 'Curry', entryId: 'e1' }, 'r3')).toEqual({ name: 'Curry', url: null, key: 'r3', entry: 'e1' });
-    });
-});
-
-describe('plannerSelection', () => {
-    it('sends the selected offers and pantry items, also of an older state', () => {
-        expect(plannerSelection({ offerIds: ['a'], pantry: [{ name: 'Reis', selected: true }, { name: 'Milch', selected: false }] }))
-            .toEqual({ offer_ids: ['a'], pantry: ['Reis'] });
-        expect(plannerSelection({ offers: [{ id: 'b', selected: true }] })).toEqual({ offer_ids: ['b'], pantry: [] });
-        expect(plannerSelection(null)).toEqual({ offer_ids: [], pantry: [] });
     });
 });
 
@@ -164,8 +237,8 @@ describe('rejected suggestions', () => {
     it('is part of the synced state and of older states', () => {
         expect(SYNCED_KEYS).toContain('rejected');
         expect(syncedState({ rejected: [{ key: 'idea-1', name: 'Omelette', recipe_id: null }] })).toEqual({ rejected: [{ key: 'idea-1', name: 'Omelette', recipe_id: null }] });
-        expect(migrateState({ offerIds: [], builtRecipes: [], rejected: 'broken' }).rejected).toEqual([]);
-        expect(migrateState({ offerIds: [], builtRecipes: [] })).not.toHaveProperty('rejected');
+        expect(migrateState({ suggestions: [], rejected: 'broken' }).rejected).toEqual([]);
+        expect(migrateState({ suggestions: [] })).not.toHaveProperty('rejected');
     });
 });
 
@@ -246,65 +319,6 @@ describe('recipePayload', () => {
 
     it('falls back to one serving for invalid numbers', () => {
         expect(recipePayload({ source: 'recipes', recipe_id: 5, name: 'Lasagne', servings: '' }).servings).toBe(1);
-    });
-});
-
-describe('unbuiltRecipes', () => {
-    it('leaves out the planned recipes the items were built from', () => {
-        const planned = [{ id: 'r1' }, { id: 'r2' }];
-        expect(unbuiltRecipes(planned, [])).toEqual(planned);
-        expect(unbuiltRecipes(planned, [{ name: 'A', key: 'r1' }, { name: 'Old', key: null }])).toEqual([{ id: 'r2' }]);
-        expect(unbuiltRecipes(planned, [{ key: 'r1' }, { key: 'r2' }])).toEqual([]);
-    });
-});
-
-describe('used recipes queue', () => {
-    it('queues the saved ids of the built recipes', () => {
-        expect(queueUsed([], [{ key: 'r1' }, { key: null }, { key: 'r1' }, { key: 'r2' }], 1000)).toEqual([{ ids: ['r1', 'r2'], added_at: 1000 }]);
-        expect(queueUsed([{ ids: ['r0'], added_at: 1 }], [{ key: 'r1' }], 2)).toEqual([{ ids: ['r0'], added_at: 1 }, { ids: ['r1'], added_at: 2 }]);
-        // Nothing saved: nothing to send.
-        expect(queueUsed([], [{ key: null }], 1000)).toEqual([]);
-    });
-
-    it('hides queued recipes from the planned ones unless planned again after adding', () => {
-        const added = Date.parse('2026-11-07T10:00:00Z');
-        const queue = [{ ids: ['r1', 'r2'], added_at: added }];
-        const planned = [
-            { id: 'r1', planned_at: '2026-11-07T09:00:00+00:00' },
-            { id: 'r2', planned_at: '2026-11-07T11:00:00+00:00' },
-            { id: 'r3', planned_at: null },
-        ];
-        expect(withoutUsed(planned, queue).map((recipe) => recipe.id)).toEqual(['r2', 'r3']);
-        expect(withoutUsed(planned, []).map((recipe) => recipe.id)).toEqual(['r1', 'r2', 'r3']);
-    });
-});
-
-describe('favouriteShops', () => {
-    it('puts the shops of the selected offers first and keeps the earlier ones', () => {
-        expect(favouriteShops(['C', 'D'], [{ store: 'L' }, { store: 'D' }, { store: 'L' }])).toEqual(['L', 'D', 'C']);
-    });
-
-    it('leaves out offers without shop and keeps the favourites without a selection', () => {
-        expect(favouriteShops(['M'], [{ store: null }, {}])).toEqual(['M']);
-        expect(favouriteShops(null, [])).toEqual([]);
-    });
-
-    it('keeps at most FAVOURITE_SHOPS_LIMIT shops', () => {
-        const many = Array.from({ length: FAVOURITE_SHOPS_LIMIT + 3 }, (_, index) => ({ store: `S${index}` }));
-        expect(favouriteShops(['old'], many)).toHaveLength(FAVOURITE_SHOPS_LIMIT);
-    });
-});
-
-describe('favouritesFirst', () => {
-    const groups = [{ store: 'A' }, { store: 'C' }, { store: 'D' }, { store: 'L' }, { store: '' }];
-
-    it('lists the favourite shops first in their order, the others keep theirs', () => {
-        expect(favouritesFirst(groups, ['L', 'C']).map((group) => group.store)).toEqual(['L', 'C', 'A', 'D', '']);
-    });
-
-    it('keeps the order without favourites and ignores unknown ones', () => {
-        expect(favouritesFirst(groups, []).map((group) => group.store)).toEqual(['A', 'C', 'D', 'L', '']);
-        expect(favouritesFirst(groups, ['X']).map((group) => group.store)).toEqual(['A', 'C', 'D', 'L', '']);
     });
 });
 

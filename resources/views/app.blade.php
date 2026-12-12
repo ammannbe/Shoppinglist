@@ -599,7 +599,7 @@
         </template>
     </dialog>
 
-    {{-- Add an offer to a list (offers pool, planner step 1): the offer details become the note --}}
+    {{-- Add an offer to a list (offers pool): the offer details become the note --}}
     <dialog x-ref="offerToListDialog" class="dialog" @close="addingOffer = null; offerMergeList = null">
         <template x-if="addingOffer">
             <div class="space-y-4">
