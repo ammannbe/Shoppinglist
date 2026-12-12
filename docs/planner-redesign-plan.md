@@ -1,6 +1,6 @@
 # Shoppinglist: planner without wizard, plan
 
-Status: draft v1 (2026-12-12), for review. Nothing is implemented. Follows `docs/meal-plan-concept.md` (the weekly menu
+Status: v2 (2026-12-12), decisions of Benjamin included, being implemented on `feature/planner-redesign`. Nothing is implemented. Follows `docs/meal-plan-concept.md` (the weekly menu
 stays a later phase and plugs into the plan sheet of this redesign). Code facts below come from `AGENTS.md` and
 `resources/views/partials/planner.blade.php`, `resources/js/planner.js`, `PlannerController`, `PlannerSuggestionsRequest`,
 `ShopRegions` (read 2026-12-12).
@@ -14,7 +14,10 @@ stays a later phase and plugs into the plan sheet of this redesign). Code facts 
 | 3 | Step 1 «Offers» | Offers are imported automatically and all active by default; managing them moves to the settings, the planner only links to them (link/button). Regional offers (Luzern) only for people of that region (nice to have) |
 | 4 | Options | All visible at once, no collapsed menu; the user sets/overrides them; clearer wording than today |
 | 5 | Own recipes | Merged with the options and the main button (search) instead of a separate collapsible block |
-| 6 | Choosing a recipe | Goes straight onto a shopping list; optionally (later) into the weekly menu (day + zMorge/zMittag/zAbig) |
+| 6 | Choosing a recipe | Goes straight onto a shopping list; optionally into the recipe week plan (day + zMorge/zMittag/zAbig) |
+| 7 | «Geplant/Gemerkt» | Stays. It is coupled with the recipe week plan («Rezepte-Wochenplan»): an entry is either bookmarked (vorgemerkt), assigned to a day, or in the history (Verlauf). Stored per household/share (section 10) |
+| 8 | Offer settings | Exclusions of single offers are possible; all offer settings are per user |
+| 9 | Remaining open points | Defaults of section 9 apply (search semantics, no AI for direct add, region rule «national only + hint», pantry photo to the Vorrat page, postcode later) |
 
 ## 2. Today vs. target
 
@@ -111,8 +114,8 @@ So «own recipes» is no separate block any more.
   (`POST /planner/list`, generic names, merging) is no longer needed per recipe.
 - History: adding sets `used_at` at once (`planned` becomes obsolete); the Recipes tab shows «Auf einer Liste / früher».
   Items keep their recipe links.
-- Hook for the weekly menu: the sheet gets «Zum Wochenmenü: Tag + zMorge/zMittag/zAbig» when the menu exists
-  (`meal-plan-concept.md`), saving the slot with the recipe snapshot; shopping list and menu are independent choices.
+- The sheet also offers «Tag + zMorge/zMittag/zAbig» (recipe week plan, section 10) and «Nur vormerken»; shopping list and
+  plan are independent choices.
 
 ## 7. Phases
 
@@ -122,7 +125,7 @@ So «own recipes» is no separate block any more.
    gating, redirect old routes, shrink `planner_states`, move pantry photo recognition to the Vorrat page.
 3. **Plan sheet + `recipe-items`**: direct add to a list, `used_at` at once, Recipes tab wording; remove `POST /planner/list`
    after a compatibility period (cached old clients).
-4. **Menu hook** (with the weekly menu phase).
+4. **Shared recipe week plan** (section 10) is built before the planner page, because the plan sheet and the Recipes tab depend on it. Order: 1, then 4, then 2 and 3.
 
 ## 8. Tests and risks
 
@@ -144,3 +147,27 @@ So «own recipes» is no separate block any more.
 5. Pantry photo recognition moves to the Vorrat page: OK?
 6. Exclude single offers (offers page) or only shops on/off? Default: both, exclusions rarely used.
 7. Nice to have: postcode → region in one step. Wanted now or later?
+
+## 10. Recipe week plan (Rezepte-Wochenplan), shared per household/share
+
+Merges the weekly menu of `meal-plan-concept.md` with the planned recipes: the Recipes tab becomes the week plan.
+
+- **Container:** `meal_plans` work like shopping lists: owner, shared by e-mail and with households (same access/sync-row
+  mechanism as `shopping_list_user`/`shopping_list_household`), personal `position`, switcher, default = last chosen
+  (device only `shoppinglist.menu-plan`); a first plan «Wochenplan» is created on first use.
+- **Entries:** `meal_entries` (RxDB collection `mealentries`, offline, synced, shared with all members of the plan):
+  `meal_plan_id`, `state` (`saved` = vorgemerkt | `scheduled` = Tag zugewiesen | `done`), `date` + `meal`
+  (`breakfast|lunch|dinner`, labels «zMorge», «zMittag», «zAbig») only when scheduled, `persons`, `kind`
+  (`recipe|text`; `out|leftover` later), `title`, recipe snapshot JSON (source, recipe_id, url, servings base data,
+  ingredients, instructions, offers/season hints), `list_added_at`, creator, sync fields.
+- **History (Verlauf):** `state = done` or scheduled with a date in the past (derived, no write).
+- **Transitions:** plan sheet «Auf Liste setzen» with a day → `scheduled` (+ `list_added_at`), without a day → `done`;
+  «Nur vormerken» → `saved`; in the Recipes tab a saved entry can be put on a list, assigned a day, or removed; a
+  scheduled one can be moved, put on a list or marked done.
+- **Persons default:** household size when the plan is shared with a household (several: the largest), else last used.
+- **Migration:** per user, `planned_recipes` with `planned = true` → `saved` entries and the used ones → `done` entries in
+  the user's first plan (up to the existing limit). `planned_recipes` stays the server-side store for AI ideas and the
+  hand-off to the recipe app (`draft_url`); list items keep their recipe links (`recipes[].key`), the recipe dialog
+  resolves a key from the shared entries first and falls back to `planned_recipes`.
+- **Recipes tab:** groups «Vorgemerkt», «Diese Woche» (rolling 7 days, per day with zMorge/zMittag/zAbig) and «Verlauf»;
+  plan switcher on top; sharing dialog like lists.
