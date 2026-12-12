@@ -40,6 +40,7 @@
 
     <p x-show="regionHint.length" x-cloak class="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <span x-text="$t('Offers of all regions are shown for :shops.', { shops: regionHint.join(', ') })"></span>
+        <span x-text="$t('The week planner only uses the national ones until you choose your region.')"></span>
         <a href="#/settings" class="underline" x-text="$t('Choose your region')"></a>
     </p>
 
@@ -50,8 +51,10 @@
         <details class="group/shop overflow-hidden rounded-xl border border-stone-200 bg-white" x-init="$el.open = groups.length === 1 || group.offers.length <= 8">
             <summary class="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
                 <span class="min-w-0 flex-1">
-                    <span class="block truncate font-medium" x-text="storeLabel(group.store)"></span>
+                    <span class="block truncate font-medium" :class="shopOff(group.store) && 'text-stone-500'" x-text="storeLabel(group.store)"></span>
                     <span class="block truncate text-xs text-stone-500" x-text="$t(group.offers.length === 1 ? ':count offer' : ':count offers', { count: group.offers.length })"></span>
+                    {{-- Shop switched off in the settings: the planner leaves its offers out --}}
+                    <span x-show="shopOff(group.store)" class="mt-1 inline-block rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600" x-text="$t('Switched off for the planner')"></span>
                 </span>
                 <button type="button" x-show="group.offers.some((offer) => offer.own)" class="inline-flex shrink-0 items-center gap-1.5 text-sm text-stone-500 underline"
                     :disabled="busy" @click.prevent.stop="removeStore(group)">
@@ -62,10 +65,18 @@
             </summary>
             <ul class="divide-y divide-stone-100 border-t border-stone-200">
                 <template x-for="offer in group.offers" :key="offer.id">
-                    <li class="flex items-center gap-3 px-4 py-2">
+                    <li class="flex items-center gap-3 px-4 py-2" :data-offer-state="stateOf(offer)">
                         <div class="min-w-0 flex-1">
-                            <span class="block truncate" x-text="offer.name"></span>
+                            <span class="block truncate" :class="stateOf(offer) === 'excluded' ? 'text-stone-400 line-through' : stateOf(offer) !== 'active' && 'text-stone-500'" x-text="offer.name"></span>
                             <span class="block truncate text-xs text-stone-500" x-text="details(offer)"></span>
+                            {{-- Used by the week planner or not (App\Offers\OfferSelection); exclusions are a preference --}}
+                            <span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs">
+                                <span x-show="stateOf(offer) === 'excluded'" class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900" x-text="$t('Excluded')"></span>
+                                <span x-show="stateOf(offer) === 'other-region'" class="rounded-full bg-stone-100 px-2 py-0.5 text-stone-600" x-text="$t('Not used by the planner')"></span>
+                                <button type="button" class="text-stone-600 underline" @click="toggleExcluded(offer)"
+                                    :aria-label="(stateOf(offer) === 'excluded' ? $t('Include “:name” again', { name: offer.name }) : $t('Exclude “:name” from the planner', { name: offer.name }))"
+                                    x-text="stateOf(offer) === 'excluded' ? $t('Include again') : $t('Exclude')"></button>
+                            </span>
                         </div>
                         <span x-show="offer.own && !offer.shared" class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600" x-text="$t('Private')"></span>
                         <button type="button" class="icon-button text-emerald-800" @click="openOfferToList(offer)" :aria-label="$t('Add “:name” to a list', { name: offer.name })" :title="$t('Add to list')">

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Offer;
 use App\Models\User;
+use App\Offers\OfferSelection;
 use App\Support\ShopRegions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,11 +21,22 @@ class OfferController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
+        // Offers the planner may use (country and region rule), before the user's shops off and exclusions.
+        $selectable = OfferSelection::for($user)->selectable()->pluck('id')->flip();
 
         return response()->json(['offers' => Offer::visibleTo($user)
             ->orderBy('store')->orderBy('name')
             ->get()
-            ->map(fn (Offer $offer) => $offer->toClient($user))]);
+            ->map(fn (Offer $offer) => [...$offer->toClient($user), 'selectable' => $selectable->has($offer->id)])]);
+    }
+
+    /**
+     * The offers the week planner uses (chip on the planner, settings «Offers»): count, shops with
+     * offers (also switched off ones) and the regional shops without a chosen region.
+     */
+    public function summary(Request $request): JsonResponse
+    {
+        return response()->json(OfferSelection::for($request->user())->summary());
     }
 
     public function store(Request $request): JsonResponse

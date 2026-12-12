@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Offers\OfferSelection;
 use App\Support\ProductCategories;
 use App\Support\ShopRegions;
 use Illuminate\Http\Request;
@@ -26,6 +27,10 @@ class PreferenceController extends Controller
         'regions' => [],
         // Order of the categories when items are sorted by category (keys; empty or missing ones: default order).
         'category_order' => [],
+        // Shops (tags) whose offers the week planner leaves out (App\Offers\OfferSelection).
+        'offer_shops_off' => [],
+        // Single offers (ids) the week planner leaves out; expired and deleted ones are pruned on saving.
+        'offers_excluded' => [],
     ];
 
     public const COUNTRIES = ['CH', 'DE', 'AT'];
@@ -47,7 +52,14 @@ class PreferenceController extends Controller
             'category_order' => ['sometimes', 'array', 'max:'.count(ProductCategories::keys())],
             'category_order.*' => ['string', 'distinct', Rule::in(ProductCategories::keys())],
             ...collect(ShopRegions::ALL)->mapWithKeys(fn (array $regions, string $tag) => ["regions.{$tag}" => ['nullable', Rule::in(array_keys($regions))]])->all(),
+            'offer_shops_off' => ['sometimes', 'array', 'max:100'],
+            'offer_shops_off.*' => ['string', 'distinct', 'max:255'],
+            'offers_excluded' => ['sometimes', 'array', 'max:'.(OfferSelection::EXCLUDED_LIMIT * 2)],
+            'offers_excluded.*' => ['uuid'],
         ]);
+        if (isset($validated['offers_excluded'])) {
+            $validated['offers_excluded'] = OfferSelection::pruneExcluded($request->user(), $validated['offers_excluded']);
+        }
         if (isset($validated['regions'])) {
             // Shops set back to "all regions" are left out.
             $validated['regions'] = array_filter($validated['regions']);
