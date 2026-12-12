@@ -14,6 +14,8 @@ use App\Http\Controllers\HouseholdMemberController;
 use App\Http\Controllers\ImageController;
 use App\Http\Controllers\ListHouseholdController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\MealPlanHouseholdController;
+use App\Http\Controllers\MealPlanMemberController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\PlannedRecipeController;
@@ -25,6 +27,7 @@ use App\Http\Controllers\RecipesConnectionController;
 use App\Http\Controllers\SyncController;
 use App\Http\Middleware\EnsureAiFeature;
 use App\Models\Household;
+use App\Models\MealPlan;
 use App\Recipes\RecipesClient;
 use App\Support\Seasons;
 use App\Support\ShopRegions;
@@ -67,8 +70,11 @@ Route::middleware('auth')->group(function () {
         'locale' => $request->user()->locale,
         'preferences' => [...PreferenceController::DEFAULTS, ...($request->user()->preferences ?? [])],
         // For "Share with household", and a hint about open invitations in the settings.
-        'households' => $request->user()->households()->orderBy('name')->get()
-            ->map(fn (Household $household) => ['id' => $household->uuid, 'name' => $household->name])->all(),
+        // `members`: members with a user (pending mirrored ones do not count), the persons default of the week plan.
+        'households' => $request->user()->households()->withCount('members')->orderBy('name')->get()
+            ->map(fn (Household $household) => ['id' => $household->uuid, 'name' => $household->name, 'members' => $household->members_count])->all(),
+        // Recipe week plan: id of the first plan, created on the device on first use (MealPlan::firstIdFor).
+        'meal_plans' => ['first_id' => MealPlan::firstIdFor($request->user())],
         'household_invitations' => $request->user()->householdInvitations()->count(),
         // Shops with regional offers and their regions (for the settings and the offers).
         'regions' => ShopRegions::ALL,
@@ -161,6 +167,12 @@ Route::middleware('auth')->group(function () {
         Route::delete('lists/{list}/members/{email}', [MemberController::class, 'destroy'])->name('members.destroy');
         Route::post('lists/{list}/households', [ListHouseholdController::class, 'store'])->name('list-households.store');
         Route::delete('lists/{list}/households/{household}', [ListHouseholdController::class, 'destroy'])->name('list-households.destroy');
+
+        // Sharing the recipe week plans (Recipes tab), like the lists.
+        Route::post('meal-plans/{mealPlan}/members', [MealPlanMemberController::class, 'store'])->name('meal-plan-members.store');
+        Route::delete('meal-plans/{mealPlan}/members/{email}', [MealPlanMemberController::class, 'destroy'])->name('meal-plan-members.destroy');
+        Route::post('meal-plans/{mealPlan}/households', [MealPlanHouseholdController::class, 'store'])->name('meal-plan-households.store');
+        Route::delete('meal-plans/{mealPlan}/households/{household}', [MealPlanHouseholdController::class, 'destroy'])->name('meal-plan-households.destroy');
 
         // Households (server rendered, HOUSEHOLDS_DRIVER=account-manager: read only).
         Route::get('households', [HouseholdController::class, 'index'])->name('households.index');

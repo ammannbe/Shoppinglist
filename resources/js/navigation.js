@@ -1,22 +1,28 @@
 // First-level tabs and the "up" structure of the app shell (pure, used by app.js, tested).
-// Lists (#/) and the Vorrat (#/pantry) are always tabs; the week planner and the recipes only
-// with the assistant (/me `assistant`), without it they are plain pages with a back button.
+// Lists (#/) and the Vorrat (#/pantry) are always tabs; the recipes (the recipe week plan) for every
+// logged-in verified account, the week planner only with the assistant (/me `assistant`). Otherwise
+// they are plain pages with a back button.
 
 export const TABS = [
     { tab: 'lists', href: '#/', label: 'Lists' },
     { tab: 'pantry', href: '#/pantry', label: 'Pantry' },
     { tab: 'planner', href: '#/planner', label: 'Planner', assistant: true },
-    { tab: 'recipes', href: '#/recipes', label: 'Recipes', assistant: true },
+    { tab: 'recipes', href: '#/recipes', label: 'Recipes', account: true },
 ];
 
-/** Tabs shown in the header. */
-export function shownTabs(assistant) {
-    return TABS.filter((entry) => assistant || !entry.assistant);
+/**
+ * Tabs shown in the header.
+ *
+ * @param {boolean} assistant the AI assistant is enabled (planner)
+ * @param {boolean} account logged in and verified (recipes); the assistant implies it
+ */
+export function shownTabs(assistant, account = assistant) {
+    return TABS.filter((entry) => (!entry.assistant || assistant) && (!entry.account || account || assistant));
 }
 
 /** Tab of a view (route.view), null if the view is no tab (it then gets a back button). */
-export function tabOf(view, assistant) {
-    return shownTabs(assistant).find((entry) => entry.tab === view)?.tab ?? null;
+export function tabOf(view, assistant, account = assistant) {
+    return shownTabs(assistant, account).find((entry) => entry.tab === view)?.tab ?? null;
 }
 
 /** Tab a hash opens ('#/' = lists, '#/planner/offers' = planner), null for other pages. */

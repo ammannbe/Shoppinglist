@@ -21,6 +21,7 @@ import { isPantry, rowRecipes, rowStores, shoppingLists } from './pantry.js';
 import { pantryArea, requestRestock } from './pantry-area.js';
 import { clearPlannerState, planner } from './planner.js';
 import { clearRecipeCache, recipeHistory } from './recipe-history.js';
+import { clearMealPlanState, createMenuStore, setMealPlanDatabase } from './meal-plan-store.js';
 import { joinRecipes, plainRecipes } from './recipe-links.js';
 import { deviceCountry, inCountry, storeIconUrl, storeUsage } from './stores.js';
 import { suggestField } from './suggest.js';
@@ -68,7 +69,9 @@ Alpine.store('sync', {
         location.reload();
     },
 });
-Alpine.store('data', { lists: [], items: [], products: [], units: [], stores: [] });
+Alpine.store('data', { lists: [], items: [], products: [], units: [], stores: [], mealplans: [], mealentries: [] });
+// Active recipe week plan (device only, meal-plan-store.js).
+Alpine.store('menu', createMenuStore());
 Alpine.store('undo', createUndoStore());
 Alpine.store('prefs', createPrefsStore(api));
 Alpine.store('lightbox', createLightboxStore());
@@ -105,6 +108,8 @@ Alpine.magic('recipeSource', () => (source) => {
     const t = (key) => translate(Alpine.store('i18n').locale, key);
     if (source === 'ai') return { label: t('AI idea'), badge: 'bg-violet-100 text-violet-800' };
     if (source === 'custom') return { label: t('Own dish'), badge: 'bg-amber-100 text-amber-800' };
+    // Free text of the week plan («Müesli»).
+    if (source === 'text') return { label: t('Free text'), badge: 'bg-stone-100 text-stone-700' };
 
     return { label: Alpine.store('sync').user?.recipes?.name ?? t('Recipe'), badge: 'bg-emerald-100 text-emerald-800' };
 });
@@ -172,6 +177,8 @@ Alpine.data('shoppinglist', () => ({
     newStore: { name: '', code: '' },
     storeFilters: JSON.parse(localStorage.getItem(STORE_FILTER_KEY) ?? '{}'),
     shareListId: null,
+    // What is shared: 'lists' (shopping lists and places) or 'mealplans' (recipe week plans, Recipes tab).
+    shareKind: 'lists',
     shareEmail: '',
     shareError: null,
     // Household shares changed in the open share dialog, until the sync brings them: { id: shared }.
@@ -258,6 +265,8 @@ Alpine.data('shoppinglist', () => ({
         return this.itemInPantry(item) ? this.$t('Used up: :name', { name }) : name;
     },
     get shareList() {
+        if (this.shareKind === 'mealplans') return Alpine.store('data').mealplans.find((plan) => plan.id === this.shareListId) ?? null;
+
         return this.lists.find((list) => list.id === this.shareListId) ?? null;
     },
     itemsOf(listId) {
@@ -558,7 +567,12 @@ Alpine.data('shoppinglist', () => ({
     // ---- overview tabs: lists and Vorrat, with the assistant also week planner and recipes (navigation.js)
 
     get tab() {
-        return tabOf(this.route.view, this.assistantEnabled);
+        return tabOf(this.route.view, this.assistantEnabled, this.accountReady);
+    },
+
+    /** Logged in and verified: the recipe week plan (Recipes tab) syncs and can be shared, also without the assistant. */
+    get accountReady() {
+        return Boolean(Alpine.store('sync').user?.verified);
     },
 
     get showTabs() {
@@ -566,7 +580,7 @@ Alpine.data('shoppinglist', () => ({
     },
 
     get tabs() {
-        return shownTabs(this.assistantEnabled);
+        return shownTabs(this.assistantEnabled, this.accountReady);
     },
 
     /** Tabs are siblings: from the lists a tab is pushed, between the other tabs it goes via the lists. */
@@ -1292,8 +1306,14 @@ Alpine.data('shoppinglist', () => ({
         return false;
     },
 
-    openShare(id = this.route.id) {
+    /** Server path of the shared document: lists, or the recipe week plans. */
+    get sharePath() {
+        return `${this.shareKind === 'mealplans' ? '/meal-plans' : '/lists'}/${this.shareListId}`;
+    },
+
+    openShare(id = this.route.id, kind = 'lists') {
         if (!this.requireOnline()) return;
+        this.shareKind = kind;
         this.shareListId = id;
         this.shareEmail = '';
         this.shareError = null;
@@ -1306,7 +1326,7 @@ Alpine.data('shoppinglist', () => ({
         if (!email) return;
         this.shareError = null;
         await this.online(async () => {
-            await api.post(`/lists/${this.shareListId}/members`, { email });
+            await api.post(`${this.sharePath}/members`, { email });
             this.shareEmail = '';
             replication?.resync();
         }, (error) => { this.shareError = error; });
@@ -1314,7 +1334,7 @@ Alpine.data('shoppinglist', () => ({
 
     async removeMember(email) {
         await this.online(async () => {
-            await api.delete(`/lists/${this.shareListId}/members/${encodeURIComponent(email)}`);
+            await api.delete(`${this.sharePath}/members/${encodeURIComponent(email)}`);
             replication?.resync();
         }, (error) => { this.shareError = error; });
     },
@@ -1331,8 +1351,8 @@ Alpine.data('shoppinglist', () => ({
         const shared = this.sharedWithHousehold(household);
         this.shareError = null;
         await this.online(async () => {
-            if (shared) await api.delete(`/lists/${this.shareListId}/households/${household.id}`);
-            else await api.post(`/lists/${this.shareListId}/households`, { household: household.id });
+            if (shared) await api.delete(`${this.sharePath}/households/${household.id}`);
+            else await api.post(`${this.sharePath}/households`, { household: household.id });
             this.shareHouseholds = { ...this.shareHouseholds, [household.id]: !shared };
             replication?.resync();
         }, (error) => { this.shareError = error; });
@@ -1493,6 +1513,7 @@ async function wipeLocalData() {
     localStorage.removeItem(USER_KEY);
     clearPlannerState();
     clearRecipeCache();
+    clearMealPlanState();
     clearAnnouncements();
 }
 
@@ -1525,6 +1546,9 @@ async function boot() {
     db.products.find().$.subscribe((docs) => { data.products = docs.map((doc) => doc.toJSON()); });
     db.units.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => { data.units = docs.map((doc) => doc.toJSON()); });
     db.stores.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => { data.stores = docs.map((doc) => doc.toJSON()); });
+    db.mealplans.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => { data.mealplans = docs.map((doc) => doc.toJSON()); });
+    db.mealentries.find({ sort: [{ id: 'asc' }] }).$.subscribe((docs) => { data.mealentries = docs.map((doc) => doc.toJSON()); });
+    setMealPlanDatabase(db);
 
     window.addEventListener('online', () => { sync.online = true; });
     window.addEventListener('offline', () => {
@@ -1714,6 +1738,7 @@ if (new URLSearchParams(location.search).get('deleted')) {
     localStorage.removeItem(USER_KEY);
     clearPlannerState();
     clearRecipeCache();
+    clearMealPlanState();
     clearAnnouncements();
     removeDatabase({ storage: getRxStorageDexie() }).catch(() => {}).finally(() => {
         Alpine.store('notice').show(translate(Alpine.store('i18n').locale, 'Your account has been deleted.'));

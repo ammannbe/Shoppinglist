@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import {
+    activePlan, addDays, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, inHistory,
+    linkKey, listAddedChanges, localDate, normalizePersons, openEntryOf, personsDefault, plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, scheduleChanges,
+    sortPlans, unscheduleChanges, windowDays,
+} from '../../resources/js/meal-plan.js';
+
+const entry = (fields) => ({ id: fields.id ?? 'e', meal_plan_id: 'p', state: 'saved', date: null, meal: null, persons: null, kind: 'recipe', title: 'Suppe', recipe: null, list_added_at: null, ...fields });
+
+describe('dates and the rolling window', () => {
+    it('uses local calendar days without time zones', () => {
+        expect(localDate(new Date(2026, 11, 12, 23, 30))).toBe('2026-12-12');
+        expect(addDays('2026-12-30', 3)).toBe('2027-01-02');
+        expect(addDays('2026-03-29', 1)).toBe('2026-03-30');
+        expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+        expect(windowDays('2026-12-12')).toEqual(['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']);
+    });
+});
+
+describe('groups of the Recipes tab', () => {
+    const today = '2026-12-12';
+    const entries = [
+        entry({ id: 'saved', position: 2 }),
+        entry({ id: 'saved-first', position: 1 }),
+        entry({ id: 'tonight', state: 'scheduled', date: today, meal: 'dinner' }),
+        entry({ id: 'breakfast', state: 'scheduled', date: '2026-12-14', meal: 'breakfast', kind: 'text', title: 'Müesli' }),
+        entry({ id: 'past', state: 'scheduled', date: '2026-12-10', meal: 'lunch' }),
+        entry({ id: 'done-today', state: 'done', date: today, meal: 'lunch' }),
+        entry({ id: 'done-old', state: 'done', date: '2026-12-01' }),
+        entry({ id: 'later', state: 'scheduled', date: '2026-12-20', meal: 'dinner' }),
+    ];
+
+    it('splits bookmarked, the days of the window and the derived history', () => {
+        const groups = groupEntries(entries, { today });
+        expect(groups.saved.map((each) => each.id)).toEqual(['saved-first', 'saved']);
+        expect(groups.days).toHaveLength(7);
+        expect(groups.days[0]).toMatchObject({ date: today, today: true });
+        expect(groups.days[0].meals.dinner.map((each) => each.id)).toEqual(['tonight']);
+        expect(groups.days[0].meals.lunch.map((each) => each.id)).toEqual(['done-today']);
+        expect(groups.days[2].meals.breakfast.map((each) => each.id)).toEqual(['breakfast']);
+        // Newest first; past scheduled entries count as history, nothing is written.
+        expect(groups.history.map((each) => each.id)).toEqual(['done-today', 'past', 'done-old']);
+        expect(groups.days.flatMap((day) => Object.values(day.meals).flat()).map((each) => each.id)).not.toContain('later');
+    });
+
+    it('can be browsed', () => {
+        const groups = groupEntries(entries, { today, start: addDays(today, 7) });
+        expect(groups.days[0].date).toBe('2026-12-19');
+        expect(groups.days[1].meals.dinner.map((each) => each.id)).toEqual(['later']);
+        expect(groupEntries(entries, { today, start: addDays(today, -7) }).days[5].meals.lunch.map((each) => each.id)).toEqual(['past']);
+    });
+
+    it('knows what is history', () => {
+        expect(inHistory(entry({ state: 'done' }), today)).toBe(true);
+        expect(inHistory(entry({ state: 'scheduled', date: '2026-12-11' }), today)).toBe(true);
+        expect(inHistory(entry({ state: 'scheduled', date: today }), today)).toBe(false);
+        expect(inHistory(entry({ state: 'saved' }), today)).toBe(false);
+    });
+});
+
+describe('persons default', () => {
+    it('takes the largest household, else the last used value, else 1', () => {
+        expect(personsDefault({ plan: { household_size: 4 }, lastUsed: '2' })).toBe(4);
+        const plan = { household_size: null, households: [{ id: 'h1' }, { id: 'h2' }] };
+        expect(personsDefault({ plan, households: [{ id: 'h1', members: 2 }, { id: 'h2', members: 5 }, { id: 'h3', members: 9 }] })).toBe(5);
+        expect(personsDefault({ plan: { households: [] }, households: [{ id: 'h3', members: 9 }], lastUsed: '3' })).toBe(3);
+        expect(personsDefault({ lastUsed: 'x' })).toBe(1);
+        expect(personsDefault()).toBe(1);
+        expect(normalizePersons('2.6')).toBe(3);
+        expect(normalizePersons(0)).toBe(null);
+        expect(normalizePersons(500)).toBe(100);
+    });
+});
+
+describe('transitions', () => {
+    const today = '2026-12-12';
+
+    it('schedules, unschedules and marks done', () => {
+        expect(scheduleChanges('2026-12-13', 'lunch')).toEqual({ state: 'scheduled', date: '2026-12-13', meal: 'lunch' });
+        expect(scheduleChanges('2026-12-13', 'snack').meal).toBe('dinner');
+        expect(unscheduleChanges()).toEqual({ state: 'saved', date: null, meal: null });
+        expect(doneChanges(entry({ state: 'scheduled', date: '2026-12-13', meal: 'lunch' }), today)).toEqual({ state: 'done', date: '2026-12-13', meal: 'lunch' });
+        expect(doneChanges(entry({}), today)).toEqual({ state: 'done', date: today, meal: null });
+    });
+
+    it('puts on a list: with a day it stays scheduled, otherwise it is done', () => {
+        expect(listAddedChanges(entry({ state: 'scheduled', date: '2026-12-14', meal: 'dinner' }), 99, today)).toEqual({ list_added_at: 99 });
+        expect(listAddedChanges(entry({ state: 'saved' }), 99, today)).toEqual({ state: 'done', date: today, meal: null, list_added_at: 99 });
+    });
+
+    it('plans an earlier entry again as a new bookmarked one', () => {
+        const done = entry({ id: 'old', state: 'done', date: '2026-12-01', persons: 2, recipe: { key: 'r1', ingredients: [] }, list_added_at: 5 });
+        expect(againEntry(done, { id: 'new', persons: 4 })).toEqual({
+            id: 'new', meal_plan_id: 'p', state: 'saved', date: null, meal: null, persons: 4, kind: 'recipe', title: 'Suppe', recipe: { key: 'r1', ingredients: [] }, list_added_at: null,
+        });
+    });
+
+    it('applies the servings check to the entry', () => {
+        const own = entry({ persons: 2, recipe: { key: 'r1', base_servings: 4 } });
+        expect(entryServingsChanges(own, { servings: 3 })).toEqual({ persons: 3 });
+        expect(entryServingsChanges(own, { base_servings: 2, servings_checked: true })).toEqual({ recipe: { key: 'r1', base_servings: 2, servings_checked: true } });
+    });
+});
+
+describe('recipes and entries', () => {
+    it('snapshots a saved recipe with its id as link key and the planner key', () => {
+        const snapshot = recipeSnapshot({ id: 'uuid-1', key: 'idea-x', source: 'ai', name: 'Curry', servings: 2, ingredients: [{ name: 'Reis' }], draft_url: 'x', planned: true });
+        expect(snapshot).toEqual({ source: 'ai', servings: 2, ingredients: [{ name: 'Reis' }], key: 'uuid-1', suggestion_key: 'idea-x' });
+        expect(recipeSnapshot({ key: 'recipe-5', source: 'recipes', recipe_id: 5 }, null)).toMatchObject({ key: null, suggestion_key: 'recipe-5', recipe_id: 5 });
+    });
+
+    it('caps large snapshots like the server', () => {
+        const capped = capSnapshot({ source: 'ai', instructions: 'a'.repeat(RECIPE_MAX_BYTES), ingredients: [{ name: 'Reis' }] });
+        expect(capped).not.toHaveProperty('instructions');
+        expect(capped.ingredients).toHaveLength(1);
+    });
+
+    it('resolves item links: the saved recipe first, then the entry', () => {
+        const entries = [entry({ id: 'e1', recipe: { key: 'r1' } }), entry({ id: 'e2' })];
+        expect(entryOfKey(entries, 'r1').id).toBe('e1');
+        expect(entryOfKey(entries, 'e2').id).toBe('e2');
+        expect(entryOfKey(entries, 'unknown')).toBe(null);
+        expect(linkKey(entries[0])).toBe('r1');
+        expect(linkKey(entries[1])).toBe('e2');
+    });
+
+    it('turns an entry into a recipe for the dialog', () => {
+        expect(entryRecipe(entry({ id: 'e1', persons: 3, recipe: { key: 'r1', suggestion_key: 'idea-x', source: 'ai', servings: 2 } })))
+            .toMatchObject({ id: 'r1', key: 'idea-x', name: 'Suppe', source: 'ai', servings: 3, entryId: 'e1' });
+        expect(entryRecipe(entry({ kind: 'text', title: 'Müesli' }))).toMatchObject({ id: null, source: 'text', name: 'Müesli' });
+    });
+
+    it('lists the planner’s planned recipes of the active plan', () => {
+        const entries = [
+            entry({ id: 'a', position: 2, recipe: { key: 'r1', suggestion_key: 'idea-a' } }),
+            entry({ id: 'b', position: 1, state: 'scheduled', date: '2026-12-13', meal: 'dinner', recipe: { key: 'r2', suggestion_key: 'idea-b' } }),
+            entry({ id: 'c', state: 'scheduled', date: '2026-12-13', meal: 'lunch', list_added_at: 5, recipe: { key: 'r3', suggestion_key: 'idea-c' } }),
+            entry({ id: 'd', state: 'done', recipe: { key: 'r4', suggestion_key: 'idea-d' } }),
+            entry({ id: 'e', kind: 'text', title: 'Müesli' }),
+            entry({ id: 'f', meal_plan_id: 'other', recipe: { key: 'r6', suggestion_key: 'idea-f' } }),
+        ];
+        const planned = plannedOfPlan(entries, 'p', [{ id: 'r1', draft_url: 'https://draft', instructions: 'Neu' }]);
+        expect(planned.map((recipe) => recipe.entryId)).toEqual(['b', 'a']);
+        expect(planned[1]).toMatchObject({ id: 'r1', key: 'idea-a', draft_url: 'https://draft', instructions: 'Neu', planned: true });
+        expect(openEntryOf(entries, 'p', { id: 'r2' }).id).toBe('b');
+        expect(openEntryOf(entries, 'p', { key: 'idea-a' }).id).toBe('a');
+        expect(openEntryOf(entries, 'p', { id: 'r4' })).toBe(null);
+    });
+
+    it('scales the ingredients to the persons', () => {
+        const soup = entry({ persons: 6, recipe: { servings: 4, ingredients: [{ name: 'Kürbis', amount: 500, unit: 'g' }, { name: 'Salz', amount: null }, { name: '' }] } });
+        expect(entryIngredients(soup)).toEqual([{ name: 'Kürbis', amount: 750, unit: 'g' }, { name: 'Salz', amount: null, unit: null }]);
+        expect(entryIngredients(entry({ kind: 'text' }))).toEqual([]);
+    });
+});
+
+describe('plans', () => {
+    it('sorts by position and name and keeps the last chosen one', () => {
+        const plans = sortPlans([{ id: 'b', name: 'Ferien', position: null }, { id: 'a', name: 'Wochenplan', position: 1 }, { id: 'c', name: 'Arbeit', position: null }]);
+        expect(plans.map((plan) => plan.id)).toEqual(['a', 'c', 'b']);
+        expect(activePlan(plans, 'b').id).toBe('b');
+        expect(activePlan(plans, 'gone').id).toBe('a');
+        expect(activePlan([], 'x')).toBe(null);
+    });
+});

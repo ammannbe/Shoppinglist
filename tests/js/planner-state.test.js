@@ -117,6 +117,8 @@ describe('builtRecipe', () => {
     it('keeps name, url and the saved recipe', () => {
         expect(builtRecipe({ name: 'Omelette', source: 'ai' }, 'r2')).toEqual({ name: 'Omelette', url: null, key: 'r2' });
         expect(builtRecipe({ name: 'Lasagne', url: 'https://recipes.test/5' })).toEqual({ name: 'Lasagne', url: 'https://recipes.test/5', key: null });
+        // Planned recipes of the week plan name their entry (marked as on a list when the items are added).
+        expect(builtRecipe({ name: 'Curry', entryId: 'e1' }, 'r3')).toEqual({ name: 'Curry', url: null, key: 'r3', entry: 'e1' });
     });
 });
 

@@ -152,4 +152,30 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
                         ->where('household_user.user_id', $this->id));
             });
     }
+
+    public function mealPlanMemberships(): HasMany
+    {
+        return $this->hasMany(MealPlanMembership::class);
+    }
+
+    /**
+     * IDs of all non-deleted recipe week plans the user can access, like accessibleListIds(): shared by
+     * email (or own), or shared with a household of the user.
+     */
+    public function accessibleMealPlanIds(): Builder
+    {
+        return MealPlan::query()
+            ->select('meal_plans.id')
+            ->where(function (Builder $query) {
+                $query->whereExists(fn ($sub) => $sub->from('meal_plan_user')
+                    ->whereColumn('meal_plan_user.meal_plan_id', 'meal_plans.id')
+                    ->where('meal_plan_user.user_id', $this->id)
+                    ->where('meal_plan_user.direct', true)
+                    ->whereNull('meal_plan_user.deleted_at'))
+                    ->orWhereExists(fn ($sub) => $sub->from('meal_plan_household')
+                        ->join('household_user', 'household_user.household_id', '=', 'meal_plan_household.household_id')
+                        ->whereColumn('meal_plan_household.meal_plan_id', 'meal_plans.id')
+                        ->where('household_user.user_id', $this->id));
+            });
+    }
 }

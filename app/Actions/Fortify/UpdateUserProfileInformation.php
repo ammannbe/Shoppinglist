@@ -2,6 +2,7 @@
 
 namespace App\Actions\Fortify;
 
+use App\Models\MealPlan;
 use App\Models\ShoppingList;
 use App\Models\User;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -56,6 +57,7 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 
         // The owner's address is part of the list documents of the members.
         ShoppingList::whereIn('id', $user->accessibleListIds())->get()->each->touchForMembers();
+        MealPlan::whereIn('id', $user->accessibleMealPlanIds())->get()->each->touchForMembers();
     }
 
     /**

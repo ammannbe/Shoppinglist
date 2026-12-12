@@ -7,7 +7,7 @@ import * as schemas from './schemas.js';
 // Local documents are migrated when a schema version increases (schemas.migrations).
 addRxPlugin(RxDBMigrationSchemaPlugin);
 
-export const SYNCED_COLLECTIONS = ['lists', 'items', 'products', 'units', 'stores'];
+export const SYNCED_COLLECTIONS = ['lists', 'items', 'products', 'units', 'stores', 'mealplans', 'mealentries'];
 
 // Replication run per collection (default 1). After a deploy the old app version keeps syncing
 // until the update is accepted: it pulls server fields it does not know yet and its checkpoint

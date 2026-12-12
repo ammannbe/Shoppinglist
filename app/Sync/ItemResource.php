@@ -3,6 +3,7 @@
 namespace App\Sync;
 
 use App\Models\Item;
+use App\Models\MealEntry;
 use App\Models\PlannedRecipe;
 use App\Models\Product;
 use App\Models\ShoppingList;
@@ -132,7 +133,8 @@ class ItemResource extends SyncResource
 
     /**
      * Recipes of an item, `key` links a saved recipe (planned_recipes id, Recipes tab). Kept are
-     * keys the item has, own recipes and ones already linked in the user's lists (moved items),
+     * keys the item has, own recipes, ones already linked in the user's lists (moved items) and the
+     * ones of the user's recipe week plans (`recipe.key` or the entry id, MealEntry::keysIn),
      * so nobody gets read access to a foreign recipe by pushing its id. Clients from before the
      * links send no key: the item's link of the same recipe stays.
      *
@@ -147,6 +149,8 @@ class ItemResource extends SyncResource
             ...array_column($known, 'key'),
             ...PlannedRecipe::whereIn('id', $pushed)->where('user_id', $user->id)->pluck('id'),
             ...PlannedRecipe::linkedInListsOf($user, $pushed),
+            // Recipes of the user's week plans (also saved by another member, or entries without saved recipe).
+            ...MealEntry::keysIn($user, $pushed),
         ];
 
         return array_map(function (array $recipe) use ($known, $allowed) {

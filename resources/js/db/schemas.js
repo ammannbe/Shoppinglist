@@ -120,6 +120,60 @@ export const stores = {
     required: ['id', 'name'],
 };
 
+// Recipe week plans («Rezepte-Wochenplan», Recipes tab): like lists, shared by email and with households
+// (app/Sync/MealPlanResource.php).
+export const mealplans = {
+    version: 0,
+    primaryKey: 'id',
+    type: 'object',
+    properties: {
+        id: uuid,
+        name: { type: 'string', maxLength: 255 },
+        owner_email: { type: ['string', 'null'] },
+        is_owner: { type: 'boolean', default: true },
+        members: { type: 'array', items: { type: 'string' }, default: [] },
+        households: {
+            type: 'array',
+            default: [],
+            items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' } }, required: ['id', 'name'] },
+        },
+        // Members of the largest household the plan is shared with (persons default), null: not shared with one.
+        household_size: { type: ['integer', 'null'], default: null },
+        // Manual order, personal per member.
+        position: { type: ['number', 'null'] },
+        ...syncFields,
+    },
+    required: ['id', 'name'],
+};
+
+// Entries of a week plan (app/Sync/MealEntryResource.php): state saved (vorgemerkt) | scheduled (date + meal)
+// | done; kind recipe (with a snapshot, readable offline) | text («Müesli»).
+export const mealentries = {
+    version: 0,
+    primaryKey: 'id',
+    type: 'object',
+    properties: {
+        id: uuid,
+        meal_plan_id: uuid,
+        state: { type: 'string', default: 'saved' },
+        // Local date (Y-m-d) and breakfast | lunch | dinner.
+        date: { type: ['string', 'null'], default: null },
+        meal: { type: ['string', 'null'], default: null },
+        persons: { type: ['integer', 'null'], default: null },
+        kind: { type: 'string', default: 'recipe' },
+        title: { type: 'string', maxLength: 255 },
+        // Snapshot (MealEntry::RECIPE_FIELDS): key = saved recipe (planned_recipes id), suggestion_key, servings, ingredients …
+        recipe: { type: ['object', 'null'], default: null },
+        // Put on a shopping list (ms).
+        list_added_at: { type: ['integer', 'null'], default: null },
+        creator_email: { type: ['string', 'null'] },
+        position: { type: ['number', 'null'] },
+        ...syncFields,
+    },
+    required: ['id', 'meal_plan_id', 'title'],
+    indexes: ['meal_plan_id'],
+};
+
 // Schema migrations of the local documents, keyed by collection and schema version.
 export const migrations = {
     lists: {

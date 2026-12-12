@@ -263,7 +263,7 @@ class HouseholdTest extends TestCase
     {
         [, $member, $household] = $this->sharedList();
 
-        $this->actingAs($member)->getJson('/me')->assertJsonPath('households', [['id' => $household->uuid, 'name' => 'Familie Muster']]);
+        $this->actingAs($member)->getJson('/me')->assertJsonPath('households', [['id' => $household->uuid, 'name' => 'Familie Muster', 'members' => 2]]);
     }
 
     public function test_household_members_see_recipes_linked_in_household_lists(): void

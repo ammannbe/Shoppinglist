@@ -1,0 +1,298 @@
+// Recipe week plan («Rezepte-Wochenplan», Recipes tab and the planner's planned recipes): pure helpers
+// without Alpine or RxDB (tests/js/meal-plan.test.js). Entries (RxDB `mealentries`): state `saved`
+// (vorgemerkt), `scheduled` (date + meal) or `done`; kind `recipe` (with a snapshot) or `text`.
+// The history («Verlauf») is derived: done, or scheduled with a date before today.
+
+export const MEALS = ['breakfast', 'lunch', 'dinner'];
+
+/** Translation keys of the meals (zMorge, zMittag, zAbig in de_CH). */
+export const MEAL_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
+
+/** Days of the rolling window («Diese Woche»: today and the next six days). */
+export const WINDOW_DAYS = 7;
+
+/** Fields of the recipe snapshot (MealEntry::RECIPE_FIELDS on the server). */
+export const RECIPE_FIELDS = [
+    'source', 'recipe_id', 'url', 'key', 'suggestion_key', 'servings', 'recipe_servings', 'serving_type', 'servings_unit',
+    'servings_kind', 'portions_per_batch', 'base_servings', 'servings_checked', 'ingredients', 'instructions',
+    'uses_offers', 'uses_pantry', 'uses_season', 'reason', 'category', 'complexity',
+];
+
+/** Max. size of a snapshot as JSON, like the server (MealEntry::RECIPE_MAX_BYTES); larger ones lose the preparation first. */
+export const RECIPE_MAX_BYTES = 32_000;
+
+const pad = (number) => String(number).padStart(2, '0');
+
+/** Local date of the device as Y-m-d (no time zone: every member sees the same dates). */
+export function localDate(date = new Date()) {
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Y-m-d plus `days` (also negative), calendar days without time zone or DST jumps. */
+export function addDays(ymd, days) {
+    const [year, month, day] = ymd.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day + days));
+
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+}
+
+/** The days of the window starting at `start`. */
+export function windowDays(start, count = WINDOW_DAYS) {
+    return Array.from({ length: count }, (_, index) => addDays(start, index));
+}
+
+/** Weekday (0 = Sunday) of a Y-m-d. */
+export function weekday(ymd) {
+    const [year, month, day] = ymd.split('-').map(Number);
+
+    return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/** In the history («Verlauf»): done, or scheduled for a day before today. */
+export function inHistory(entry, today) {
+    return entry.state === 'done' || (entry.state === 'scheduled' && Boolean(entry.date) && entry.date < today);
+}
+
+const byPosition = (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || String(a.id).localeCompare(String(b.id));
+
+/**
+ * Entries of a plan in the groups of the Recipes tab: `saved` («Vorgemerkt»), `days` of the window with
+ * an entry list per meal (scheduled and done ones with that day and meal), `history` («Verlauf», newest
+ * first; entries without a day by their last change).
+ *
+ * @param {object[]} entries entries of the plan
+ * @param {{ today: string, start?: string, count?: number }} options
+ */
+export function groupEntries(entries, { today, start = today, count = WINDOW_DAYS }) {
+    const days = windowDays(start, count).map((date) => ({ date, today: date === today, meals: Object.fromEntries(MEALS.map((meal) => [meal, []])) }));
+    const byDate = new Map(days.map((day) => [day.date, day]));
+    const saved = [];
+    const history = [];
+    for (const entry of entries) {
+        if (entry.state === 'saved') saved.push(entry);
+        if (inHistory(entry, today)) history.push(entry);
+        const day = entry.state !== 'saved' && entry.date ? byDate.get(entry.date) : null;
+        if (day) day.meals[MEALS.includes(entry.meal) ? entry.meal : 'dinner'].push(entry);
+    }
+    days.forEach((day) => MEALS.forEach((meal) => day.meals[meal].sort(byPosition)));
+    history.sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')));
+
+    return { saved: saved.sort(byPosition), days, history };
+}
+
+/**
+ * Persons default of a new entry: the largest household the plan is shared with (plan document
+ * `household_size`, pending mirrored members do not count; else the sizes of /me `households` it is
+ * shared with), otherwise the last used value, otherwise 1.
+ *
+ * @param {{ plan?: object|null, households?: { id: string, members?: number }[], lastUsed?: number|null }} context
+ */
+export function personsDefault({ plan = null, households = [], lastUsed = null } = {}) {
+    if (plan?.household_size) return plan.household_size;
+    const shared = new Set((plan?.households ?? []).map((household) => household.id));
+    const sizes = (households ?? []).filter((household) => shared.has(household.id) && household.members).map((household) => household.members);
+    if (sizes.length) return Math.max(...sizes);
+    const last = Number(lastUsed);
+
+    return Number.isInteger(last) && last >= 1 && last <= 100 ? last : 1;
+}
+
+/** Persons within the server's limits (1–100), null when not a number. */
+export function normalizePersons(value) {
+    const persons = Math.round(Number(value));
+
+    return Number.isFinite(persons) && persons >= 1 ? Math.min(persons, 100) : null;
+}
+
+// ---- transitions (changes to patch into an entry)
+
+/** Assign or move to a day and meal. */
+export function scheduleChanges(date, meal) {
+    return { state: 'scheduled', date, meal: MEALS.includes(meal) ? meal : 'dinner' };
+}
+
+/** Back to «Vorgemerkt» (no day). */
+export function unscheduleChanges() {
+    return { state: 'saved', date: null, meal: null };
+}
+
+/** Done: keeps its day, entries without one are dated today (history order). */
+export function doneChanges(entry, today) {
+    return { state: 'done', date: entry.date ?? today, meal: entry.meal ?? null };
+}
+
+/**
+ * Put on a shopping list at `at` (ms): an entry with a day stays scheduled, one without is done
+ * (dated today), like the planner: list_added_at is set either way.
+ */
+export function listAddedChanges(entry, at, today) {
+    if (entry.state === 'scheduled' && entry.date) return { list_added_at: at };
+
+    return { ...doneChanges(entry, today), list_added_at: at };
+}
+
+/** Plan again («Wieder planen»): a new saved entry with the recipe of an earlier one. */
+export function againEntry(entry, { id, persons }) {
+    return {
+        id, meal_plan_id: entry.meal_plan_id, state: 'saved', date: null, meal: null, persons: persons ?? entry.persons ?? null,
+        kind: entry.kind, title: entry.title, recipe: entry.recipe ? plainCopy(entry.recipe) : null, list_added_at: null,
+    };
+}
+
+// ---- recipes and entries
+
+function plainCopy(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+
+/**
+ * Recipe snapshot of a planner recipe (suggestion or saved recipe of GET /planned-recipes): `key` = the
+ * saved recipe's id (list items link to it), `suggestion_key` = the planner's key (recipe-<id>, idea-…).
+ * Capped like on the server.
+ *
+ * @param {object} recipe
+ * @param {string|null} savedId planned_recipes id
+ */
+export function recipeSnapshot(recipe, savedId = recipe.id ?? null) {
+    const snapshot = Object.fromEntries(RECIPE_FIELDS.filter((field) => recipe[field] != null).map((field) => [field, recipe[field]]));
+    snapshot.key = savedId ?? null;
+    snapshot.suggestion_key = recipe.suggestion_key ?? (recipe.key && recipe.key !== savedId ? recipe.key : null);
+
+    return capSnapshot(plainCopy(snapshot));
+}
+
+/** Drops the preparation, then the ingredients and the reason of a snapshot larger than RECIPE_MAX_BYTES. */
+export function capSnapshot(snapshot) {
+    const capped = { ...snapshot };
+    for (const field of ['instructions', 'ingredients', 'reason']) {
+        if (JSON.stringify(capped).length <= RECIPE_MAX_BYTES) break;
+        delete capped[field];
+    }
+
+    return capped;
+}
+
+/** Key items link the entry with (`items.recipes[].key`): the saved recipe, else the entry itself. */
+export function linkKey(entry) {
+    return entry.recipe?.key || entry.id;
+}
+
+/** The entry an item link (`recipes[].key`) or a saved recipe id points to (saved recipe first, then the entry id). */
+export function entryOfKey(entries, key) {
+    if (!key) return null;
+
+    return entries.find((entry) => entry.recipe?.key === key) ?? entries.find((entry) => entry.id === key) ?? null;
+}
+
+/**
+ * The entry as recipe for the recipe dialog and the planner: the snapshot with the title, the persons
+ * as wanted servings, `id` = the saved recipe (null: none), `key` = the planner's key, `entryId`.
+ */
+export function entryRecipe(entry) {
+    const recipe = entry.recipe ?? {};
+
+    return {
+        ...recipe,
+        id: recipe.key ?? null,
+        key: recipe.suggestion_key ?? null,
+        name: entry.title,
+        source: entry.kind === 'text' ? 'text' : recipe.source ?? 'custom',
+        servings: entry.persons ?? recipe.servings ?? null,
+        entryId: entry.id,
+        planId: entry.meal_plan_id,
+        state: entry.state,
+        date: entry.date ?? null,
+        meal: entry.meal ?? null,
+        list_added_at: entry.list_added_at ?? null,
+    };
+}
+
+/**
+ * The planner's planned recipes (steps 3 and 4): recipe entries of the plan not on a list yet (saved, or
+ * scheduled without list_added_at) that came from the planner (`suggestion_key`), oldest first, with the
+ * saved recipe of GET /planned-recipes merged in when it is the user's own (details created later).
+ *
+ * @param {object[]} entries all entries on the device
+ * @param {string|null} planId active plan
+ * @param {object[]} saved the user's saved recipes (GET /planned-recipes)
+ */
+export function plannedOfPlan(entries, planId, saved = []) {
+    const byId = new Map((saved ?? []).map((recipe) => [recipe.id, recipe]));
+
+    return entries
+        .filter((entry) => entry.meal_plan_id === planId && entry.kind === 'recipe' && entry.recipe?.suggestion_key
+            && (entry.state === 'saved' || (entry.state === 'scheduled' && !entry.list_added_at)))
+        .sort(byPosition)
+        .map((entry) => {
+            const own = byId.get(entry.recipe.key);
+            const recipe = entryRecipe(entry);
+
+            return own ? { ...own, ...recipe, ...pick(own, ['ingredients', 'instructions', 'draft_url', 'idea_key']), planned: true } : { ...recipe, planned: true };
+        });
+}
+
+function pick(object, fields) {
+    return Object.fromEntries(fields.filter((field) => object[field] != null).map((field) => [field, object[field]]));
+}
+
+/** The entry of a planner recipe in the plan (same saved recipe or same planner key), saved or scheduled. */
+export function openEntryOf(entries, planId, recipe) {
+    return entries.find((entry) => entry.meal_plan_id === planId && entry.state !== 'done'
+        && ((recipe.id && entry.recipe?.key === recipe.id) || (recipe.key && entry.recipe?.suggestion_key === recipe.key))) ?? null;
+}
+
+/**
+ * Ingredients of a recipe entry for a shopping list, scaled from the servings of the snapshot to the
+ * entry's persons (amounts rounded to 2 decimals).
+ *
+ * @returns {{ name: string, amount: number|null, unit: string|null }[]}
+ */
+export function entryIngredients(entry) {
+    const recipe = entry.recipe ?? {};
+    const base = Number(recipe.servings) || null;
+    const factor = base && entry.persons ? entry.persons / base : 1;
+
+    return (recipe.ingredients ?? []).filter((ingredient) => ingredient?.name).map((ingredient) => ({
+        name: ingredient.name,
+        amount: ingredient.amount == null || ingredient.amount === '' ? null : Math.round(Number(ingredient.amount) * factor * 100) / 100,
+        unit: ingredient.unit || null,
+    }));
+}
+
+/**
+ * Changes of the servings check (`<x-servings-check>`) applied to an entry: the wanted servings are its
+ * persons, the confirmed base goes into the snapshot.
+ *
+ * @param {object} entry
+ * @param {{ servings?: number, base_servings?: number, servings_checked?: boolean }} changes
+ */
+export function entryServingsChanges(entry, changes) {
+    const patch = {};
+    if (changes.servings != null) patch.persons = normalizePersons(changes.servings) ?? entry.persons ?? null;
+    const recipe = { ...(entry.recipe ?? {}) };
+    let recipeChanged = false;
+    for (const field of ['base_servings', 'servings_checked']) {
+        if (changes[field] !== undefined) {
+            recipe[field] = changes[field];
+            recipeChanged = true;
+        }
+    }
+    if (recipeChanged) patch.recipe = recipe;
+
+    return patch;
+}
+
+/** Plans in the order of the switcher: personal position, then name. */
+export function sortPlans(plans, locale = 'de-CH') {
+    return [...plans].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || a.name.localeCompare(b.name, locale));
+}
+
+/** The active plan: the last chosen one on the device if it still exists, else the first. */
+export function activePlan(plans, storedId) {
+    return plans.find((plan) => plan.id === storedId) ?? plans[0] ?? null;
+}
+
+/** Position after the last one (null positions count as 0). */
+export function nextEntryPosition(entries) {
+    return entries.reduce((max, entry) => Math.max(max, entry.position ?? 0), 0) + 1;
+}

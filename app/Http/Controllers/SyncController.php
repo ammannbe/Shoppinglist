@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\MealEntry;
 use App\Models\ShoppingList;
 use App\Support\ProductCategories;
 use App\Sync\ItemResource;
 use App\Sync\ListResource;
+use App\Sync\MealEntryResource;
+use App\Sync\MealPlanResource;
 use App\Sync\ProductResource;
 use App\Sync\RetryLaterException;
 use App\Sync\StoreResource;
@@ -26,6 +29,8 @@ class SyncController extends Controller
         'products' => ProductResource::class,
         'units' => UnitResource::class,
         'stores' => StoreResource::class,
+        'mealplans' => MealPlanResource::class,
+        'mealentries' => MealEntryResource::class,
     ];
 
     public function pull(Request $request, string $collection): JsonResponse
@@ -45,7 +50,8 @@ class SyncController extends Controller
 
     public function push(Request $request, string $collection): JsonResponse
     {
-        $rows = $request->validate([
+        $resource = $this->resource($collection);
+        $rows = $request->validate($collection === 'mealentries' ? $this->mealEntryRules() : [
             '*' => ['array'],
             '*.assumedMasterState' => ['nullable', 'array'],
             '*.newDocumentState' => ['required', 'array'],
@@ -82,10 +88,66 @@ class SyncController extends Controller
         abort_if(count($rows) > 500, 413);
 
         try {
-            return response()->json($this->resource($collection)->push($request->user(), array_values($rows)));
+            return response()->json($resource->push($request->user(), array_values($rows)));
         } catch (RetryLaterException $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }
+    }
+
+    /**
+     * Entries of the recipe week plans (MealEntryResource): a title instead of a name, the recipe snapshot
+     * (MealEntry::RECIPE_FIELDS, capped by MealEntry::snapshot()).
+     *
+     * @return array<string, mixed>
+     */
+    private function mealEntryRules(): array
+    {
+        $doc = '*.newDocumentState.';
+        $recipe = $doc.'recipe.';
+
+        return [
+            '*' => ['array'],
+            '*.assumedMasterState' => ['nullable', 'array'],
+            '*.newDocumentState' => ['required', 'array'],
+            $doc.'id' => ['required', 'uuid'],
+            $doc.'_deleted' => ['boolean'],
+            $doc.'version' => ['nullable', 'integer', 'min:1'],
+            $doc.'meal_plan_id' => ['required_unless:*.newDocumentState._deleted,true', 'nullable', 'uuid'],
+            $doc.'state' => ['nullable', Rule::in(MealEntry::STATES)],
+            $doc.'date' => ['nullable', 'date_format:Y-m-d'],
+            $doc.'meal' => ['nullable', Rule::in(MealEntry::MEALS)],
+            $doc.'persons' => ['nullable', 'integer', 'min:1', 'max:100'],
+            $doc.'kind' => ['nullable', Rule::in(MealEntry::KINDS)],
+            $doc.'title' => ['required_unless:*.newDocumentState._deleted,true', 'nullable', 'string', 'max:255'],
+            $doc.'list_added_at' => ['nullable', 'integer', 'min:0'],
+            $doc.'position' => ['nullable', 'numeric'],
+            $doc.'recipe' => ['nullable', 'array'],
+            $recipe.'source' => ['nullable', 'in:recipes,ai,custom'],
+            $recipe.'recipe_id' => ['nullable', 'integer', 'min:1'],
+            $recipe.'url' => ['nullable', 'string', 'max:2048', 'url:http,https'],
+            // The saved recipe (planned_recipes id) list items link to, and the planner's key of it.
+            $recipe.'key' => ['nullable', 'string', 'max:64'],
+            $recipe.'suggestion_key' => ['nullable', 'string', 'max:100'],
+            $recipe.'servings' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+            $recipe.'recipe_servings' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            $recipe.'serving_type' => ['nullable', 'string', 'max:100'],
+            $recipe.'servings_unit' => ['nullable', 'string', 'max:100'],
+            $recipe.'servings_kind' => ['nullable', 'in:portions,batch'],
+            $recipe.'portions_per_batch' => ['nullable', 'numeric', 'min:0', 'max:10000'],
+            $recipe.'base_servings' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+            $recipe.'servings_checked' => ['nullable', 'boolean'],
+            $recipe.'ingredients' => ['nullable', 'array', 'max:100'],
+            $recipe.'ingredients.*' => ['array'],
+            $recipe.'ingredients.*.name' => ['required', 'string', 'max:255'],
+            $recipe.'instructions' => ['nullable', 'string', 'max:20000'],
+            $recipe.'reason' => ['nullable', 'string', 'max:1000'],
+            $recipe.'category' => ['nullable', 'string', 'max:50'],
+            $recipe.'complexity' => ['nullable', 'string', 'max:20'],
+            ...collect(['uses_offers', 'uses_pantry', 'uses_season'])->flatMap(fn (string $field) => [
+                $recipe.$field => ['nullable', 'array', 'max:50'],
+                $recipe.$field.'.*' => ['string', 'max:255'],
+            ])->all(),
+        ];
     }
 
     private function resource(string $collection): SyncResource

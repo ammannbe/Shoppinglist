@@ -6,8 +6,12 @@ import { closeDialogThen } from './layers.js';
 import { offerMatches, shortDate, uuid7 } from './helpers.js';
 import {
     allowedStep, builtRecipe, favouriteShops, favouritesFirst, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerSelection, queueUsed, recipePayload, rejectSuggestion, remoteIsNewer,
-    selectedOfferIds, STEPS, stepAllowed, stepTrail, suggestionRequest, SYNCED_KEYS, syncedState, unbuiltRecipes, withoutPlanned, withoutUsed,
+    selectedOfferIds, STEPS, stepAllowed, stepTrail, suggestionRequest, SYNCED_KEYS, syncedState, unbuiltRecipes, withoutPlanned,
 } from './planner-state.js';
+import { entryServingsChanges, plannedOfPlan } from './meal-plan.js';
+import {
+    currentPlan, entries as planEntries, linkSavedRecipes, markEntriesOnList, patchEntry, removeRecipeEntry, saveRecipeEntry, updateRecipeEntries,
+} from './meal-plan-store.js';
 import { mergePantry, pantryEntries } from './pantry.js';
 import { currentPantryItems, requestPantrySave } from './pantry-area.js';
 import { listRecipes } from './recipe-links.js';
@@ -17,7 +21,8 @@ import { defaultWanted, servingsInfo } from './servings.js';
 
 // Week planner (#/planner/<step>): offers (screenshots, PDFs, text) and pantry photos are read
 // by the AI on the server, recipes come from the connected recipe app and/or the AI; planning a
-// suggestion saves it (planned_recipes), the shopping list is built from all planned recipes.
+// suggestion saves it (planned_recipes) and bookmarks it in the active recipe week plan (a `saved`
+// entry, meal-plan-store.js); the shopping list is built from the plan's recipes not on a list yet.
 // Four steps (planner-state.js STEPS), each its own history entry.
 // The state is kept in localStorage, so a reload (Android may kill the browser while the camera
 // is open) does not lose the progress, and on the server (PlannerStateController) to continue
@@ -29,7 +34,7 @@ const SYNC_KEY = 'shoppinglist.planner-sync';
 // Last step opened (device only), #/planner opens it.
 const STEP_KEY = 'shoppinglist.planner-step';
 const OWNER_KEY = 'shoppinglist.owner';
-// Planned recipes as last loaded (the steps can be opened before they are loaded again).
+// The user's saved recipes as last loaded (GET /planned-recipes): details of the planned entries.
 const PLANNED_KEY = 'shoppinglist.planned';
 // Recipes whose items were added to a list, "used" not sent yet ([{ ids, added_at }], device only).
 const USED_KEY = 'shoppinglist.planned-used';
@@ -150,6 +155,7 @@ function groupByStore(offers) {
  * @param {(entries: object[]) => void} options.savePantry saves entries into a place (the Vorrat area picks it)
  */
 export function planner({ addItems, merges, lists, open, navigate, amountText = () => '', pantryItems = currentPantryItems, savePantry = requestPantrySave }) {
+    const servingsBase = servingsCheck();
     const stored = migrateState(readJson(STORAGE_KEY, {}));
     // Synced state as last sent or received (JSON), to notice real changes.
     let syncedJson = null;
@@ -174,8 +180,8 @@ export function planner({ addItems, merges, lists, open, navigate, amountText = 
         favouriteShops: readJson(SHOPS_KEY, []),
         // Intro above the steps until dismissed (device only).
         intro: localStorage.getItem(INTRO_KEY) === null,
-        // Planned recipes (saved, not on a list yet), the list is built from them.
-        planned: readJson(PLANNED_KEY, []),
+        // The user's saved recipes (GET /planned-recipes, cached): details merged into the planned ones.
+        savedRecipes: readJson(PLANNED_KEY, []),
         // Ingredients already open on the target list, asked before adding (null: not asked).
         mergeCount: null,
         // Suggestion shown in the recipe dialog (all details and actions).
@@ -191,6 +197,20 @@ export function planner({ addItems, merges, lists, open, navigate, amountText = 
         ...requests(),
         ...offerReader(),
         ...servingsCheck(),
+
+        /**
+         * Servings check of a planned recipe: the user's own saved recipe on the server (PUT, servings-check.js),
+         * an entry of another member's recipe on the device (persons and the confirmed base of the entry).
+         */
+        async saveServings(recipe, changes) {
+            const entry = recipe.entryId && planEntries().find((each) => each.id === recipe.entryId);
+            if (entry && !(recipe.id && this.savedRecipes.some((each) => each.id === recipe.id))) {
+                await patchEntry(entry.id, entryServingsChanges(entry, changes));
+                if (this.detail?.entryId === entry.id) this.detail = { ...this.detail, ...changes };
+                return;
+            }
+            await servingsBase.saveServings.call(this, recipe, changes);
+        },
 
         init() {
             syncedJson = JSON.stringify(syncedState(this));
@@ -392,6 +412,14 @@ export function planner({ addItems, merges, lists, open, navigate, amountText = 
 
         get recipes() {
             return Alpine.store('sync').user?.recipes ?? null;
+        },
+
+        /**
+         * Planned recipes: the recipe entries of the active week plan not on a list yet (shared with the
+         * plan's members, offline), the list is built from them.
+         */
+        get planned() {
+            return plannedOfPlan(planEntries(), currentPlan()?.id ?? null, this.savedRecipes);
         },
 
         /** Selected offer ids still in the pool (expired or removed ones drop out). */
@@ -654,15 +682,16 @@ export function planner({ addItems, merges, lists, open, navigate, amountText = 
             });
         },
 
-        // ---- planned recipes (saved, planned_recipes; the list is built from them)
+        // ---- planned recipes (entries of the week plan; saved recipes on the server, planned_recipes)
 
-        /** Planned recipes of the server (other devices, the Recipes tab); used marks not sent yet go first. */
+        /** The user's saved recipes of the server (details, imports in the recipe app); used marks not sent yet go first. */
         async loadPlanned() {
             await sendUsedRecipes();
             try {
                 const { recipes } = await api.get('/planned-recipes');
-                this.setPlanned(withoutUsed(recipes.filter((recipe) => recipe.planned), readJson(USED_KEY, [])));
-                // Ideas imported in the recipe app meanwhile are own recipes now.
+                this.setSaved(recipes);
+                // Ideas imported in the recipe app meanwhile are own recipes now (also in the plan's snapshots).
+                recipes.filter((recipe) => recipe.idea_key).forEach((recipe) => updateRecipeEntries(recipe));
                 const linked = linkImportedSuggestions(this.suggestions, recipes);
                 if (linked !== this.suggestions) this.suggestions = withoutPlanned(linked, this.planned);
             } catch {
@@ -670,33 +699,38 @@ export function planner({ addItems, merges, lists, open, navigate, amountText = 
             }
         },
 
-        setPlanned(recipes) {
-            // Oldest first: the order they were planned in.
-            this.planned = [...recipes].sort((a, b) => String(a.planned_at ?? '').localeCompare(String(b.planned_at ?? '')));
+        setSaved(recipes) {
+            this.savedRecipes = recipes;
             try {
-                localStorage.setItem(PLANNED_KEY, JSON.stringify(this.planned));
+                localStorage.setItem(PLANNED_KEY, JSON.stringify(recipes));
             } catch {
                 localStorage.removeItem(PLANNED_KEY);
             }
         },
 
-        /** A saved recipe changed (planned or not): updates the planned ones and the suggestions. */
+        /**
+         * A saved recipe changed (details created, servings, planned again in the Recipes tab): the cache
+         * and the snapshots of its entries take it, the suggestions lose it.
+         */
         updatePlanned(recipe) {
-            const others = this.planned.filter((each) => each.id !== recipe.id);
-            this.setPlanned(recipe.planned ? [...others, recipe] : others);
-            if (recipe.planned) this.suggestions = withoutPlanned(this.suggestions, [recipe]);
+            const known = this.savedRecipes.some((each) => each.id === recipe.id);
+            this.setSaved(known ? this.savedRecipes.map((each) => (each.id === recipe.id ? { ...each, ...recipe } : each)) : [...this.savedRecipes, recipe]);
+            updateRecipeEntries(recipe);
+            this.suggestions = withoutPlanned(this.suggestions, this.planned);
         },
 
         /**
-         * Plans a suggestion: saved into the recipes (Recipes tab), it leaves the suggestions. A typed
-         * dish without ingredients and preparation gets them created right after (createDetails).
+         * Plans a suggestion: saved into the recipes (POST /planned-recipes) and bookmarked in the active
+         * week plan (a saved entry); it leaves the suggestions. A typed dish without ingredients and
+         * preparation gets them created right after (createDetails).
          */
         async plan(suggestion, { planned = null } = {}) {
             let saved = null;
             await this.run(`plan:${suggestion.key}`, this.$t('Planning …'), async () => {
                 const { recipe } = await api.post('/planned-recipes', recipePayload(suggestion));
-                saved = recipe;
-                const done = () => this.updatePlanned({ ...recipe, draft_url: recipe.draft_url ?? suggestion.savedUrl ?? null });
+                saved = { ...recipe, draft_url: recipe.draft_url ?? suggestion.savedUrl ?? null };
+                await saveRecipeEntry(saved, this.$t('Week plan'));
+                const done = () => this.updatePlanned(saved);
                 if (this.detail?.key === suggestion.key) closeDialogThen(this.$refs.recipeDialog, done);
                 else done();
             });
@@ -724,10 +758,21 @@ export function planner({ addItems, merges, lists, open, navigate, amountText = 
             });
         },
 
-        /** Takes a recipe out of the plan (stays saved); in step 3 it is offered as suggestion again. */
+        /**
+         * Takes a recipe out of the plan: its entry leaves the week plan (works offline), an own saved
+         * recipe is unplanned on the server too (stays saved); in step 3 it is offered as suggestion again.
+         */
         async unplan(recipe) {
             await this.run(`unplan:${recipe.id}`, this.$t('Removing …'), async () => {
-                const { recipe: saved } = await api.delete(`/planned-recipes/${recipe.id}/plan`);
+                await removeRecipeEntry(recipe);
+                let saved = { ...recipe, planned: false };
+                if (recipe.id && this.savedRecipes.some((each) => each.id === recipe.id)) {
+                    try {
+                        ({ recipe: saved } = await api.delete(`/planned-recipes/${recipe.id}/plan`));
+                    } catch {
+                        // Offline: the entry is gone already, the server's flag is not used for the plan.
+                    }
+                }
                 const done = () => {
                     this.updatePlanned(saved);
                     if (this.step === 'recipes' && !this.suggestions.some((each) => each.key === saved.key)) {
@@ -802,7 +847,10 @@ export function planner({ addItems, merges, lists, open, navigate, amountText = 
                 // Saved recipe of each one: the items link to it (recipes[].key). They stay planned
                 // until the items are added (addToList), cancelling keeps them in the plan.
                 const ids = new Map(recipes.map(({ key, id }) => [key, id]));
-                this.builtRecipes = [...this.builtRecipes, ...built.map((recipe) => builtRecipe(recipe, ids.get(recipe.key) ?? recipe.id))];
+                const added = built.map((recipe) => builtRecipe(recipe, ids.get(recipe.key) ?? recipe.id));
+                this.builtRecipes = [...this.builtRecipes, ...added];
+                // Entries without saved recipe (e.g. of another member) link to the user's one now.
+                await linkSavedRecipes(added);
                 if (!this.listName) this.listName = this.$t('Weekly shopping :date', { date: new Date().toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-')) });
             });
         },
@@ -829,11 +877,12 @@ export function planner({ addItems, merges, lists, open, navigate, amountText = 
             this.mergeCount = null;
             this.rememberShops();
             const listId = await addItems(this.target, this.listName.trim() || this.$t('Shopping list'), items, Boolean(merge));
-            // The recipes are on a list now: no longer planned here at once, the server is told
-            // (queued, sent again if offline or failed).
-            const queue = queueUsed(readJson(USED_KEY, []), this.builtRecipes, Date.now());
+            // The recipes are on a list now: their week plan entries are done (or scheduled + on a list
+            // with a day) at once, the server's saved recipes are told (queued, sent again if offline or failed).
+            const addedAt = Date.now();
+            await markEntriesOnList(this.builtRecipes, addedAt);
+            const queue = queueUsed(readJson(USED_KEY, []), this.builtRecipes, addedAt);
             if (queue.length) localStorage.setItem(USED_KEY, JSON.stringify(queue));
-            this.setPlanned(withoutUsed(this.planned, queue));
             this.reset();
             sendUsedRecipes();
             // Back from the new list leads to the lists, not into the finished planner.

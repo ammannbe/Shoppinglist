@@ -202,6 +202,8 @@ class AccountManagerHouseholds
             } else {
                 $target->shoppingLists()->syncWithoutDetaching($local->shoppingLists()->withTrashed()->pluck('shopping_lists.id')->all());
                 $local->shoppingLists()->detach();
+                $target->mealPlans()->syncWithoutDetaching($local->mealPlans()->withTrashed()->pluck('meal_plans.id')->all());
+                $local->mealPlans()->detach();
                 $local->delete();
             }
 

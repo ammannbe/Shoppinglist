@@ -313,6 +313,36 @@ class AccountManagerHouseholdTest extends TestCase
         $this->assertCount(1, $this->pull($newcomer, 'items')->json('documents'));
     }
 
+    public function test_member_changes_grant_and_revoke_access_to_the_shared_week_plans(): void
+    {
+        $household = $this->mirror($this->snapshot(1));
+        $planId = (string) Str::uuid();
+        $entryId = (string) Str::uuid();
+        $this->push($this->owner, 'mealplans', [['newDocumentState' => ['id' => $planId, 'name' => 'Wochenplan']]])->assertExactJson([]);
+        $this->push($this->owner, 'mealentries', [['newDocumentState' => ['id' => $entryId, 'meal_plan_id' => $planId, 'kind' => 'text', 'title' => 'Müesli']]])->assertExactJson([]);
+        $this->actingAs($this->owner)->postJson("/meal-plans/{$planId}/households", ['household' => $household->uuid])->assertNoContent();
+        $planDoc = fn (User $user) => collect($this->pull($user, 'mealplans')->json('documents'))->firstWhere('id', $planId);
+        $this->assertFalse($planDoc($this->member)['_deleted']);
+        $this->assertSame(2, $planDoc($this->member)['household_size']);
+        $checkpoint = $this->pull($this->member, 'mealentries')->json('checkpoint');
+        Carbon::setTestNow(now()->addMinute());
+
+        // A pending member (no user yet) does not count for the persons default.
+        $this->webhook('household.member_removed', $this->snapshot(2, ['sub-owner' => 'admin', 'sub-pending' => 'member']))->assertNoContent();
+        $this->assertTrue($planDoc($this->member)['_deleted']);
+        $this->pull($this->member, 'mealentries', $checkpoint)->assertJsonCount(1, 'documents')
+            ->assertJsonPath('documents.0.id', $entryId)->assertJsonPath('documents.0._deleted', true);
+        $this->assertSame(1, $planDoc($this->owner)['household_size']);
+
+        $this->webhook('household.member_added', $this->snapshot(3))->assertNoContent();
+        $this->assertFalse($planDoc($this->member)['_deleted']);
+        $this->assertSame(2, $planDoc($this->member)['household_size']);
+
+        $this->webhook('household.deleted', [...$this->snapshot(4, []), 'deleted' => true])->assertNoContent();
+        $this->assertTrue($planDoc($this->member)['_deleted']);
+        $this->assertFalse($planDoc($this->owner)['_deleted']);
+    }
+
     public function test_removed_members_no_longer_share_their_own_lists(): void
     {
         $household = $this->mirror($this->snapshot(1));
