@@ -6,7 +6,7 @@
         <p class="text-xs text-emerald-900/80" x-text="$t('The shopping list is built from these recipes.')"></p>
     </div>
     <ul class="divide-y divide-emerald-100 border-t border-emerald-100">
-        <template x-for="recipe in planned" :key="recipe.id">
+        <template x-for="recipe in planned" :key="recipe.entryId ?? recipe.id">
             <li class="flex flex-wrap items-center gap-x-1 pl-3">
                 <button type="button" class="min-h-11 min-w-0 flex-1 py-2 text-left" @click="openDetail(recipe)" :aria-label="$t('Show “:name”', { name: recipe.name })">
                     <span class="block truncate font-medium" x-text="recipe.name"></span>

@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Http\Controllers\ImageController;
 use App\Models\Household;
 use App\Models\Item;
+use App\Models\MealPlan;
+use App\Models\MealPlanMembership;
 use App\Models\Membership;
 use App\Models\Product;
 use App\Models\ShoppingList;
@@ -17,6 +19,7 @@ use Illuminate\Support\Facades\Storage;
  *
  * - own lists without other members are deleted; shared ones go to another member (shared by email
  *   first, then through a household, the longest first), so the others keep them;
+ * - recipe week plans are handed over or deleted the same way;
  * - memberships in other users' lists end like leaving, households are left like removing a member
  *   (local households: an admin-less one goes to its longest member, an empty one is deleted;
  *   mirrored ones: the AccountManager decides);
@@ -36,6 +39,11 @@ class UserDeletion
 
             $user->memberships()->with('shoppingList')->get()
                 ->each(fn (Membership $membership) => $membership->shoppingList?->removeMember($user));
+
+            // Recipe week plans like lists.
+            MealPlan::where('owner_id', $user->id)->get()->each(fn (MealPlan $plan) => $this->handOverOrDeletePlan($plan, $user));
+            $user->mealPlanMemberships()->with('mealPlan')->get()
+                ->each(fn (MealPlanMembership $membership) => $membership->mealPlan?->removeMember($user));
 
             $user->households()->get()->each(fn (Household $household) => $this->leave($household, $user));
 
@@ -84,6 +92,34 @@ class UserDeletion
 
         $list->memberships()->where('user_id', $user->id)->delete();
         $list->touchForMembers();
+    }
+
+    private function handOverOrDeletePlan(MealPlan $plan, User $user): void
+    {
+        $next = MealPlanMembership::where('meal_plan_id', $plan->id)
+            ->where('user_id', '!=', $user->id)
+            ->orderByDesc('direct')
+            ->orderBy('created_at')
+            ->first();
+
+        if ($next === null) {
+            $plan->delete();
+            $plan->touchForMembers();
+            $plan->touchEntries();
+
+            return;
+        }
+
+        $plan->owner_id = $next->user_id;
+        $plan->version++;
+        $plan->save();
+
+        // The new owner keeps the plan even if a household share ends later.
+        $next->direct = true;
+        $next->save();
+
+        $plan->memberships()->where('user_id', $user->id)->delete();
+        $plan->touchForMembers();
     }
 
     private function leave(Household $household, User $user): void

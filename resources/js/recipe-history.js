@@ -1,29 +1,33 @@
 import Alpine from 'alpinejs';
-import { createApi } from './api.js';
-import { shortDate } from './helpers.js';
+import { createApi, HttpError } from './api.js';
+import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
+import {
+    againEntry, addDays, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, linkKey, listAddedChanges,
+    localDate, MEAL_LABELS, MEALS, normalizePersons, recipeSnapshot, scheduleChanges, unscheduleChanges, weekday,
+} from './meal-plan.js';
+import {
+    createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, patchEntry, planEntries, plans, removeEntry, removePlan, renamePlan, updateRecipeEntries,
+} from './meal-plan-store.js';
 import { currentSelection, sendUsedRecipes } from './planner.js';
 import { needsDishDetails } from './planner-state.js';
 import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.js';
 import { requests } from './requests.js';
 import { servingsCheck } from './servings-check.js';
 
-// Recipes tab (#/recipes, PlannedRecipeController): planner suggestions the user planned or put
-// on a shopping list, in two groups: planned (the planner builds the next list from them) and on
-// a list / earlier. A tap opens the details in a dialog: cook one again (ingredients and
-// preparation of AI ideas are kept), plan it again (matched with the planner's current offers
-// and pantry), take it out of the plan or import an AI idea into the recipe app afterwards. Loading needs a connection, the last loaded recipes
-// are kept on the device; the items linked to a recipe come from the local database.
-// `#/recipes/<id>` (recipe links of items) opens the dialog of that recipe.
+// Recipes tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
+// meal-plan-store.js): plan switcher and sharing on top, then «Vorgemerkt» (saved entries), «Diese Woche»
+// (rolling 7 days from today, browsable, zMorge/zMittag/zAbig per day) and «Verlauf» (done, or scheduled
+// for a past day). Entries are read and written in RxDB (offline, synced, shared with the plan's members).
+// A tap opens the details (recipe dialog): day and meal, persons, onto a shopping list, done, remove,
+// plan again. `#/recipes/<key>` (recipe links of items) opens the entry of that key, else the user's
+// saved recipe (GET /planned-recipes, cached), else a stand-in from the items. Usable without the assistant.
 
 const api = createApi();
-// Last loaded recipes (offline), removed with the local data.
+// The user's saved recipes as last loaded (GET /planned-recipes), removed with the local data.
 const CACHE_KEY = 'shoppinglist.recipes';
-
-/** A saved recipe was planned again or taken out of the plan (planner.js listens). */
-function plannedChanged(recipe) {
-    window.dispatchEvent(new CustomEvent('planned-recipe', { detail: recipe }));
-}
+// Shopping list entries were last put on (device only), shared with the planner's plan sheet later.
+const LIST_KEY = 'shoppinglist.planner-list';
 
 export function clearRecipeCache() {
     localStorage.removeItem(CACHE_KEY);
@@ -41,24 +45,38 @@ function cachedRecipes() {
  * @param {object} options
  * @param {(hash: string) => void} options.open opens another tab or a list (shoppinglist.openTab)
  * @param {(hash: string) => void} options.replace replaces the current history entry
+ * @param {(id: string) => void} [options.share] opens the share dialog of a plan
+ * @param {(target: string, name: string, items: object[], merge: boolean) => Promise<string>} [options.addItems] adds items to a list (new without target)
+ * @param {(target: string, items: object[]) => number} [options.merges] items that could be merged into open ones
+ * @param {() => object[]} [options.lists] shopping lists to add to
+ * @param {(item: object) => string} [options.amountText]
  */
-export function recipeHistory({ open: openTab, replace }) {
-    const cached = cachedRecipes();
+export function recipeHistory({ open: openTab, replace, share = () => {}, addItems = null, merges = () => 0, lists = () => [], amountText = () => '' }) {
+    const servingsBase = servingsCheck();
 
     return {
         ...requests(),
-        ...servingsCheck(),
-        recipes: cached ?? [],
-        loaded: cached !== null,
-        // Recipe shown in the dialog (all details and actions).
+        ...servingsBase,
+        // The user's saved recipes (details of own recipes, drafts), cached.
+        recipes: cachedRecipes() ?? [],
+        today: localDate(),
+        // First day of the shown window (‹ › move it by a week).
+        start: localDate(),
+        // Recipe shown in the dialog (an entry as recipe, entryRecipe(), or a saved recipe).
         detail: null,
-        // Recipe to open once the recipes are loaded (#/recipes/<id>).
+        // Key to open once the tab is shown (#/recipes/<key>).
         pending: null,
+        // Adding into a slot (dialog): { date, meal, text, persons, query, results, searching, searchError }; date null: «Vorgemerkt».
+        adding: null,
+        // Putting an entry on a shopping list (dialog): { entryId, title, items, target, listName, mergeCount }.
+        listing: null,
+        meals: MEALS,
 
         init() {
             const opened = () => {
                 const [, view, key] = location.hash.split('/');
                 if (view !== 'recipes') return;
+                this.today = localDate();
                 if (key) {
                     // The dialog gets its own history entry on #/recipes: back closes it, then leaves the tab.
                     this.pending = decodeURIComponent(key);
@@ -68,20 +86,32 @@ export function recipeHistory({ open: openTab, replace }) {
                 this.load();
             };
             window.addEventListener('hashchange', opened);
-            // Recipes the planner changed (e.g. put on a list after adding its items).
+            // Saved recipes the planner changed.
             window.addEventListener('planned-recipe', (event) => {
-                this.store(this.recipes.map((each) => (each.id === event.detail.id ? event.detail : each)));
+                const known = this.recipes.some((each) => each.id === event.detail.id);
+                this.store(known ? this.recipes.map((each) => (each.id === event.detail.id ? event.detail : each)) : [...this.recipes, event.detail]);
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') this.today = localDate();
+            });
+            // The first plan is created once the device knows the account's plans (synced or offline).
+            Alpine.effect(() => {
+                const status = Alpine.store('sync').status;
+                const ready = Alpine.store('sync').user?.verified && ['synced', 'offline'].includes(status);
+                if (ready && location.hash.startsWith('#/recipes')) queueMicrotask(() => this.ensurePlan());
             });
             opened();
         },
 
+        /** Saved recipes of the server (own details); entries come from the local database. */
         async load() {
-            await this.run('load', this.$t('Loading recipes …'), async () => {
-                // Recipes put on a list while offline are marked first.
-                await sendUsedRecipes();
-                this.store((await api.get('/planned-recipes')).recipes);
-                this.loaded = true;
-            });
+            this.ensurePlan();
+            if (navigator.onLine && Alpine.store('sync').user?.verified) {
+                await this.run('load', this.$t('Loading recipes …'), async () => {
+                    await sendUsedRecipes();
+                    this.store((await api.get('/planned-recipes')).recipes);
+                }).catch(() => {});
+            }
             if (this.pending) {
                 const key = this.pending;
                 this.pending = null;
@@ -89,7 +119,7 @@ export function recipeHistory({ open: openTab, replace }) {
             }
         },
 
-        /** Keeps the recipes for offline use (as far as there is space). */
+        /** Keeps the saved recipes for offline use (as far as there is space). */
         store(recipes) {
             this.recipes = recipes;
             try {
@@ -99,11 +129,353 @@ export function recipeHistory({ open: openTab, replace }) {
             }
         },
 
+        // ---- plans
+
+        get accountReady() {
+            return Boolean(Alpine.store('sync').user?.verified);
+        },
+
+        get plans() {
+            return plans();
+        },
+
+        get plan() {
+            return currentPlan();
+        },
+
+        async ensurePlan() {
+            const sync = Alpine.store('sync');
+            if (!sync.user?.verified || !['synced', 'offline'].includes(sync.status) || this.plans.length) return;
+            await ensurePlan(this.$t('Week plan'));
+        },
+
+        choosePlan(id) {
+            Alpine.store('menu').choose(id);
+        },
+
+        async newPlan() {
+            const name = prompt(this.$t('Name of the new week plan'), this.$t('Week plan'))?.trim();
+            if (name) await createPlan(name.slice(0, 255));
+        },
+
+        async renamePlan() {
+            const name = prompt(this.$t('Rename week plan'), this.plan?.name ?? '')?.trim();
+            if (name && this.plan) await renamePlan(this.plan.id, name.slice(0, 255));
+        },
+
+        /** Owner: deletes the plan for all members; members leave it (needs a connection). */
+        async deletePlan() {
+            const plan = this.plan;
+            if (!plan) return;
+            if (plan.is_owner === false) {
+                if (!navigator.onLine) {
+                    Alpine.store('notice').show(this.$t('This needs an internet connection.'));
+                    return;
+                }
+                if (!confirm(this.$t('Leave the week plan “:name”?', { name: plan.name }))) return;
+                await this.run('leave', this.$t('Removing …'), async () => {
+                    await api.delete(`/meal-plans/${plan.id}/members/${encodeURIComponent(Alpine.store('sync').user.email)}`);
+                    Alpine.store('menu').choose(this.plans.find((each) => each.id !== plan.id)?.id ?? null);
+                });
+                return;
+            }
+            const others = plan.members?.length || plan.households?.length;
+            if (!confirm(this.$t(others ? 'Delete the week plan “:name” for all members?' : 'Delete the week plan “:name”?', { name: plan.name }))) return;
+            await removePlan(plan.id);
+        },
+
+        sharePlan() {
+            if (this.plan) share(this.plan.id);
+        },
+
+        // ---- entries and groups
+
+        get planEntries() {
+            return this.plan ? planEntries(this.plan.id) : [];
+        },
+
+        get groups() {
+            return groupEntries(this.planEntries, { today: this.today, start: this.start });
+        },
+
+        get windowLabel() {
+            const days = this.groups.days;
+
+            return `${this.dayDate(days[0].date)} – ${this.dayDate(days.at(-1).date)}`;
+        },
+
+        moveWindow(weeks) {
+            this.start = weeks === 0 ? this.today : addDays(this.start, weeks * 7);
+        },
+
+        mealLabel(meal) {
+            return this.$t(MEAL_LABELS[meal] ?? 'Dinner');
+        },
+
+        /** «Sa 13.12.» */
+        dayDate(ymd) {
+            const [year, month, day] = ymd.split('-').map(Number);
+
+            return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
+        },
+
+        /** «Heute · Sa 13.12.», «Morgen · So 14.12.» */
+        dayLabel(ymd) {
+            const prefix = ymd === this.today ? this.$t('Today') : ymd === addDays(this.today, 1) ? this.$t('Tomorrow') : null;
+
+            return [prefix, this.dayDate(ymd)].filter(Boolean).join(' · ');
+        },
+
+        weekend(ymd) {
+            return [0, 6].includes(weekday(ymd));
+        },
+
+        /** Short line of an entry row: persons, day (history), on a list. */
+        entryMeta(entry, { withDate = false } = {}) {
+            return [
+                withDate && entry.date ? [this.dayDate(entry.date), entry.meal ? this.mealLabel(entry.meal) : null].filter(Boolean).join(' ') : null,
+                entry.persons ? this.$t(':count pers.', { count: entry.persons }) : null,
+                entry.list_added_at ? this.$t('On a list') : null,
+                entry.kind === 'recipe' ? this.$recipeSource(entry.recipe?.source ?? 'custom').label : null,
+            ].filter(Boolean).join(' · ');
+        },
+
+        openEntry(entry) {
+            this.openDetail(entryRecipe(entry));
+        },
+
+        entryRecipeOf(entry) {
+            return entryRecipe(entry);
+        },
+
+        openDetail(recipe) {
+            this.detail = recipe;
+            this.$nextTick(() => this.$refs.recipeDialog.showModal());
+        },
+
+        /** The entry of the shown detail (current state from the local database). */
+        get detailEntry() {
+            return this.detail?.entryId ? entries().find((entry) => entry.id === this.detail.entryId) ?? null : null;
+        },
+
+        /** Reloads the detail after a change of its entry. */
+        refreshDetail(id) {
+            const entry = entries().find((each) => each.id === id);
+            if (entry && this.detail?.entryId === id) this.detail = entryRecipe(entry);
+        },
+
+        async change(entry, changes) {
+            await patchEntry(entry.id, changes);
+            this.refreshDetail(entry.id);
+        },
+
+        /** Day and meal from the dialog's selects («Vorgemerkt»: no day). */
+        async scheduleDetail(date, meal) {
+            const entry = this.detailEntry;
+            if (!entry) return;
+            await this.change(entry, date ? scheduleChanges(date, meal || entry.meal || 'dinner') : unscheduleChanges());
+        },
+
+        async setPersons(entry, value) {
+            const persons = normalizePersons(value);
+            if (persons) await this.change(entry, { persons });
+        },
+
+        async markDone(entry) {
+            await this.change(entry, doneChanges(entry, this.today));
+        },
+
+        /** Back from the history into «Vorgemerkt» … (state saved, keeps the recipe). */
+        async reopen(entry) {
+            await this.change(entry, { ...unscheduleChanges(), list_added_at: null });
+        },
+
+        /** Removed after the undo time (the shared entry goes for all members). */
+        remove(entry) {
+            const done = () => Alpine.store('undo').schedule(entry.id, this.$t('Entry removed'), () => removeEntry(entry.id));
+            if (this.detail?.entryId === entry.id) closeDialogThen(this.$refs.recipeDialog, done);
+            else done();
+        },
+
         /**
-         * Recipe of an item link: an own one, one of another member of a shared list (read only),
-         * otherwise the name and link the items have (removed, or not available).
+         * «Wieder planen»: a new saved entry of the recipe (works offline); an own saved recipe is planned
+         * again on the server too when online (offers, pantry and season matched as before).
+         */
+        async again(recipe) {
+            const entry = this.detailEntry;
+            const recipeDialog = this.$refs.recipeDialog;
+            const plan = await ensurePlan(this.$t('Week plan'));
+            const id = uuid7();
+            const fields = entry
+                ? againEntry(entry, { id, persons: defaultPersons(plan) })
+                : { id, kind: 'recipe', title: recipe.name, persons: defaultPersons(plan), recipe: recipeSnapshot(recipe, recipe.id ?? null) };
+            await insertEntry(plan.id, { ...fields, meal_plan_id: plan.id });
+            closeDialogThen(recipeDialog, () => Alpine.store('notice').show(this.$t('Bookmarked in “:name”', { name: plan.name })));
+            const own = recipe.id && this.recipes.find((each) => each.id === recipe.id);
+            if (own && navigator.onLine) {
+                try {
+                    const { recipe: planned } = await api.post(`/planned-recipes/${recipe.id}/plan`, currentSelection());
+                    this.updated(planned);
+                } catch {
+                    // The entry is there; the offers it uses stay as they were.
+                }
+            }
+        },
+
+        /** Replaces a saved recipe with the server's answer (the entries of it and the planner take it). */
+        updated(recipe) {
+            this.store(this.recipes.map((each) => (each.id === recipe.id ? recipe : each)));
+            updateRecipeEntries(recipe);
+            window.dispatchEvent(new CustomEvent('planned-recipe', { detail: recipe }));
+        },
+
+        // ---- adding (free text, from «Vorgemerkt» or «Verlauf», an own recipe of the recipe app)
+
+        openAdd(date = null, meal = null) {
+            this.adding = { date, meal: meal ?? (date ? 'dinner' : null), text: '', persons: defaultPersons(this.plan), query: '', results: [], searching: false, searchError: null };
+            this.$nextTick(() => {
+                this.$refs.addDialog.showModal();
+                this.$refs.addText?.focus();
+            });
+        },
+
+        /** Entries offered for a slot: saved ones (moved there) and the history (copied, newest first, each title once). */
+        get addCandidates() {
+            const seen = new Set();
+            const history = this.groups.history.filter((entry) => {
+                const key = entry.title.trim().toLowerCase();
+                if (seen.has(key)) return false;
+                seen.add(key);
+
+                return true;
+            }).slice(0, 30);
+
+            return { saved: this.adding?.date ? this.groups.saved : [], history };
+        },
+
+        slotFields() {
+            const { date, meal } = this.adding;
+
+            return date ? scheduleChanges(date, meal) : unscheduleChanges();
+        },
+
+        async addText() {
+            const title = this.adding.text.trim();
+            if (!title) return;
+            // Taken before awaiting: the element the handler runs on may be gone afterwards.
+            const dialog = this.$refs.addDialog;
+            const plan = await ensurePlan(this.$t('Week plan'));
+            await insertEntry(plan.id, { kind: 'text', title: title.slice(0, 255), persons: normalizePersons(this.adding.persons), ...this.slotFields() });
+            dialog.close();
+        },
+
+        /** A saved entry moves into the slot, an entry of the history is copied. */
+        async addFrom(entry) {
+            // The row (and its x-if) is gone once the entry moved: the dialog is taken before.
+            const dialog = this.$refs.addDialog;
+            if (entry.state === 'saved') {
+                await patchEntry(entry.id, { ...this.slotFields(), persons: entry.persons ?? normalizePersons(this.adding.persons) });
+            } else {
+                const plan = await ensurePlan(this.$t('Week plan'));
+                await insertEntry(plan.id, { ...againEntry(entry, { id: uuid7(), persons: normalizePersons(this.adding.persons) }), ...this.slotFields() });
+            }
+            dialog.close();
+        },
+
+        get recipeApp() {
+            return Alpine.store('sync').user?.recipes ?? null;
+        },
+
+        /** Own recipes of the recipe app by name (POST /planner/recipe-search, no AI; online). */
+        async searchOwn() {
+            const query = this.adding.query.trim();
+            if (query.length < 2 || !this.recipeApp?.connected) return;
+            this.adding.searching = true;
+            this.adding.searchError = null;
+            try {
+                const { recipes } = await api.post('/planner/recipe-search', { query });
+                if (this.adding && this.adding.query.trim() === query) this.adding.results = recipes;
+            } catch (error) {
+                if (this.adding) this.adding.searchError = error instanceof HttpError ? (error.body?.message ?? error.message) : this.$t('This needs an internet connection.');
+            } finally {
+                if (this.adding) this.adding.searching = false;
+            }
+        },
+
+        async addOwn(recipe) {
+            const dialog = this.$refs.addDialog;
+            const plan = await ensurePlan(this.$t('Week plan'));
+            await insertEntry(plan.id, {
+                kind: 'recipe', title: recipe.name, persons: normalizePersons(this.adding.persons),
+                recipe: recipeSnapshot({ ...recipe, suggestion_key: recipe.key ?? `recipe-${recipe.recipe_id}` }, null), ...this.slotFields(),
+            });
+            dialog.close();
+        },
+
+        // ---- onto a shopping list (deterministic, no AI: the snapshot's ingredients scaled to the persons)
+
+        openList(entry) {
+            const items = entry.kind === 'recipe' ? entryIngredients(entry) : [];
+            const stored = localStorage.getItem(LIST_KEY);
+            const target = lists().some((list) => list.id === stored) ? stored : (lists()[0]?.id ?? '');
+            this.listing = {
+                entryId: entry.id,
+                title: entry.title,
+                // Without saved ingredients (own recipes, free texts) the title becomes the item.
+                items: (items.length ? items : [{ name: entry.title, amount: null, unit: null }]).map((item) => ({ ...item, selected: true })),
+                withIngredients: items.length > 0,
+                target,
+                listName: this.$t('Shopping list'),
+                mergeCount: null,
+            };
+            const show = () => this.$nextTick(() => this.$refs.listDialog.showModal());
+            if (this.$refs.recipeDialog.open) closeDialogThen(this.$refs.recipeDialog, show);
+            else show();
+        },
+
+        listItemText(item) {
+            return [item.amount != null ? formatAmount(item.amount, Alpine.store('i18n').locale) : null, item.unit, item.name].filter(Boolean).join(' ');
+        },
+
+        get shoppingLists() {
+            return lists();
+        },
+
+        async addToList(merge = null) {
+            const listing = this.listing;
+            const dialog = this.$refs.listDialog;
+            const entry = entries().find((each) => each.id === listing?.entryId);
+            if (!entry || !addItems) return;
+            const recipe = { name: entry.title, url: entry.recipe?.url ?? null, key: linkKey(entry) };
+            const items = listing.items.filter((item) => item.selected).map(({ name, amount, unit }) => ({ name, amount, unit, note: null, stores: [], recipes: [recipe] }));
+            if (!items.length) return;
+            if (merge === null && listing.target) {
+                const count = merges(listing.target, items);
+                if (count) {
+                    listing.mergeCount = count;
+                    return;
+                }
+            }
+            const listId = await addItems(listing.target, listing.listName.trim() || this.$t('Shopping list'), items, Boolean(merge));
+            localStorage.setItem(LIST_KEY, listId);
+            await patchEntry(entry.id, listAddedChanges(entry, Date.now(), this.today));
+            dialog.close();
+            Alpine.store('notice').show(this.$t(':count added to the list', { count: items.length }));
+        },
+
+        // ---- recipe dialog
+
+        /**
+         * Recipe of an item link: an entry of the week plans (also another member's recipe, offline), the
+         * user's saved recipe, one of another member of a shared list (read only), otherwise the name and
+         * link the items have (removed, or not available).
          */
         async openKey(key) {
+            const entry = entryOfKey(entries(), key);
+            if (entry) {
+                this.openEntry(entry);
+                return;
+            }
             let recipe = this.recipes.find((each) => each.id === key);
             if (!recipe && navigator.onLine) {
                 try {
@@ -117,18 +489,14 @@ export function recipeHistory({ open: openTab, replace }) {
             else Alpine.store('notice').show(this.$t('This recipe is not saved anymore.'));
         },
 
-        openDetail(recipe) {
-            this.detail = recipe;
-            this.$nextTick(() => this.$refs.recipeDialog.showModal());
-        },
-
-        /** Items on the device linked to the recipe, with their list (open ones first). */
+        /** Items on the device linked to the recipe (by the entry's link key), with their list (open ones first). */
         linked(recipe) {
             const undo = Alpine.store('undo');
             const items = Alpine.store('data').items.filter((item) => !undo.hidden(item.id));
-            const lists = Alpine.store('data').lists.filter((list) => !undo.hidden(list.id));
+            const shown = Alpine.store('data').lists.filter((list) => !undo.hidden(list.id));
+            const keys = [recipe?.id, recipe?.entryId].filter(Boolean);
 
-            return linkedItems(items, lists, recipe?.id);
+            return keys.flatMap((key) => linkedItems(items, shown, key)).filter((entry, index, all) => all.findIndex((each) => each.item.id === entry.item.id) === index);
         },
 
         progress(recipe) {
@@ -136,68 +504,34 @@ export function recipeHistory({ open: openTab, replace }) {
         },
 
         /** A list of a linked item; the dialog's history entry has to be gone before navigating. */
-        openList(listId) {
+        openLinkedList(listId) {
             closeDialogThen(this.$refs.recipeDialog, () => openTab(`#/list/${listId}`));
         },
 
-        get plannedRecipes() {
-            return this.recipes.filter((recipe) => recipe.planned);
+        /** Own saved recipe (the user's planned_recipes): details can be created, ideas imported. */
+        ownRecipe(recipe) {
+            return Boolean(recipe?.id && this.recipes.some((each) => each.id === recipe.id));
         },
 
-        get earlierRecipes() {
-            return this.recipes.filter((recipe) => !recipe.planned);
+        /** Servings check of an entry: persons and the confirmed base on the device; an own saved recipe on the server too. */
+        async saveServings(recipe, changes) {
+            const entry = this.detailEntry;
+            if (!entry || recipe.entryId !== entry.id) {
+                await servingsBase.saveServings.call(this, recipe, changes);
+                return;
+            }
+            await this.change(entry, entryServingsChanges(entry, changes));
+            if (this.ownRecipe(recipe) && navigator.onLine) {
+                const info = this.servingsInfo(recipe);
+                api.put(`/planned-recipes/${recipe.id}/servings`, {
+                    servings: changes.servings ?? recipe.servings ?? 1, base_servings: changes.base_servings ?? info?.base ?? null, servings_checked: changes.servings_checked ?? info?.checked ?? false,
+                }).then(({ recipe: saved }) => this.store(this.recipes.map((each) => (each.id === saved.id ? saved : each)))).catch(() => {});
+            }
         },
 
-        /** Replaces a recipe with the server's answer (and tells the planner). */
-        updated(recipe) {
-            this.store(this.recipes.map((each) => (each.id === recipe.id ? recipe : each)));
-            plannedChanged(recipe);
-        },
-
-        /**
-         * Plans it again with the planner's current offers and pantry, then opens the planner's
-         * recipes; the dialog's history entry has to be gone before navigating.
-         */
-        async plan(recipe) {
-            await this.run(`plan:${recipe.id}`, this.$t('Planning …'), async () => {
-                const { recipe: planned } = await api.post(`/planned-recipes/${recipe.id}/plan`, currentSelection());
-                this.updated(planned);
-                closeDialogThen(this.$refs.recipeDialog, () => openTab('#/planner/recipes'));
-            });
-        },
-
-        async unplan(recipe) {
-            await this.run(`unplan:${recipe.id}`, this.$t('Removing …'), async () => {
-                const { recipe: saved } = await api.delete(`/planned-recipes/${recipe.id}/plan`);
-                this.updated(saved);
-                if (this.detail?.id === saved.id) this.detail = saved;
-            });
-        },
-
-        async remove(recipe) {
-            if (!confirm(this.$t('Remove “:name” from your recipes? Items on your lists keep the name.', { name: recipe.name }))) return;
-            await this.run(`remove:${recipe.id}`, this.$t('Removing …'), async () => {
-                await api.delete(`/planned-recipes/${recipe.id}`);
-                closeDialogThen(this.$refs.recipeDialog, () => {
-                    this.store(this.recipes.filter((each) => each.id !== recipe.id));
-                    if (recipe.planned) plannedChanged({ ...recipe, planned: false });
-                });
-            });
-        },
-
-        async clear() {
-            const planned = this.plannedRecipes.length;
-            if (!confirm(planned ? this.$t('Remove all recipes, also the :count planned ones?', { count: planned }) : this.$t('Remove all recipes from the history?'))) return;
-            await this.run('clear', this.$t('Removing …'), async () => {
-                await api.delete('/planned-recipes');
-                this.plannedRecipes.forEach((recipe) => plannedChanged({ ...recipe, planned: false }));
-                this.store([]);
-            });
-        },
-
-        /** Whether the dialog offers to create the ingredients and preparation of a typed dish. */
+        /** Whether the dialog offers to create the ingredients and preparation of a typed dish (AI). */
         needsDetails(recipe) {
-            return needsDishDetails(recipe);
+            return Boolean(Alpine.store('sync').user?.assistant) && this.ownRecipe(recipe) && needsDishDetails(recipe);
         },
 
         /** Like the planner: the AI creates the ingredients and preparation of a typed dish once (saved). */
@@ -205,15 +539,16 @@ export function recipeHistory({ open: openTab, replace }) {
             await this.run(`details:${recipe.id}`, this.$t('Creating ingredients and preparation …'), async () => {
                 const { recipe: saved } = await api.post(`/planner/dishes/${recipe.id}`);
                 this.updated(saved);
-                if (this.detail?.id === saved.id) this.detail = saved;
+                if (this.detail?.id === saved.id) this.detail = { ...this.detail, ingredients: saved.ingredients, instructions: saved.instructions };
             });
         },
 
         // Like the planner: hands the AI idea to the recipe app as a draft and opens its import.
         async importIdea(recipe) {
             const tab = navigator.onLine ? window.open('', '_blank') : null;
+            let url = null;
             await this.run(`idea:${recipe.id}`, this.$t('Handing over …'), async () => {
-                const { url } = await api.post('/planner/recipes', {
+                ({ url } = await api.post('/planner/recipes', {
                     key: recipe.key,
                     name: recipe.name,
                     servings: recipe.servings || 4,
@@ -221,19 +556,30 @@ export function recipeHistory({ open: openTab, replace }) {
                     complexity: recipe.complexity ?? null,
                     instructions: recipe.instructions,
                     ingredients: recipe.ingredients,
-                });
-                recipe.draft_url = url;
+                }));
+                this.detail = { ...this.detail, draft_url: url };
             });
-            if (tab && recipe.draft_url) {
-                tab.location.href = recipe.draft_url;
+            if (tab && url) {
+                tab.location.href = url;
             } else {
                 tab?.close();
             }
         },
 
-        /** Empty state: to the week planner. */
-        openPlanner() {
-            openTab('#/planner');
+        draftUrl(recipe) {
+            return recipe.draft_url ?? this.recipes.find((each) => each.id === recipe.id)?.draft_url ?? null;
+        },
+
+        amount(item) {
+            return amountText(item);
+        },
+
+        /** Day options of the dialog: the window of the shown week, plus the entry's own day. */
+        dayOptions(entry) {
+            const days = this.groups.days.map((day) => day.date);
+            if (entry?.date && !days.includes(entry.date)) days.unshift(entry.date);
+
+            return days;
         },
 
         shortDate(value) {

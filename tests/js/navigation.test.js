@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { backLinkFor, settingsBackFrom, shownTabs, tabOf, tabOfHash } from '../../resources/js/navigation.js';
 
 describe('tabs', () => {
-    it('shows lists and Vorrat always, planner and recipes with the assistant', () => {
+    it('shows lists and Vorrat always, recipes for verified accounts, the planner with the assistant', () => {
         expect(shownTabs(false).map((entry) => entry.tab)).toEqual(['lists', 'pantry']);
+        expect(shownTabs(false, true).map((entry) => entry.tab)).toEqual(['lists', 'pantry', 'recipes']);
+        expect(tabOf('recipes', false, true)).toBe('recipes');
+        expect(tabOf('planner', false, true)).toBe(null);
         expect(shownTabs(true).map((entry) => entry.tab)).toEqual(['lists', 'pantry', 'planner', 'recipes']);
         expect(shownTabs(true).map((entry) => entry.href)).toEqual(['#/', '#/pantry', '#/planner', '#/recipes']);
     });

@@ -1,6 +1,6 @@
 # Shoppinglist: planner without wizard, plan
 
-Status: v2 (2026-12-12), decisions of Benjamin included, being implemented on `feature/planner-redesign`. Nothing is implemented. Follows `docs/meal-plan-concept.md` (the weekly menu
+Status: v2 (2026-12-12), decisions of Benjamin included, being implemented on `feature/planner-redesign`. Done: phase 1 (offers server-side + settings) and the shared recipe week plan (section 10, see `AGENTS.md` «Recipe week plan»); open: static planner page and plan sheet. Follows `docs/meal-plan-concept.md` (the weekly menu
 stays a later phase and plugs into the plan sheet of this redesign). Code facts below come from `AGENTS.md` and
 `resources/views/partials/planner.blade.php`, `resources/js/planner.js`, `PlannerController`, `PlannerSuggestionsRequest`,
 `ShopRegions` (read 2026-12-12).

@@ -198,12 +198,13 @@ class PlannedRecipe extends Model
     }
 
     /**
-     * The owner, and members of a list with an item linked to the recipe (`items.recipes[].key`),
-     * e.g. a recipe somebody else planned for a shared list.
+     * The owner, members of a list with an item linked to the recipe (`items.recipes[].key`), e.g. a
+     * recipe somebody else planned for a shared list, and members of a week plan with an entry of it.
      */
     public function readableBy(User $user): bool
     {
-        return $this->user_id === $user->id || self::linkedInListsOf($user, [$this->id]) !== [];
+        return $this->user_id === $user->id || self::linkedInListsOf($user, [$this->id]) !== []
+            || MealEntry::keysIn($user, [$this->id]) !== [];
     }
 
     /**

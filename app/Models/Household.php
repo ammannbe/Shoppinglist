@@ -11,8 +11,9 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * Group of users sharing lists. Lists shared with a household are accessible to all its
- * members; access is resolved through the membership (see ShoppingList::syncHouseholdAccess).
+ * Group of users sharing lists and recipe week plans. Lists and plans shared with a household are accessible
+ * to all its members; access is resolved through the membership (see ShoppingList::syncHouseholdAccess,
+ * MealPlan::syncHouseholdAccess).
  * Removing members or deleting the household only removes access, lists stay with their owner.
  */
 #[Fillable(['name'])]
@@ -85,6 +86,14 @@ class Household extends Model
         return $this->belongsToMany(ShoppingList::class, 'shopping_list_household')->withTimestamps();
     }
 
+    /**
+     * Recipe week plans shared with the household (same access mechanism as the lists, MealPlan).
+     */
+    public function mealPlans(): BelongsToMany
+    {
+        return $this->belongsToMany(MealPlan::class, 'meal_plan_household')->withTimestamps();
+    }
+
     public function roleOf(User $user): ?string
     {
         return $this->members()->whereKey($user->id)->first()?->pivot->role;
@@ -140,8 +149,8 @@ class Household extends Model
     }
 
     /**
-     * Removes members without syncing the other shared lists (the caller does, syncListAccess):
-     * their own lists are no longer shared with the household. Returns these lists.
+     * Removes members without syncing the other shared lists and plans (the caller does, syncListAccess):
+     * their own lists and recipe week plans are no longer shared with the household. Returns these lists.
      *
      * @param  list<int>  $userIds
      * @return Collection<int, ShoppingList>
@@ -153,32 +162,40 @@ class Household extends Model
         $this->shoppingLists()->detach($own->modelKeys());
         $own->each->syncHouseholdAccess();
 
+        $plans = $this->mealPlans()->withTrashed()->whereIn('owner_id', $userIds)->get();
+        $this->mealPlans()->detach($plans->modelKeys());
+        $plans->each->syncHouseholdAccess();
+
         return $own;
     }
 
     /**
-     * Delete the household: only the shares and memberships go, the lists stay.
+     * Delete the household: only the shares and memberships go, the lists and plans stay.
      */
     public function deleteWithShares(): void
     {
         $lists = $this->shoppingLists()->get();
+        $plans = $this->mealPlans()->get();
         $this->delete();
         $lists->each->syncHouseholdAccess();
+        $plans->each->syncHouseholdAccess();
     }
 
     /**
-     * Brings the sync rows of all lists shared with the household in line with the members.
+     * Brings the sync rows of all lists and recipe week plans shared with the household in line with the members.
      */
     public function syncListAccess(): void
     {
         $this->shoppingLists()->get()->each->syncHouseholdAccess();
+        $this->mealPlans()->get()->each->syncHouseholdAccess();
     }
 
     /**
-     * The household names are part of the list documents.
+     * The household names are part of the list and plan documents.
      */
     public function touchLists(): void
     {
         $this->shoppingLists()->get()->each->touchForMembers();
+        $this->mealPlans()->get()->each->touchForMembers();
     }
 }

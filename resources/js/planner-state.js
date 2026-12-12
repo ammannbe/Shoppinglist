@@ -81,9 +81,12 @@ export function migrateState(state) {
     return migrated;
 }
 
-/** A recipe the list was built from: the items link to it (`items.recipes`, recipe-links.js). */
+/**
+ * A recipe the list was built from: the items link to it (`items.recipes`, recipe-links.js). `entry`: the
+ * week plan entry it came from (marked as on a list when the items are added, meal-plan-store.js).
+ */
 export function builtRecipe(recipe, key = null) {
-    return { name: recipe.name, url: recipe.url ?? null, key: key ?? null };
+    return { name: recipe.name, url: recipe.url ?? null, key: key ?? null, ...(recipe.entryId ? { entry: recipe.entryId } : {}) };
 }
 
 /**
