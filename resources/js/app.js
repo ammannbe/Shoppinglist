@@ -16,7 +16,9 @@ import { closeDialogThen, closeLayersOnBack } from './layers.js';
 import { createLightboxStore } from './lightbox.js';
 import { createPrefsStore } from './prefs.js';
 import { offersPool } from './offers.js';
-import { isPantry, pantryItemsToSave, pantryLists, restockItem, restockTarget, shoppingLists } from './pantry.js';
+import { backLinkFor, settingsBackFrom, shownTabs, tabOf, tabOfHash } from './navigation.js';
+import { isPantry, rowRecipes, rowStores, shoppingLists } from './pantry.js';
+import { pantryArea, requestRestock } from './pantry-area.js';
 import { clearPlannerState, planner } from './planner.js';
 import { clearRecipeCache, recipeHistory } from './recipe-history.js';
 import { joinRecipes, plainRecipes } from './recipe-links.js';
@@ -38,10 +40,8 @@ const OWNER_KEY = 'shoppinglist.owner';
 const STORE_FILTER_KEY = 'shoppinglist.store-filter';
 // List an offer was last added to (device only): offered first.
 const OFFER_LIST_KEY = 'shoppinglist.offer-list';
-// Shopping list a pantry item was last restocked to (device only): used without asking.
-const RESTOCK_LIST_KEY = 'shoppinglist.restock-list';
-// Tab of the lists overview (shopping lists or pantries), device only.
-const LIST_KIND_KEY = 'shoppinglist.list-kind';
+// Former tab of the lists overview (shopping lists or pantries): the Vorrat is its own area now.
+localStorage.removeItem('shoppinglist.list-kind');
 const USER_KEY = 'shoppinglist.user';
 
 const api = createApi();
@@ -130,6 +130,7 @@ Alpine.data('suggestField', suggestField);
 Alpine.data('planner', planner);
 Alpine.data('offersPool', offersPool);
 Alpine.data('recipeHistory', recipeHistory);
+Alpine.data('pantryArea', pantryArea);
 Alpine.data('accountSettings', () => accountSettings({ ownerKey: OWNER_KEY }));
 Alpine.data('oidcNudge', () => oidcNudge());
 
@@ -146,8 +147,6 @@ const ITEM_SORTS = [...SORTS, 'category'];
 Alpine.data('shoppinglist', () => ({
     route: { view: 'lists', id: null },
     newListName: '',
-    // Kind of the next new list: shopping or pantry.
-    listKind: localStorage.getItem(LIST_KIND_KEY) === 'pantry' ? 'pantry' : 'shopping',
     newItemText: '',
     // Shop (tag) for new items, chosen before typing; kept until changed.
     newItemStore: '',
@@ -161,8 +160,6 @@ Alpine.data('shoppinglist', () => ({
     moving: null,
     // Product whose category is picked in the products view (dialog): { name, category }.
     pickingCategory: null,
-    // Pantry item to restock when the shopping list has to be picked or created (dialog).
-    restocking: null,
     // Offer being added to a list (dialog, offers pool and planner step 1) and the list asked to merge into.
     addingOffer: null,
     offerMergeList: null,
@@ -202,11 +199,7 @@ Alpine.data('shoppinglist', () => ({
                 return;
             }
             const [, view, id = null] = location.hash.split('/');
-            if (view === 'settings' && event) {
-                const from = new URL(event.oldURL).hash;
-                if (from.startsWith('#/list/')) this.settingsBack = from;
-                else if (!/^#\/(products|units|stores|categories|install)/.test(from)) this.settingsBack = '#/';
-            }
+            if (view === 'settings' && event) this.settingsBack = settingsBackFrom(new URL(event.oldURL).hash, this.settingsBack);
             // Any other path means the service worker served the app shell offline.
             this.route = location.pathname === '/' ? { view: view || 'lists', id } : { view: 'offline', id: null };
             this.renaming = null;
@@ -231,14 +224,9 @@ Alpine.data('shoppinglist', () => ({
             .filter((list) => !Alpine.store('undo').hidden(list.id))
             .sort(compareBy(Alpine.store('prefs').list_sort, byName, byName));
     },
-    /** Lists of the overview tab: shopping lists or pantries. */
+    /** Lists of the overview: shopping lists only (the places of the Vorrat are in #/pantry). */
     get shownLists() {
-        const pantry = this.listKind === 'pantry';
-        return this.lists.filter((list) => isPantry(list) === pantry);
-    },
-    setListKind(kind) {
-        this.listKind = kind;
-        localStorage.setItem(LIST_KIND_KEY, kind);
+        return shoppingLists(this.lists);
     },
     get list() {
         return this.lists.find((list) => list.id === this.route.id) ?? null;
@@ -247,25 +235,26 @@ Alpine.data('shoppinglist', () => ({
     get shoppingLists() {
         return shoppingLists(this.lists);
     },
-    get pantryLists() {
-        return pantryLists(this.lists);
-    },
-    /** The open list is a pantry: checked means used up, no shops and recipe links. */
+    /** The open list is a place of the Vorrat (pantry list): checked means used up, no shops. */
     get inPantry() {
         return isPantry(this.list);
     },
-    /** Shops and recipes shown in a row (none in a pantry, the item keeps them). */
+    /** Item of a place of the Vorrat (rows are shown on the list page and in #/pantry). */
+    itemInPantry(item) {
+        return isPantry(Alpine.store('data').lists.find((list) => list.id === item?.shopping_list_id));
+    },
+    /** Shops and recipes shown in a row (none in a pantry, the item keeps them; pantry.js). */
     rowStores(item) {
-        return this.inPantry ? [] : item.stores ?? [];
+        return rowStores(this.itemInPantry(item), item);
     },
     rowRecipes(item) {
-        return this.inPantry ? [] : item.recipes ?? [];
+        return rowRecipes(this.itemInPantry(item), item);
     },
     /** Label of the checkbox of a row: amount and name, in a pantry "used up". */
     checkLabel(item) {
         const name = [this.amount(item), item.name].filter(Boolean).join(' ');
 
-        return this.inPantry ? this.$t('Used up: :name', { name }) : name;
+        return this.itemInPantry(item) ? this.$t('Used up: :name', { name }) : name;
     },
     get shareList() {
         return this.lists.find((list) => list.id === this.shareListId) ?? null;
@@ -438,8 +427,8 @@ Alpine.data('shoppinglist', () => ({
      * Adds the planned items to a list (new one without target). With `merge`, items already open
      * on the list with the same unit (or g/kg, ml/dl/l) get the amount added and the recipes and shops of both.
      */
-    async addPlannedItems(target, name, items, merge = false, kind = 'shopping') {
-        const listId = target || await this.insertList(name, kind);
+    async addPlannedItems(target, name, items, merge = false) {
+        const listId = target || await this.insertList(name);
         const merges = merge ? this.plannedMerges(target, items) : new Map();
         let position = nextPosition(this.itemsOf(listId)) ?? 0;
         for (const [index, item] of items.entries()) {
@@ -496,10 +485,9 @@ Alpine.data('shoppinglist', () => ({
     },
 
     itemActions(item) {
-        const pantry = isPantry(Alpine.store('data').lists.find((list) => list.id === item.shopping_list_id));
-
         return [
-            ...(pantry ? [{ label: this.$t('Restock'), icon: 'restock', run: () => this.restock(item) }] : []),
+            // Items of the Vorrat: "Restock" is handled by the Vorrat area (pantry-area.js).
+            ...(this.itemInPantry(item) ? [{ label: this.$t('Restock'), icon: 'restock', run: () => requestRestock(item) }] : []),
             { label: this.$t('Edit'), icon: 'edit', run: () => this.edit(item) },
             ...(this.lists.length > 1 ? [{ label: this.$t('Move to list'), icon: 'move', run: () => this.openMove(item) }] : []),
             { label: this.$t('Delete'), icon: 'delete', danger: true, run: () => this.deleteItem(item) },
@@ -570,19 +558,23 @@ Alpine.data('shoppinglist', () => ({
         this.navigate('#/');
     },
 
-    // ---- overview tabs: lists, week planner and recipes (planner and recipes with the assistant)
+    // ---- overview tabs: lists and Vorrat, with the assistant also week planner and recipes (navigation.js)
 
     get tab() {
-        return { lists: 'lists', planner: 'planner', recipes: 'recipes' }[this.route.view] ?? null;
+        return tabOf(this.route.view, this.assistantEnabled);
     },
 
     get showTabs() {
-        return this.tab !== null && this.assistantEnabled;
+        return this.tab !== null;
+    },
+
+    get tabs() {
+        return shownTabs(this.assistantEnabled);
     },
 
     /** Tabs are siblings: from the lists a tab is pushed, between the other tabs it goes via the lists. */
     openTab(target) {
-        if (target.split('/')[1] === (this.tab === 'lists' ? '' : this.tab)) return;
+        if (tabOfHash(target) === this.tab) return;
         if (this.tab === 'lists') this.navigate(target);
         else this.openFromLists(target);
     },
@@ -601,12 +593,9 @@ Alpine.data('shoppinglist', () => ({
         location.replace(target);
     },
 
+    /** Up in the structure: a place of the Vorrat goes back to #/pantry, shopping lists to the lists. */
     get backLink() {
-        if (['products', 'units', 'stores', 'categories', 'install'].includes(this.route.view)) return '#/settings';
-        if (this.route.view === 'news') return '#/';
-        if (this.route.view === 'offers') return '#/planner/offers';
-
-        return this.route.view === 'settings' ? this.settingsBack : '#/';
+        return backLinkFor(this.route.view, { settingsBack: this.settingsBack, pantryList: isPantry(this.list) });
     },
 
     openMenu(target, actions) {
@@ -630,7 +619,8 @@ Alpine.data('shoppinglist', () => ({
         const name = this.newListName.trim();
         if (!name) return;
         this.newListName = '';
-        const id = await this.insertList(name, this.listKind);
+        // The overview has shopping lists only; places of the Vorrat are created in #/pantry.
+        const id = await this.insertList(name, 'shopping');
         location.hash = `#/list/${id}`;
     },
 
@@ -686,7 +676,7 @@ Alpine.data('shoppinglist', () => ({
     },
 
     deleteList(id = this.route.id) {
-        if (this.route.id === id) this.goBack('#/');
+        if (this.route.id === id) this.goBack(this.backLink);
         Alpine.store('undo').schedule(id, this.$t('List deleted'), async () => {
             await (await db.lists.findOne(id).exec())?.remove();
         });
@@ -695,10 +685,12 @@ Alpine.data('shoppinglist', () => ({
     async leaveList(id = this.route.id) {
         if (!this.requireOnline()) return;
         if (!confirm(this.$t('Leave this list?'))) return;
+        // Known before the list is gone: a place goes back to the Vorrat.
+        const back = this.route.id === id ? this.backLink : null;
         await this.online(async () => {
             await api.delete(`/lists/${id}/members/${encodeURIComponent(Alpine.store('sync').user.email)}`);
             replication?.resync();
-            this.goBack('#/');
+            if (back) this.goBack(back);
         });
     },
 
@@ -743,6 +735,38 @@ Alpine.data('shoppinglist', () => ({
         const { existing, parsed, merged } = this.duplicate;
         this.duplicate = null;
         await (await db.items.findOne(existing.id).exec())?.incrementalPatch({ amount: merged, unit: existing.unit ?? parsed.unit });
+    },
+
+    /**
+     * New item at the end of any list (Vorrat area, restock): no shops, notes or recipes unless
+     * given, the photo of the own product of the name. Returns its id.
+     */
+    async insertItemInto(listId, fields) {
+        const id = uuid7();
+        await db.items.insert({
+            id,
+            shopping_list_id: listId,
+            amount: null,
+            unit: null,
+            note: null,
+            stores: [],
+            recipes: [],
+            image: ownProduct(fields.name)?.image ?? null,
+            position: nextPosition(this.itemsOf(listId)),
+            creator_email: Alpine.store('sync').user?.email ?? null,
+            ...fields,
+        });
+        await remember('products', fields.name);
+
+        return id;
+    },
+
+    async patchItem(id, patch) {
+        await (await db.items.findOne(id).exec())?.incrementalPatch(patch);
+    },
+
+    async removeItems(ids) {
+        await db.items.bulkRemove(ids);
     },
 
     // ---- shops (own ones: name + optional code, the items keep the tag)
@@ -1156,65 +1180,6 @@ Alpine.data('shoppinglist', () => ({
         this.$refs.offerToListDialog.close();
         const list = this.lists.find((each) => each.id === id)?.name ?? this.$t('Shopping list');
         Alpine.store('notice').show(this.$t('“:name” added to “:list”', { name: item.name, list }));
-    },
-
-    // ---- restocking a pantry item: a copy onto a shopping list, the pantry item is used up
-
-    /** Restocks to the last used (or only) shopping list, otherwise asks for one (dialog). */
-    async restock(item) {
-        const target = restockTarget(this.shoppingLists, localStorage.getItem(RESTOCK_LIST_KEY));
-        if (target.action === 'add') return this.restockTo(item, target.list.id);
-        this.restocking = item;
-        this.$nextTick(() => this.$refs.restockDialog.showModal());
-    },
-
-    /**
-     * Copies the item (name, amount, unit, photo) onto the shopping list ('' = a new one) unless it
-     * is open there already, and marks it used up in the pantry; undo removes the copy.
-     */
-    async restockTo(item, target) {
-        if (this.restocking) this.$refs.restockDialog.close();
-        const listId = target || await this.insertList(this.$t('Shopping list'));
-        localStorage.setItem(RESTOCK_LIST_KEY, listId);
-        const listName = this.lists.find((list) => list.id === listId)?.name ?? this.$t('Shopping list');
-        const open = this.itemsOf(listId).some((each) => !each.done && sameName(each.name, item.name));
-        let copyId = null;
-        if (!open) {
-            copyId = uuid7();
-            await db.items.insert({
-                ...restockItem(item),
-                id: copyId,
-                shopping_list_id: listId,
-                stores: [],
-                note: null,
-                recipes: [],
-                position: nextPosition(this.itemsOf(listId)),
-                creator_email: Alpine.store('sync').user?.email ?? null,
-            });
-            await remember('products', item.name);
-        }
-        const message = open
-            ? this.$t('“:name” is already on “:list”', { name: item.name, list: listName })
-            : this.$t('“:name” added to “:list”', { name: item.name, list: listName });
-        Alpine.store('undo').schedule(item.id, message, async () => {
-            const doc = await db.items.findOne(item.id).exec();
-            if (doc && !doc.done) await doc.incrementalPatch({ done: true });
-        }, copyId && (async () => {
-            await (await db.items.findOne(copyId).exec())?.remove();
-        }));
-    },
-
-    // ---- pantry lists in the week planner ("At home")
-
-    /** Saves planner entries into a pantry list ('' = a new one); names open there are skipped. Returns the number added. */
-    async savePantryItems(target, entries) {
-        const items = target ? this.itemsOf(target) : [];
-        const added = pantryItemsToSave(entries, items, this.unitNames);
-        const listId = await this.addPlannedItems(target, this.$t('Pantry'), added, false, 'pantry');
-        const list = this.lists.find((each) => each.id === listId)?.name ?? this.$t('Pantry');
-        Alpine.store('notice').show(this.$t(':count saved to “:list”', { count: added.length, list }));
-
-        return added.length;
     },
 
     // ---- moving an item to another list

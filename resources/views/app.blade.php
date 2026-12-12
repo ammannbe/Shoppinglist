@@ -20,7 +20,7 @@
 <body class="min-h-dvh bg-stone-50 text-stone-900 antialiased" :class="$store.sync.online || 'is-offline'" x-data="shoppinglist" x-cloak>
     <header class="sticky top-0 z-10 border-b border-stone-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div class="mx-auto flex h-14 max-w-xl items-center gap-2 px-3">
-            <a :href="backLink" @click.prevent="goBack()" x-show="(!tab || (!showTabs && tab !== 'lists')) && route.view !== 'offline'" class="icon-button" :aria-label="$t('Back')">
+            <a :href="backLink" @click.prevent="goBack()" x-show="!tab && route.view !== 'offline'" class="icon-button" :aria-label="$t('Back')">
                 <svg viewBox="0 0 24 24" class="size-6"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </a>
 
@@ -30,7 +30,6 @@
                     <img src="/favicon-96x96.png" alt="" class="size-7 rounded-md">
                     <span>{{ config('app.name') }}</span>
                 </span>
-                <span x-show="route.view === 'lists' && !showTabs" class="block truncate" x-text="$t('Shopping lists')"></span>
                 <span x-show="route.view === 'settings'" class="block truncate" x-text="$t('Settings')"></span>
                 <span x-show="route.view === 'install'" class="block truncate" x-text="$t('Install app')"></span>
                 <span x-show="route.view === 'planner' && !showTabs" class="block truncate" x-text="$t('Week planner')"></span>
@@ -90,10 +89,11 @@
             </a>
         </div>
 
-        {{-- Overview tabs (week planner and recipes only with the assistant); switching goes via the lists in the history --}}
+        {{-- Overview tabs (resources/js/navigation.js): lists and Vorrat always, week planner and recipes with the assistant;
+             switching goes via the lists in the history --}}
         <nav x-show="showTabs" class="mx-auto flex max-w-xl gap-1 px-3 pb-2" :aria-label="$t('Overview')">
-            <template x-for="entry in [{ tab: 'lists', href: '#/', label: $t('Shopping lists') }, { tab: 'planner', href: '#/planner', label: $t('Week planner') }, { tab: 'recipes', href: '#/recipes', label: $t('Recipes') }]" :key="entry.tab">
-                <a :href="entry.href" @click.prevent="openTab(entry.href)" class="tab" :class="tab === entry.tab && 'tab-active'" :aria-current="tab === entry.tab && 'page'" x-text="entry.label"></a>
+            <template x-for="entry in tabs" :key="entry.tab">
+                <a :href="entry.href" @click.prevent="openTab(entry.href)" class="tab min-w-0 truncate px-2 min-[400px]:px-3" :class="tab === entry.tab && 'tab-active'" :aria-current="tab === entry.tab && 'page'" x-text="$t(entry.label)"></a>
             </template>
         </nav>
     </header>
@@ -127,27 +127,17 @@
     </div>
 
     <main x-show="$store.sync.status !== 'broken'" class="mx-auto max-w-xl px-3 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom))]">
-        {{-- Lists --}}
+        {{-- Shopping lists (the places of the Vorrat are in #/pantry, partials/pantry.blade.php) --}}
         <section x-show="route.view === 'lists'">
-            <form @submit.prevent="createList()" class="mb-4 space-y-2">
-                {{-- Tabs: shopping lists or pantries (what is at home); a new list gets the kind of the tab --}}
-                <div class="flex gap-1.5" role="tablist" :aria-label="$t('Kind of list')">
-                    <template x-for="kind in ['shopping', 'pantry']" :key="kind">
-                        <button type="button" role="tab" class="rounded-full border px-3 py-1 text-sm" :aria-selected="listKind === kind"
-                            :class="listKind === kind ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-300 bg-white'"
-                            @click="setListKind(kind)" x-text="kind === 'pantry' ? $t('Pantry') : $t('Shopping lists')"></button>
-                    </template>
-                </div>
-                <div class="flex gap-2">
-                    <input x-model="newListName" class="field min-w-0 flex-1" :placeholder="listKind === 'pantry' ? $t('New pantry, e.g. Kitchen') : $t('New list')" :aria-label="$t('New list')" enterkeyhint="done">
-                    <button class="button shrink-0 px-3 min-[400px]:px-4" :aria-label="$t('Add')">
-                        <span class="hidden min-[400px]:inline" x-text="$t('Add')"></span>
-                        <svg viewBox="0 0 24 24" class="size-6 min-[400px]:hidden"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-                    </button>
-                </div>
+            <form @submit.prevent="createList()" class="mb-4 flex gap-2">
+                <input x-model="newListName" class="field min-w-0 flex-1" :placeholder="$t('New list')" :aria-label="$t('New list')" enterkeyhint="done">
+                <button class="button shrink-0 px-3 min-[400px]:px-4" :aria-label="$t('Add')">
+                    <span class="hidden min-[400px]:inline" x-text="$t('Add')"></span>
+                    <svg viewBox="0 0 24 24" class="size-6 min-[400px]:hidden"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+                </button>
             </form>
 
-            <p x-show="!shownLists.length" class="py-8 text-center text-stone-500" x-text="listKind === 'pantry' ? $t('No pantry yet.') : $t('No lists yet.')"></p>
+            <p x-show="!shownLists.length" class="py-8 text-center text-stone-500" x-text="$t('No lists yet.')"></p>
 
             <x-sort-select x-show="shownLists.length > 1" value="$store.prefs.list_sort" change="$store.prefs.set('list_sort', $event.target.value)" />
 
@@ -282,6 +272,7 @@
             </template>
         </section>
 
+        @include('partials.pantry')
         @include('partials.settings')
         @include('partials.news')
 
@@ -444,8 +435,8 @@
                         </template>
                     </select>
                 </label>
-                {{-- Shops: picked ones as chips; a typed unknown shop becomes an own shop without code --}}
-                <div x-show="!inPantry">
+                {{-- Shops: picked ones as chips; a typed unknown shop becomes an own shop without code (not for items of the Vorrat) --}}
+                <div x-show="!itemInPantry(editing)">
                     <label for="edit-store" class="label" x-text="$t('Shops')"></label>
                     <div x-show="editing.stores.length" class="mb-2 flex flex-wrap gap-1.5">
                         <template x-for="tag in editing.stores" :key="tag">
@@ -474,7 +465,7 @@
                     {{-- Grows with the text (field-sizing), line breaks are kept --}}
                     <textarea x-model="editing.note" rows="1" class="field block max-h-40 w-full resize-none field-sizing-content" maxlength="255"></textarea>
                 </label>
-                <p x-show="editing.recipes.length && !inPantry" class="text-sm">
+                <p x-show="editing.recipes.length && !itemInPantry(editing)" class="text-sm">
                     <span class="text-stone-500" x-text="$t('Recipes') + ': '"></span>
                     <template x-for="(recipe, index) in editing.recipes" :key="index">
                         <span>
@@ -635,25 +626,6 @@
                 </template>
                 <div class="flex justify-end">
                     <button type="button" class="button-secondary" @click="$refs.offerToListDialog.close()" x-text="$t('Cancel')"></button>
-                </div>
-            </div>
-        </template>
-    </dialog>
-
-    {{-- Restock a pantry item: pick the shopping list (several, none used yet) or create one (none exists) --}}
-    <dialog x-ref="restockDialog" class="dialog" @close="restocking = null">
-        <template x-if="restocking">
-            <div class="space-y-4">
-                <h2 class="font-semibold" x-text="$t('Restock “:name” on', { name: restocking.name })"></h2>
-                <p x-show="!shoppingLists.length" class="text-sm text-stone-600" x-text="$t('You have no shopping list yet.')"></p>
-                <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200">
-                    <template x-for="target in shoppingLists" :key="target.id">
-                        <li><button type="button" class="block w-full truncate px-4 py-3 text-left hover:bg-stone-50" @click="restockTo(restocking, target.id)" x-text="target.name"></button></li>
-                    </template>
-                    <li><button type="button" class="block w-full truncate px-4 py-3 text-left text-emerald-800 hover:bg-stone-50" @click="restockTo(restocking, '')" x-text="'+ ' + $t('New shopping list')"></button></li>
-                </ul>
-                <div class="flex justify-end">
-                    <button type="button" class="button-secondary" @click="$refs.restockDialog.close()" x-text="$t('Cancel')"></button>
                 </div>
             </div>
         </template>
