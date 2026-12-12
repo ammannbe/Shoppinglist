@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { isPantry, mergePantry, pantryEntries, pantryItemsToSave, pantryLists, restockItem, restockTarget, shoppingLists } from '../../resources/js/pantry.js';
+import {
+    chooseList, isPantry, mergePantry, nameMatches, openPantryItems, pantryEntries, pantryItemsToSave, pantryLists, placeSections, placeTarget,
+    restockItem, restockTarget, rowRecipes, rowStores, shoppingLists,
+} from '../../resources/js/pantry.js';
 
 const UNITS = ['g', 'kg', 'l', 'Stk.'];
 const migros = { id: 'a', name: 'Migros', kind: 'shopping' };
@@ -33,6 +36,26 @@ describe('restockTarget', () => {
     });
 });
 
+describe('placeTarget (planner "Save to pantry")', () => {
+    const fridge = { id: 'f', name: 'Kühlschrank', kind: 'pantry' };
+
+    it('uses the last place if it still exists, else the only one', () => {
+        expect(placeTarget([kitchen, fridge], 'f')).toEqual({ action: 'add', list: fridge });
+        expect(placeTarget([kitchen], 'gone')).toEqual({ action: 'add', list: kitchen });
+        expect(placeTarget([kitchen], null)).toEqual({ action: 'add', list: kitchen });
+    });
+
+    it('asks with several places and none known, never creates one without asking', () => {
+        expect(placeTarget([kitchen, fridge], 'gone')).toEqual({ action: 'pick' });
+        expect(placeTarget([kitchen, fridge], null)).toEqual({ action: 'pick' });
+        expect(placeTarget([], 'f')).toEqual({ action: 'create' });
+    });
+
+    it('is the same choice as restocking', () => {
+        expect(chooseList([migros, coop], 'a')).toEqual(restockTarget([migros, coop], 'a'));
+    });
+});
+
 describe('restockItem', () => {
     it('copies the product with amount, unit and photo only', () => {
         const item = { id: 'i', shopping_list_id: 'c', name: 'Reis', amount: 1, unit: 'kg', image: 'img', note: 'Basmati', stores: ['M'], done: false };
@@ -44,7 +67,7 @@ describe('restockItem', () => {
 describe('pantry in the week planner', () => {
     const amountText = (item) => [item.amount, item.unit].filter(Boolean).join(' ');
 
-    it('takes the open items of a pantry list', () => {
+    it('takes the open items of the places', () => {
         const items = [
             { name: 'Reis', amount: 1, unit: 'kg', done: false },
             { name: 'Milch', amount: null, unit: null, done: true },
@@ -78,5 +101,53 @@ describe('pantry in the week planner', () => {
             { name: 'Butter', amount: null, unit: null, note: 'halbe Packung' },
             { name: 'Käse', amount: null, unit: null, note: null },
         ]);
+    });
+});
+
+describe('Vorrat area', () => {
+    const fridge = { id: 'f', name: 'Kühlschrank', kind: 'pantry' };
+    const items = [
+        { id: '1', shopping_list_id: 'c', name: 'Reis', done: false },
+        { id: '2', shopping_list_id: 'f', name: 'Crème fraîche', done: false },
+        { id: '3', shopping_list_id: 'f', name: 'Milch', done: true },
+        { id: '4', shopping_list_id: 'a', name: 'Brot', done: false },
+        { id: '5', shopping_list_id: 'c', name: 'Mehl', done: true },
+    ];
+    const itemsOf = (listId) => items.filter((item) => item.shopping_list_id === listId);
+
+    it('takes the open items of all places for the planner, in the order of the places', () => {
+        expect(openPantryItems([fridge, migros, kitchen], items).map((item) => item.id)).toEqual(['2', '1']);
+        expect(openPantryItems([migros], items)).toEqual([]);
+    });
+
+    it('matches every word of the search, case and accents ignored', () => {
+        expect(nameMatches('Crème fraîche', 'creme')).toBe(true);
+        expect(nameMatches('Crème fraîche', 'FRAICHE cr')).toBe(true);
+        expect(nameMatches('Crème fraîche', 'milch')).toBe(false);
+        expect(nameMatches('Milch', '  ')).toBe(true);
+    });
+
+    it('shows every place with its open and used up items', () => {
+        const sections = placeSections([kitchen, fridge], itemsOf);
+        expect(sections.map((section) => [section.place.id, section.open.map((i) => i.id), section.used.map((i) => i.id), section.openCount]))
+            .toEqual([['c', ['1'], ['5'], 1], ['f', ['2'], ['3'], 1]]);
+        expect(placeSections([{ id: 'empty', kind: 'pantry' }], itemsOf)[0]).toMatchObject({ open: [], used: [], openCount: 0 });
+    });
+
+    it('filters by name across all places and hides places without a match', () => {
+        const sections = placeSections([kitchen, fridge], itemsOf, 'milch');
+        expect(sections).toHaveLength(1);
+        expect(sections[0]).toMatchObject({ place: fridge, open: [], openCount: 1 });
+        expect(sections[0].used.map((item) => item.id)).toEqual(['3']);
+        expect(placeSections([kitchen, fridge], itemsOf, 'Zucker')).toEqual([]);
+    });
+
+    it('shows no shops and recipes in rows of a place', () => {
+        const item = { stores: ['M'], recipes: [{ name: 'Risotto' }] };
+        expect(rowStores(true, item)).toEqual([]);
+        expect(rowRecipes(true, item)).toEqual([]);
+        expect(rowStores(false, item)).toEqual(['M']);
+        expect(rowRecipes(false, item)).toEqual([{ name: 'Risotto' }]);
+        expect(rowStores(false, {})).toEqual([]);
     });
 });
