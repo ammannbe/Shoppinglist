@@ -2,59 +2,83 @@ import { describe, expect, it } from 'vitest';
 import {
     activePlan, addDays, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, inHistory,
     householdSize, isOpenEntry, linkKey, listAddedChanges, localDate, localOnly, movedWindow, normalizePersons, openEntryOf, personsDefault, plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, scheduleChanges, snapshotBytes,
-    sortPlans, unscheduleChanges, windowDays,
+    sortPlans, unscheduleChanges, weekStart, windowDays,
 } from '../../resources/js/meal-plan.js';
 
 const entry = (fields) => ({ id: fields.id ?? 'e', meal_plan_id: 'p', state: 'saved', date: null, meal: null, persons: null, kind: 'recipe', title: 'Suppe', recipe: null, list_added_at: null, ...fields });
 
-describe('dates and the rolling window', () => {
+describe('dates and the week', () => {
     it('uses local calendar days without time zones', () => {
         expect(localDate(new Date(2026, 11, 12, 23, 30))).toBe('2026-12-12');
         expect(addDays('2026-12-30', 3)).toBe('2027-01-02');
         expect(addDays('2026-03-29', 1)).toBe('2026-03-30');
         expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
-        expect(windowDays('2026-12-12')).toEqual(['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']);
+        expect(windowDays('2026-12-07')).toEqual(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13']);
+    });
+
+    it('starts the week on Monday', () => {
+        // Saturday, Sunday, Monday, across a year and a DST change.
+        expect(weekStart('2026-12-12')).toBe('2026-12-07');
+        expect(weekStart('2026-12-13')).toBe('2026-12-07');
+        expect(weekStart('2026-12-14')).toBe('2026-12-14');
+        expect(weekStart('2027-01-01')).toBe('2026-12-28');
+        expect(weekStart('2026-03-29')).toBe('2026-03-23');
     });
 });
 
 describe('groups of the Recipes tab', () => {
+    // Saturday: the week runs from Monday 7.12. to Sunday 13.12.
     const today = '2026-12-12';
     const entries = [
         entry({ id: 'saved', position: 2 }),
         entry({ id: 'saved-first', position: 1 }),
         entry({ id: 'tonight', state: 'scheduled', date: today, meal: 'dinner' }),
-        entry({ id: 'breakfast', state: 'scheduled', date: '2026-12-14', meal: 'breakfast', kind: 'text', title: 'Müesli' }),
-        entry({ id: 'past', state: 'scheduled', date: '2026-12-10', meal: 'lunch' }),
+        entry({ id: 'breakfast', state: 'scheduled', date: '2026-12-13', meal: 'breakfast', kind: 'text', title: 'Müesli' }),
+        entry({ id: 'thursday', state: 'scheduled', date: '2026-12-10', meal: 'lunch' }),
+        entry({ id: 'last-week', state: 'scheduled', date: '2026-12-06', meal: 'lunch' }),
         entry({ id: 'done-today', state: 'done', date: today, meal: 'lunch' }),
         entry({ id: 'done-old', state: 'done', date: '2026-12-01' }),
         entry({ id: 'later', state: 'scheduled', date: '2026-12-20', meal: 'dinner' }),
     ];
 
-    it('splits bookmarked, the days of the window and the derived history', () => {
+    it('splits bookmarked, the days of the week (Monday to Sunday) and the derived history', () => {
         const groups = groupEntries(entries, { today });
         expect(groups.saved.map((each) => each.id)).toEqual(['saved-first', 'saved']);
         expect(groups.days).toHaveLength(7);
-        expect(groups.days[0]).toMatchObject({ date: today, today: true });
-        expect(groups.days[0].meals.dinner.map((each) => each.id)).toEqual(['tonight']);
-        expect(groups.days[0].meals.lunch.map((each) => each.id)).toEqual(['done-today']);
-        expect(groups.days[2].meals.breakfast.map((each) => each.id)).toEqual(['breakfast']);
-        // Newest first; past scheduled entries count as history, nothing is written.
-        expect(groups.history.map((each) => each.id)).toEqual(['done-today', 'past', 'done-old']);
+        expect(groups.days[0]).toMatchObject({ date: '2026-12-07', today: false });
+        expect(groups.days[5]).toMatchObject({ date: today, today: true });
+        expect(groups.days[5].meals.dinner.map((each) => each.id)).toEqual(['tonight']);
+        expect(groups.days[5].meals.lunch.map((each) => each.id)).toEqual(['done-today']);
+        expect(groups.days[6].meals.breakfast.map((each) => each.id)).toEqual(['breakfast']);
+        // Earlier days of this week stay in the week, not in the history.
+        expect(groups.days[3].meals.lunch.map((each) => each.id)).toEqual(['thursday']);
+        // Newest first; scheduled entries before this Monday and done ones count as history, nothing is written.
+        expect(groups.history.map((each) => each.id)).toEqual(['done-today', 'last-week', 'done-old']);
         expect(groups.days.flatMap((day) => Object.values(day.meals).flat()).map((each) => each.id)).not.toContain('later');
     });
 
-    it('can be browsed', () => {
-        const groups = groupEntries(entries, { today, start: addDays(today, 7) });
-        expect(groups.days[0].date).toBe('2026-12-19');
-        expect(groups.days[1].meals.dinner.map((each) => each.id)).toEqual(['later']);
-        expect(groupEntries(entries, { today, start: addDays(today, -7) }).days[5].meals.lunch.map((each) => each.id)).toEqual(['past']);
+    it('can be browsed by whole weeks', () => {
+        const groups = groupEntries(entries, { today, start: '2026-12-14' });
+        expect(groups.days[0].date).toBe('2026-12-14');
+        expect(groups.days.some((day) => day.today)).toBe(false);
+        expect(groups.days[6].meals.dinner.map((each) => each.id)).toEqual(['later']);
+        expect(groupEntries(entries, { today, start: '2026-11-30' }).days[6].meals.lunch.map((each) => each.id)).toEqual(['last-week']);
     });
 
     it('knows what is history', () => {
         expect(inHistory(entry({ state: 'done' }), today)).toBe(true);
-        expect(inHistory(entry({ state: 'scheduled', date: '2026-12-11' }), today)).toBe(true);
+        expect(inHistory(entry({ state: 'done', date: '2026-12-13' }), today)).toBe(true);
+        expect(inHistory(entry({ state: 'scheduled', date: '2026-12-06' }), today)).toBe(true);
+        expect(inHistory(entry({ state: 'scheduled', date: '2026-12-07' }), today)).toBe(false);
+        expect(inHistory(entry({ state: 'scheduled', date: '2026-12-11' }), today)).toBe(false);
         expect(inHistory(entry({ state: 'scheduled', date: today }), today)).toBe(false);
         expect(inHistory(entry({ state: 'saved' }), today)).toBe(false);
+    });
+
+    it('keeps «open» as today or later (planner), independent of the week', () => {
+        expect(isOpenEntry(entry({ state: 'scheduled', date: '2026-12-11' }), today)).toBe(false);
+        expect(inHistory(entry({ state: 'scheduled', date: '2026-12-11' }), today)).toBe(false);
+        expect(isOpenEntry(entry({ state: 'scheduled', date: today }), today)).toBe(true);
     });
 });
 
@@ -195,14 +219,22 @@ describe('snapshot size', () => {
     });
 });
 
-describe('rolling window', () => {
-    it('moves along after midnight when it started today, a browsed window stays', () => {
-        expect(movedWindow({ today: '2026-12-12', start: '2026-12-12' }, '2026-12-13')).toEqual({ today: '2026-12-13', start: '2026-12-13' });
-        expect(movedWindow({ today: '2026-12-12', start: '2026-12-19' }, '2026-12-13')).toEqual({ today: '2026-12-13', start: '2026-12-19' });
-        // The window of the new day does not show yesterday's entries twice (they are in the history).
-        const { today, start } = movedWindow({ today: '2026-12-12', start: '2026-12-12' }, '2026-12-13');
-        const yesterday = entry({ id: 'y', state: 'scheduled', date: '2026-12-12', meal: 'dinner' });
-        const groups = groupEntries([yesterday], { today, start });
+describe('week window', () => {
+    it('moves along to the new week, a browsed week stays', () => {
+        // Saturday → Sunday: still the same week.
+        expect(movedWindow({ today: '2026-12-12', start: '2026-12-07' }, '2026-12-13')).toEqual({ today: '2026-12-13', start: '2026-12-07' });
+        // Sunday → Monday: the current week moves along.
+        expect(movedWindow({ today: '2026-12-13', start: '2026-12-07' }, '2026-12-14')).toEqual({ today: '2026-12-14', start: '2026-12-14' });
+        // Several days later (app in the background over the weekend).
+        expect(movedWindow({ today: '2026-12-11', start: '2026-12-07' }, '2026-12-15')).toEqual({ today: '2026-12-15', start: '2026-12-14' });
+        // A week the user browsed to stays.
+        expect(movedWindow({ today: '2026-12-13', start: '2026-12-21' }, '2026-12-14')).toEqual({ today: '2026-12-14', start: '2026-12-21' });
+    });
+
+    it('shows last week\'s entries once, in the history, after the week changed', () => {
+        const { today, start } = movedWindow({ today: '2026-12-13', start: '2026-12-07' }, '2026-12-14');
+        const sunday = entry({ id: 'y', state: 'scheduled', date: '2026-12-13', meal: 'dinner' });
+        const groups = groupEntries([sunday], { today, start });
         expect(groups.history.map((each) => each.id)).toEqual(['y']);
         expect(groups.days.flatMap((day) => Object.values(day.meals).flat()).map((each) => each.id)).toEqual([]);
     });

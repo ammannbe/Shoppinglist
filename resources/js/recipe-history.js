@@ -4,7 +4,7 @@ import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import {
     againEntry, addDays, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, linkKey, listAddedChanges,
-    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, scheduleChanges, unscheduleChanges, weekday,
+    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, scheduleChanges, unscheduleChanges, weekday, weekStart,
 } from './meal-plan.js';
 import {
     createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, patchEntry, planEntries, plans, removeEntry, removePlan, renamePlan, updateRecipeEntries,
@@ -17,8 +17,9 @@ import { servingsCheck } from './servings-check.js';
 
 // Recipes tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
 // meal-plan-store.js): plan switcher and sharing on top, then «Vorgemerkt» (saved entries), «Diese Woche»
-// (rolling 7 days from today, browsable, zMorge/zMittag/zAbig per day) and «Verlauf» (done, or scheduled
-// for a past day). Entries are read and written in RxDB (offline, synced, shared with the plan's members).
+// (the calendar week Monday–Sunday, browsable by weeks; per day a card with zMorge/zMittag/zNacht side by
+// side) and «Verlauf» (done, or scheduled before this week's Monday). Entries are read and written in
+// RxDB (offline, synced, shared with the plan's members).
 // A tap opens the details (recipe dialog): day and meal, persons, onto a shopping list, done, remove,
 // plan again. `#/recipes/<key>` (recipe links of items) opens the entry of that key, else the user's
 // saved recipe (GET /planned-recipes, cached), else a stand-in from the items. Usable without the assistant.
@@ -60,8 +61,10 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         // The user's saved recipes (details of own recipes, drafts), cached.
         recipes: cachedRecipes() ?? [],
         today: localDate(),
-        // First day of the shown window (‹ › move it by a week).
-        start: localDate(),
+        // Monday of the shown week (‹ › move it by a week, «Diese Woche» back to the current one).
+        start: weekStart(localDate()),
+        // Timer of the next midnight (the week moves along while the tab stays open).
+        midnightTimer: null,
         // Recipe shown in the dialog (an entry as recipe, entryRecipe(), or a saved recipe).
         detail: null,
         // Key to open once the tab is shown (#/recipes/<key>).
@@ -94,6 +97,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             document.addEventListener('visibilitychange', () => {
                 if (document.visibilityState === 'visible') this.refreshToday();
             });
+            this.scheduleMidnight();
             // The first plan is created once the device knows the account's plans (synced or offline).
             Alpine.effect(() => {
                 const status = Alpine.store('sync').status;
@@ -103,9 +107,21 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             opened();
         },
 
-        /** A new day (after midnight): today and a window that started at the old today move along. */
+        /** A new day (after midnight): today moves, the current week moves along to a new week (browsed weeks stay). */
         refreshToday() {
-            Object.assign(this, movedWindow({ today: this.today, start: this.start }, localDate()));
+            const today = localDate();
+            if (today !== this.today) Object.assign(this, movedWindow({ today: this.today, start: this.start }, today));
+        },
+
+        /** Checks the day again shortly after the next local midnight (also while the app stays in front). */
+        scheduleMidnight() {
+            clearTimeout(this.midnightTimer);
+            const now = new Date();
+            const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
+            this.midnightTimer = setTimeout(() => {
+                this.refreshToday();
+                this.scheduleMidnight();
+            }, Math.min(next - now, 2 ** 31 - 1));
         },
 
         /** Saved recipes of the server (own details); entries come from the local database. */
@@ -203,14 +219,42 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return groupEntries(this.planEntries, { today: this.today, start: this.start });
         },
 
+        /** «7.12. – 13.12.» */
         get windowLabel() {
             const days = this.groups.days;
 
-            return `${this.dayDate(days[0].date)} – ${this.dayDate(days.at(-1).date)}`;
+            return `${this.shortDay(days[0].date)} – ${this.shortDay(days.at(-1).date)}`;
         },
 
+        /** The shown week is the current one. */
+        get thisWeek() {
+            return this.start === weekStart(this.today);
+        },
+
+        /** ‹ › by whole weeks; 0 = back to the current week. */
         moveWindow(weeks) {
-            this.start = weeks === 0 ? this.today : addDays(this.start, weeks * 7);
+            this.start = weeks === 0 ? weekStart(this.today) : addDays(weekStart(this.start), weeks * 7);
+        },
+
+        /** «7.12.» */
+        shortDay(ymd) {
+            const [year, month, day] = ymd.split('-').map(Number);
+
+            return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { day: 'numeric', month: 'numeric', timeZone: 'UTC' });
+        },
+
+        /** «Sa» */
+        weekdayShort(ymd) {
+            const [year, month, day] = ymd.split('-').map(Number);
+
+            return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { weekday: 'short', timeZone: 'UTC' });
+        },
+
+        /** Entries of a meal of a day card, without the ones waiting for their undo. */
+        mealEntries(day, meal) {
+            const undo = Alpine.store('undo');
+
+            return day.meals[meal].filter((entry) => !undo.hidden(entry.id));
         },
 
         mealLabel(meal) {

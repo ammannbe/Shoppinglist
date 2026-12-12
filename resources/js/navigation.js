@@ -32,8 +32,14 @@ export function tabOfHash(hash) {
     return view === '' ? 'lists' : TABS.find((entry) => entry.tab === view)?.tab ?? null;
 }
 
-// Sub pages of the settings: the settings keep where they were opened from.
-const SETTINGS_PAGES = ['products', 'units', 'stores', 'categories', 'install', 'offers'];
+// Sub pages of the settings: the settings keep where they were opened from. `offer-settings` («Aktionen»,
+// also opened from the planner) is the parent of the offers page `offers`.
+const SETTINGS_PAGES = ['products', 'units', 'stores', 'categories', 'install', 'offer-settings', 'offers'];
+
+/** Former links to a section of the settings that is a sub page now (#/settings/offers → #/offer-settings). */
+export function redirectedHash(hash) {
+    return /^#\/settings\/offers(\/|$)/.test(hash ?? '') ? '#/offer-settings' : null;
+}
 
 /**
  * Where the back button of the settings leads after opening them from `from` (hash): a list, the
@@ -49,13 +55,14 @@ export function settingsBackFrom(from, current = '#/') {
 }
 
 /**
- * Up in the structure (header back button): sub pages (also the offers) → settings, settings → where
- * they were opened from, a place of the Vorrat → the Vorrat, others → lists.
+ * Up in the structure (header back button): the offers page → the offer settings («Aktionen»), sub pages →
+ * settings, settings → where they were opened from, a place of the Vorrat → the Vorrat, others → lists.
  *
  * @param {string} view route.view
  * @param {{ settingsBack?: string, pantryList?: boolean }} context
  */
 export function backLinkFor(view, { settingsBack = '#/', pantryList = false } = {}) {
+    if (view === 'offers') return '#/offer-settings';
     if (SETTINGS_PAGES.includes(view)) return '#/settings';
     if (view === 'settings') return settingsBack;
     if (view === 'list' && pantryList) return '#/pantry';

@@ -2,7 +2,8 @@
     Vorrat (#/pantry, resources/js/pantry-area.js): every pantry list is a place («Ort», e.g. fridge,
     freezer) shown as a section with its open items (check = used up), a quick entry, the used up
     items (collapsed, "Restock" in the row actions) and a search over all places. The name opens the
-    place as list page (#/list/<id>: rename, share, sort, delete). Item rows, the edit dialog, undo and
+    place as list page (#/list/<id>: rename, share, sort, delete); «…» next to it has the list actions
+    (edit, share, delete or leave; the only share entry of a place besides its list page). Item rows, the edit dialog, undo and
     photos are the shared ones of the app shell. «Aus Foto erfassen» (AI assistant only) reads photos and
     saves the recognized items into a place. The dialogs (restock, place for the photos) live outside the
     page section, the restock dialog is also opened from the list page.
@@ -33,15 +34,24 @@
 
         <template x-for="section in pantrySections" :key="section.place.id">
             <section class="space-y-2" :aria-label="section.place.name">
-                {{-- Name and count; opens the place (list page) --}}
-                <a :href="`#/list/${section.place.id}`" class="flex min-w-0 items-center gap-2 py-1">
-                    <span class="min-w-0 truncate text-lg font-semibold" x-text="section.place.name"></span>
-                    <span class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-sm tabular-nums text-stone-600" x-text="section.openCount"
-                        :aria-label="$t(':count open', { count: section.openCount })"></span>
-                    <span x-show="section.place.is_owner === false || section.place.members?.length || section.place.households?.length"
-                        class="min-w-0 truncate text-xs text-stone-500" x-text="$t('Shared')"></span>
-                    <svg viewBox="0 0 24 24" class="ml-auto size-5 shrink-0 text-stone-400" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </a>
+                {{-- Name and count; opens the place (list page). «…»: edit, share (owner), delete or leave (listActions) --}}
+                <div class="flex items-center gap-1">
+                    <a :href="`#/list/${section.place.id}`" class="flex min-w-0 flex-1 items-center gap-2 py-1">
+                        <span class="min-w-0 truncate text-lg font-semibold" x-text="section.place.name"></span>
+                        <span class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-sm tabular-nums text-stone-600" x-text="section.openCount"
+                            :aria-label="$t(':count open', { count: section.openCount })"></span>
+                        <svg viewBox="0 0 24 24" class="ml-auto size-5 shrink-0 text-stone-400" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </a>
+                    <button type="button" class="icon-button shrink-0 text-stone-500" @click="openMenu($el, listActions(section.place))"
+                        :aria-label="$t('Actions for :name', { name: section.place.name })" :title="$t('More')">
+                        <svg viewBox="0 0 24 24" class="size-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                    </button>
+                </div>
+                {{-- Shared: by whom (members) or with whom (owner); own line, the name keeps the space --}}
+                <p x-show="section.place.is_owner === false || section.place.members?.length || section.place.households?.length"
+                    class="-mt-2 truncate text-xs text-stone-500" x-text="section.place.is_owner === false
+                        ? $t('Shared by :email', { email: section.place.owner_email ?? '' })
+                        : $t('Shared with :emails', { emails: [...(section.place.households ?? []).map((household) => household.name), ...(section.place.members ?? [])].join(', ') })"></p>
 
                 {{-- Quick entry into this place (suggestions like the list page, no shop) --}}
                 <form x-show="!pantrySearching" @submit.prevent="addToPlace(section.place)" class="flex gap-2">

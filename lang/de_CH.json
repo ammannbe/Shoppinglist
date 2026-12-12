@@ -908,7 +908,7 @@
     "Bookmarked in “:name”": "In «:name» vorgemerkt",
     "Breakfast": "zMorge",
     "Lunch": "zMittag",
-    "Dinner": "zAbig",
+    "Dinner": "zNacht",
     "Day": "Tag",
     "Delete week plan": "Wochenplan löschen",
     "Delete the week plan “:name” for all members?": "Wochenplan «:name» für alle Mitglieder löschen?",
@@ -995,5 +995,9 @@
     "no pork": "ohne Schweinefleisch",
     "quick": "schnell",
     "vegan": "vegan",
-    "vegetarian": "vegetarisch"
+    "vegetarian": "vegetarisch",
+    "Pantry place shared": "Vorrats-Ort geteilt",
+    ":email shared the pantry place \":list\" with you.": ":email hat den Ort «:list» im Vorrat mit dir geteilt.",
+    "Actions for :name": "Menü für «:name»",
+    "Shops and region the week planner takes offers from": "Läden und Region für die Aktionen im Wochenplaner"
 }

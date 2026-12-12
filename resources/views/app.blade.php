@@ -33,7 +33,8 @@
                 <span x-show="route.view === 'settings'" class="block truncate" x-text="$t('Settings')"></span>
                 <span x-show="route.view === 'install'" class="block truncate" x-text="$t('Install app')"></span>
                 <span x-show="route.view === 'planner' && !showTabs" class="block truncate" x-text="$t('Week planner')"></span>
-                <span x-show="route.view === 'offers'" class="block truncate" x-text="$t('Offers')"></span>
+                <span x-show="route.view === 'offers'" class="block truncate" x-text="$t('All offers')"></span>
+                <span x-show="route.view === 'offer-settings'" class="block truncate" x-text="$t('Offers')"></span>
                 <span x-show="route.view === 'recipes' && !showTabs" class="block truncate" x-text="$t('Recipes')"></span>
                 <span x-show="route.view === 'products'" class="block truncate" x-text="$t('Products')"></span>
                 <span x-show="route.view === 'units'" class="block truncate" x-text="$t('Units')"></span>
@@ -83,6 +84,14 @@
                 <span x-show="$store.announcements.unread" class="absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-red-600 px-1 text-[0.65rem] leading-4 font-semibold text-white"
                     x-text="$store.announcements.unread > 9 ? '9+' : $store.announcements.unread" aria-hidden="true"></span>
             </a>
+
+            {{-- Actions of the open list (edit, share, delete or leave; listActions): places of the Vorrat are not on the
+                 lists overview, so their list page needs the share entry too --}}
+            <template x-if="route.view === 'list' && list">
+                <button type="button" class="icon-button" @click="openMenu($el, listActions(list))" :aria-label="$t('Actions for :name', { name: list.name })" :title="$t('More')">
+                    <svg viewBox="0 0 24 24" class="size-6" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                </button>
+            </template>
 
             <a href="#/settings" x-show="tab || route.view === 'list'" class="icon-button" :aria-label="$t('Settings')">
                 <svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10.3 4.3c.4-1.7 3-1.7 3.4 0a1.7 1.7 0 0 0 2.6 1.1c1.5-.9 3.3.8 2.4 2.4a1.7 1.7 0 0 0 1 2.5c1.8.4 1.8 3 0 3.4a1.7 1.7 0 0 0-1 2.6c.9 1.5-.9 3.3-2.4 2.4a1.7 1.7 0 0 0-2.6 1c-.4 1.8-3 1.8-3.4 0a1.7 1.7 0 0 0-2.5-1c-1.6.9-3.3-.9-2.4-2.4a1.7 1.7 0 0 0-1.1-2.6c-1.7-.4-1.7-3 0-3.4a1.7 1.7 0 0 0 1.1-2.5c-.9-1.6.8-3.3 2.4-2.4a1.7 1.7 0 0 0 2.5-1.1z"/><circle cx="12" cy="12" r="3"/></svg>

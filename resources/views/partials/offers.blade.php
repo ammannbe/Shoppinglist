@@ -41,7 +41,7 @@
     <p x-show="regionHint.length" x-cloak class="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <span x-text="$t('Offers of all regions are shown for :shops.', { shops: regionHint.join(', ') })"></span>
         <span x-text="$t('The week planner only uses the national ones until you choose your region.')"></span>
-        <a href="#/settings" class="underline" x-text="$t('Choose your region')"></a>
+        <a href="#/offer-settings" class="underline" x-text="$t('Choose your region')"></a>
     </p>
 
     <p x-show="loaded && !shown.length" class="py-6 text-center text-stone-500" x-text="offers.length ? $t('No offers found.') : $t('No offers yet.')"></p>

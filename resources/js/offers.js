@@ -265,8 +265,8 @@ export function offersPool({ storeLabel }) {
 }
 
 /**
- * Settings section «Offers»: which shops the week planner uses (on/off per shop), the region of
- * regional shops and a link to #/offers. Counts come from GET /offers/summary (needs a connection);
+ * Settings sub page «Offers» (#/offer-settings): which shops the week planner uses (on/off per shop), the
+ * region of regional shops and a link to #/offers. Counts come from GET /offers/summary (needs a connection);
  * the choices are preferences (offline: sent later).
  *
  * @param {object} options
@@ -278,7 +278,7 @@ export function offerSettings({ storeLabel }) {
         summary: null,
 
         init() {
-            const opened = () => location.hash.startsWith('#/settings') && Alpine.store('sync').user && this.load();
+            const opened = () => location.hash.startsWith('#/offer-settings') && Alpine.store('sync').user && this.load();
             window.addEventListener('hashchange', opened);
             opened();
         },
