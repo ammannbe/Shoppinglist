@@ -1,5 +1,7 @@
 import Alpine from 'alpinejs';
+import { createApi, HttpError } from './api.js';
 import { mergedAmount, parseItemInput, sameName } from './helpers.js';
+import { prepareForAi } from './image.js';
 import {
     openPantryItems, pantryItemsToSave, pantryLists, placeSections, placeTarget, restockItem, restockTarget, shoppingLists,
 } from './pantry.js';
@@ -7,18 +9,19 @@ import {
 // Vorrat area (#/pantry, partials/pantry.blade.php): all places (pantry lists) on one page with
 // their open items, a quick entry per place, used up items (collapsed) with "Restock", a search
 // over all places and new places. A place opens as list page (#/list/<id>) for renaming, sharing,
-// sorting and deleting. Also owns the pantry actions used elsewhere: "Restock" from a row of a place
-// (event `pantry-restock`) and "Save to pantry" of the week planner (event `pantry-save`), each
-// with its dialog. Reads and writes the local database only (works offline).
+// sorting and deleting. Also owns "Restock" from a row of a place (event `pantry-restock`, also used on
+// the list page) with its dialog, and «Aus Foto erfassen» (AI assistant only): photos of the fridge or
+// pantry are read by POST /planner/pantry and the recognized items saved into a place (dialog unless
+// there is exactly one). Reads and writes the local database only (works offline), except the photos.
 
 // Shopping list a pantry item was last restocked to (device only): used without asking.
 const RESTOCK_LIST_KEY = 'shoppinglist.restock-list';
-// Place the planner saved into last (device only): used without asking.
+// Place photos were saved into last (device only): the choice of the dialog starts there.
 const PLACE_KEY = 'shoppinglist.pantry-place';
 const RESTOCK_EVENT = 'pantry-restock';
-const SAVE_EVENT = 'pantry-save';
+const api = createApi();
 
-/** Open items of all places (planner "Take from pantry"), without rows waiting for undo. */
+/** Open items of all places (the planner considers them), without rows waiting for undo. */
 export function currentPantryItems() {
     const undo = Alpine.store('undo');
     const { lists, items } = Alpine.store('data');
@@ -29,12 +32,6 @@ export function currentPantryItems() {
 /** "Restock" of a pantry item (row action, list page or Vorrat). */
 export function requestRestock(item) {
     window.dispatchEvent(new CustomEvent(RESTOCK_EVENT, { detail: { item: { ...item } } }));
-}
-
-/** Planner "Save to pantry": `entries` ({ name, amount }) into the last used place, otherwise asks. */
-export function requestPantrySave(entries) {
-    const plain = entries.map(({ name, amount }) => ({ name: String(name ?? ''), amount: amount ?? null }));
-    window.dispatchEvent(new CustomEvent(SAVE_EVENT, { detail: { entries: plain } }));
 }
 
 /**
@@ -60,17 +57,25 @@ export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeI
         usedShown: {},
         // Pantry item to restock when the shopping list has to be picked or created (dialog).
         restocking: null,
-        // Planner entries waiting for a place (dialog) and the name of a new one.
+        // Recognized entries waiting for a place (dialog) and the name of a new one.
         pantrySaving: null,
         newSavePlace: '',
+        // «Aus Foto erfassen»: reading the photos (POST /planner/pantry) and its error.
+        photoBusy: false,
+        photoError: null,
 
         init() {
             window.addEventListener(RESTOCK_EVENT, (event) => this.restock(event.detail.item));
-            window.addEventListener(SAVE_EVENT, (event) => this.saveToPlace(event.detail.entries));
         },
 
         get places() {
             return pantryLists(lists());
+        },
+        /** Places of the save dialog: the one used last first. */
+        get savePlaces() {
+            const last = localStorage.getItem(PLACE_KEY);
+
+            return [...this.places].sort((a, b) => (b.id === last) - (a.id === last));
         },
         get pantrySections() {
             return placeSections(this.places, itemsOf, this.pantrySearch);
@@ -159,13 +164,47 @@ export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeI
             }, copyId && (() => removeItems([copyId])));
         },
 
-        // ---- week planner "Save to pantry": into the last used place, the only one, or a chosen/new one
+        // ---- «Aus Foto erfassen»: the AI reads the photos, the items go into a place
 
-        saveToPlace(entries) {
+        /** Photos of the fridge, freezer or pantry (max. 6): the recognized items are saved into a place. */
+        async readPhotos(event) {
+            const files = [...event.target.files].slice(0, 6);
+            event.target.value = '';
+            if (!files.length || this.photoBusy) return;
+            this.photoError = null;
+            if (!navigator.onLine) {
+                this.photoError = this.$t('This needs an internet connection.');
+                return;
+            }
+            this.photoBusy = true;
+            try {
+                const form = new FormData();
+                for (const file of files) form.append('photos[]', await prepareForAi(file), file.name);
+                const { items } = await api.post('/planner/pantry', form);
+                if (!items?.length) {
+                    this.photoError = this.$t('Nothing recognized on the photos.');
+                    return;
+                }
+                this.saveToPlace(items, { ask: true });
+            } catch (error) {
+                this.photoError = error instanceof HttpError
+                    ? (error.status === 429 ? this.$t('Too many requests. Please try again later.') : error.body?.message ?? error.message)
+                    : this.$t('This needs an internet connection.');
+            } finally {
+                this.photoBusy = false;
+            }
+        },
+
+        /**
+         * Entries into a place: the only one directly; otherwise (or without one) the dialog to pick one,
+         * the last used one first, or to name a new one. `ask` false: also the last used one directly.
+         */
+        saveToPlace(entries, { ask = false } = {}) {
             if (!entries?.length) return;
-            const target = placeTarget(this.places, localStorage.getItem(PLACE_KEY));
-            if (target.action === 'add') return this.saveInto(target.list.id, entries);
-            this.pantrySaving = entries;
+            const plain = entries.map(({ name, amount }) => ({ name: String(name ?? ''), amount: amount ?? null }));
+            const target = placeTarget(this.places, ask ? null : localStorage.getItem(PLACE_KEY));
+            if (target.action === 'add') return this.saveInto(target.list.id, plain);
+            this.pantrySaving = plain;
             this.newSavePlace = '';
             this.$nextTick(() => this.$refs.placeDialog.showModal());
         },

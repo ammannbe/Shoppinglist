@@ -31,7 +31,14 @@ class PreferenceController extends Controller
         'offer_shops_off' => [],
         // Single offers (ids) the week planner leaves out; expired and deleted ones are pruned on saving.
         'offers_excluded' => [],
+        // Options of the week planner page, overridden in place: persons, count, ideas («Auch neue KI-Ideen»),
+        // wishes (WISHES keys) + wish_text, use_offers/use_pantry («Berücksichtigen»), household_size (the size
+        // the persons were set with: a plan shared with another household size starts with that size again).
+        'planner' => [],
     ];
+
+    /** Wish chips of the week planner (labels translated on the client, sent to the AI as text). */
+    public const WISHES = ['vegetarian', 'vegan', 'quick', 'no_fish', 'no_pork', 'child_friendly', 'light'];
 
     public const COUNTRIES = ['CH', 'DE', 'AT'];
 
@@ -56,6 +63,16 @@ class PreferenceController extends Controller
             'offer_shops_off.*' => ['string', 'distinct', 'max:255'],
             'offers_excluded' => ['sometimes', 'array', 'max:'.(OfferSelection::EXCLUDED_LIMIT * 2)],
             'offers_excluded.*' => ['uuid'],
+            'planner' => ['sometimes', 'array:persons,count,ideas,wishes,wish_text,use_offers,use_pantry,household_size'],
+            'planner.persons' => ['sometimes', 'integer', 'min:1', 'max:20'],
+            'planner.count' => ['sometimes', 'integer', 'min:1', 'max:10'],
+            'planner.ideas' => ['sometimes', 'boolean'],
+            'planner.wishes' => ['sometimes', 'array', 'max:'.count(self::WISHES)],
+            'planner.wishes.*' => ['string', 'distinct', Rule::in(self::WISHES)],
+            'planner.wish_text' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'planner.use_offers' => ['sometimes', 'boolean'],
+            'planner.use_pantry' => ['sometimes', 'boolean'],
+            'planner.household_size' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100'],
         ]);
         if (isset($validated['offers_excluded'])) {
             $validated['offers_excluded'] = OfferSelection::pruneExcluded($request->user(), $validated['offers_excluded']);

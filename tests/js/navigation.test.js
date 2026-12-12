@@ -37,7 +37,8 @@ describe('back structure', () => {
         expect(backLinkFor('list', { pantryList: false })).toBe('#/');
         expect(backLinkFor('planner')).toBe('#/');
         expect(backLinkFor('news')).toBe('#/');
-        expect(backLinkFor('offers')).toBe('#/planner/offers');
+        // The offers are managed in the settings (planner redesign): back goes there.
+        expect(backLinkFor('offers')).toBe('#/settings');
         expect(backLinkFor('categories')).toBe('#/settings');
         expect(backLinkFor('settings', { settingsBack: '#/pantry' })).toBe('#/pantry');
     });
@@ -48,6 +49,10 @@ describe('back structure', () => {
         expect(settingsBackFrom('#/products', '#/pantry')).toBe('#/pantry');
         expect(settingsBackFrom('#/install', '#/list/x')).toBe('#/list/x');
         expect(settingsBackFrom('#/planner/offers', '#/pantry')).toBe('#/');
+        // Opened from the planner («Aktionen verwalten»): back to it; from the offers page or another section: unchanged.
+        expect(settingsBackFrom('#/planner', '#/')).toBe('#/planner');
+        expect(settingsBackFrom('#/offers', '#/planner')).toBe('#/planner');
+        expect(settingsBackFrom('#/settings/offers', '#/planner')).toBe('#/planner');
         expect(settingsBackFrom('#/', '#/list/x')).toBe('#/');
     });
 });

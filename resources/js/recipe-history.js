@@ -26,7 +26,7 @@ import { servingsCheck } from './servings-check.js';
 const api = createApi();
 // The user's saved recipes as last loaded (GET /planned-recipes), removed with the local data.
 const CACHE_KEY = 'shoppinglist.recipes';
-// Shopping list entries were last put on (device only), shared with the planner's plan sheet later.
+// Shopping list entries were last put on (device only), shared with the planner's plan sheet.
 const LIST_KEY = 'shoppinglist.planner-list';
 
 export function clearRecipeCache() {

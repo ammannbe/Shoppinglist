@@ -3,14 +3,26 @@
     freezer) shown as a section with its open items (check = used up), a quick entry, the used up
     items (collapsed, "Restock" in the row actions) and a search over all places. The name opens the
     place as list page (#/list/<id>: rename, share, sort, delete). Item rows, the edit dialog, undo and
-    photos are the shared ones of the app shell. The dialogs (restock, place for the planner's "Save to
-    pantry") live outside the page section, they are also opened from the list page and the planner.
+    photos are the shared ones of the app shell. «Aus Foto erfassen» (AI assistant only) reads photos and
+    saves the recognized items into a place. The dialogs (restock, place for the photos) live outside the
+    page section, the restock dialog is also opened from the list page.
 --}}
 <div x-data="pantryArea({
     lists: () => lists, itemsOf: (id) => itemsOf(id), units: () => unitNames,
     addItem: (listId, fields) => insertItemInto(listId, fields), updateItem: (id, patch) => patchItem(id, patch),
     removeItems: (ids) => removeItems(ids), createList: (name, kind) => insertList(name, kind) })">
     <section x-show="route.view === 'pantry'" class="space-y-6">
+        {{-- «Aus Foto erfassen» (AI assistant): photos of the fridge, freezer or pantry, the recognized items go into a place --}}
+        <div x-show="$store.sync.user?.assistant" class="space-y-2">
+            <label class="button-secondary inline-flex cursor-pointer items-center gap-2" :class="photoBusy && 'pointer-events-none opacity-50'" :title="$t('Photos of the fridge, freezer or pantry')">
+                <input type="file" accept="image/*" multiple class="sr-only" :disabled="photoBusy" @change="readPhotos($event)">
+                <x-spinner x-show="photoBusy" />
+                <span x-text="photoBusy ? $t('Looking at the photos …') : $t('Capture from photo')"></span>
+            </label>
+            <p x-show="photoBusy" class="text-sm text-stone-500" x-text="$t('This can take up to 2 minutes, keep the app open.')"></p>
+            <p x-show="photoError" class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert" x-text="photoError"></p>
+        </div>
+
         <div x-show="places.length" class="space-y-2">
             <p class="text-sm text-stone-500" x-text="$t('What you have at home, by place. Tick an item when it is used up.')"></p>
             <input x-model="pantrySearch" type="search" class="field w-full" autocomplete="off" :placeholder="$t('Search the pantry')" :aria-label="$t('Search the pantry')">
@@ -115,13 +127,14 @@
         </template>
     </dialog>
 
-    {{-- Week planner "Save to pantry": no last used place and not exactly one: pick a place or name a new one --}}
+    {{-- Items recognized on photos: not exactly one place: pick a place (the last used one first) or name a new one --}}
     <dialog x-ref="placeDialog" class="dialog" @close="pantrySaving = null">
         <template x-if="pantrySaving">
             <div class="space-y-4">
                 <h2 class="font-semibold" x-text="$t('Save into which place?')"></h2>
+                <p class="text-sm text-stone-600" x-text="$t(':count recognized: :names', { count: pantrySaving.length, names: pantrySaving.map((entry) => entry.name).join(', ') })"></p>
                 <ul x-show="places.length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200">
-                    <template x-for="place in places" :key="place.id">
+                    <template x-for="place in savePlaces" :key="place.id">
                         <li><button type="button" class="block w-full truncate px-4 py-3 text-left hover:bg-stone-50" @click="saveInto(place.id)" x-text="place.name"></button></li>
                     </template>
                 </ul>

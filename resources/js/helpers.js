@@ -106,7 +106,7 @@ export function normalizeName(name) {
 }
 
 /**
- * Whether an offer matches a search (offers page, planner step 1): every word of the search is
+ * Whether an offer matches a search (offers page): every word of the search is
  * found in its name or brand, case and accents ignored. An empty search matches all.
  */
 export function offerMatches(offer, query) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     activePlan, addDays, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, inHistory,
-    linkKey, listAddedChanges, localDate, normalizePersons, openEntryOf, personsDefault, plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, scheduleChanges,
+    householdSize, linkKey, listAddedChanges, localDate, normalizePersons, openEntryOf, personsDefault, plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, scheduleChanges,
     sortPlans, unscheduleChanges, windowDays,
 } from '../../resources/js/meal-plan.js';
 
@@ -69,6 +69,14 @@ describe('persons default', () => {
         expect(normalizePersons('2.6')).toBe(3);
         expect(normalizePersons(0)).toBe(null);
         expect(normalizePersons(500)).toBe(100);
+    });
+
+    it('knows the household size of a plan (the planner\'s persons default), null without a household', () => {
+        const plan = { household_size: null, households: [{ id: 'h1' }, { id: 'h2' }] };
+        expect(householdSize({ plan, households: [{ id: 'h1', members: 2 }, { id: 'h2', members: 5 }] })).toBe(5);
+        expect(householdSize({ plan: { household_size: 3 } })).toBe(3);
+        expect(householdSize({ plan: { households: [] }, households: [{ id: 'h1', members: 4 }] })).toBeNull();
+        expect(householdSize()).toBeNull();
     });
 });
 

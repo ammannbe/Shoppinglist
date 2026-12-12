@@ -51,6 +51,14 @@ html.row-held body {
         @apply flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent;
     }
 
+    /* Toggle chips (week planner: offers/Vorrat, wishes): `aria-pressed` gives the state. */
+    .chip {
+        @apply inline-flex min-h-10 items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3 py-1 text-sm text-stone-700 hover:bg-stone-50;
+    }
+    .chip[aria-pressed='true'] {
+        @apply border-emerald-700 bg-emerald-50 font-medium text-emerald-900 hover:bg-emerald-100;
+    }
+
     .icon-button {
         @apply -m-1 grid size-10 shrink-0 place-items-center rounded-full text-stone-700 hover:bg-stone-100;
     }

@@ -1,7 +1,7 @@
 import Alpine from 'alpinejs';
 import { uuid7 } from './helpers.js';
 import {
-    activePlan, capSnapshot, entryOfKey, listAddedChanges, localDate, nextEntryPosition, openEntryOf, personsDefault, recipeSnapshot, sortPlans,
+    activePlan, capSnapshot, householdSize, nextEntryPosition, openEntryOf, personsDefault, recipeSnapshot, sortPlans,
 } from './meal-plan.js';
 
 // Recipe week plan on the device (RxDB `mealplans` + `mealentries`, synced in the background): the active
@@ -68,6 +68,11 @@ export function planEntries(planId) {
 /** Persons default of a new entry in the plan. */
 export function defaultPersons(plan = currentPlan()) {
     return personsDefault({ plan, households: Alpine.store('sync').user?.households ?? [], lastUsed: localStorage.getItem(PERSONS_KEY) });
+}
+
+/** Household size of the plan (largest household it is shared with), null when not shared with one. */
+export function planHouseholdSize(plan = currentPlan()) {
+    return householdSize({ plan, households: Alpine.store('sync').user?.households ?? [] });
 }
 
 export function rememberPersons(persons) {
@@ -150,32 +155,20 @@ export async function removeEntry(id) {
     await (await db.mealentries.findOne(id).exec())?.remove();
 }
 
-// ---- the planner (wizard) keeps the plan in line
+// ---- the planner (plan sheet) writes into the plan
 
-/**
- * «Plan» in the planner: the recipe (saved by POST /planned-recipes) becomes a saved entry of the active
- * plan, or updates the entry it has already (same saved recipe or planner key).
- *
- * @param {object} recipe saved recipe (id = planned_recipes id, key = planner key)
- * @param {string} defaultName name of a first plan created on the way
- */
-export async function saveRecipeEntry(recipe, defaultName) {
-    const plan = await ensurePlan(defaultName);
-    const existing = openEntryOf(entries(), plan.id, recipe);
-    const snapshot = recipeSnapshot(recipe, recipe.id ?? null);
-    if (existing) {
-        await patchEntry(existing.id, { title: recipe.name, recipe: { ...existing.recipe, ...snapshot } });
-
-        return existing.id;
-    }
-
-    return insertEntry(plan.id, { kind: 'recipe', title: recipe.name, persons: Math.round(Number(recipe.servings)) || defaultPersons(plan), recipe: snapshot });
+/** Open (saved or scheduled) entry of a planner recipe in the plan: same saved recipe or same planner key. */
+export function openRecipeEntry(planId, recipe) {
+    return openEntryOf(entries(), planId, recipe);
 }
 
-/** ✕ (unplan) in the planner: the entry leaves the plan. */
-export async function removeRecipeEntry(recipe) {
-    const entry = recipe.entryId ? entries().find((each) => each.id === recipe.entryId) : openEntryOf(entries(), currentPlan()?.id, recipe);
-    if (entry) await removeEntry(entry.id);
+/**
+ * Plan sheet of the planner: writes the recipe's entry (`id`: the open entry of the recipe, patched, or a
+ * new one) with the outcome of the sheet (planner-state.js sheetOutcome).
+ */
+export async function writeRecipeEntry(planId, id, fields) {
+    if (entries().some((entry) => entry.id === id)) await patchEntry(id, fields);
+    else await insertEntry(planId, { ...fields, id });
 }
 
 /**
@@ -193,28 +186,5 @@ export async function updateRecipeEntries(recipe) {
             changes.persons = Math.min(100, Math.max(1, Math.round(Number(recipe.servings))));
         }
         if (JSON.stringify(changes.recipe) !== JSON.stringify(entry.recipe) || changes.persons) await patchEntry(entry.id, changes);
-    }
-}
-
-/**
- * The planner's items were added to a list: the entries the recipes came from are on a list now (done,
- * or scheduled + list_added_at with a day). `built`: the planner's builtRecipes ({ key, entry }).
- */
-export async function markEntriesOnList(built, at = Date.now()) {
-    const today = localDate();
-    const all = entries();
-    for (const recipe of built ?? []) {
-        const entry = (recipe.entry && all.find((each) => each.id === recipe.entry)) || (recipe.key && entryOfKey(all.filter((each) => each.state !== 'done'), recipe.key));
-        if (!entry || entry.state === 'done' || entry.list_added_at) continue;
-        await patchEntry(entry.id, listAddedChanges(entry, at, today));
-    }
-}
-
-/** Entries built into items get the saved recipe's id they had not yet (so the item links resolve to them). */
-export async function linkSavedRecipes(built) {
-    const all = entries();
-    for (const recipe of built ?? []) {
-        const entry = recipe.entry && all.find((each) => each.id === recipe.entry);
-        if (entry && recipe.key && !entry.recipe?.key) await patchEntry(entry.id, { recipe: { ...entry.recipe, key: recipe.key } });
     }
 }
