@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     activePlan, addDays, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, inHistory,
-    householdSize, linkKey, listAddedChanges, localDate, normalizePersons, openEntryOf, personsDefault, plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, scheduleChanges,
+    householdSize, isOpenEntry, linkKey, listAddedChanges, localDate, localOnly, movedWindow, normalizePersons, openEntryOf, personsDefault, plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, scheduleChanges, snapshotBytes,
     sortPlans, unscheduleChanges, windowDays,
 } from '../../resources/js/meal-plan.js';
 
@@ -150,9 +150,31 @@ describe('recipes and entries', () => {
         const planned = plannedOfPlan(entries, 'p', [{ id: 'r1', draft_url: 'https://draft', instructions: 'Neu' }]);
         expect(planned.map((recipe) => recipe.entryId)).toEqual(['b', 'a']);
         expect(planned[1]).toMatchObject({ id: 'r1', key: 'idea-a', draft_url: 'https://draft', instructions: 'Neu', planned: true });
-        expect(openEntryOf(entries, 'p', { id: 'r2' }).id).toBe('b');
-        expect(openEntryOf(entries, 'p', { key: 'idea-a' }).id).toBe('a');
-        expect(openEntryOf(entries, 'p', { id: 'r4' })).toBe(null);
+        expect(openEntryOf(entries, 'p', { id: 'r2' }, '2026-12-12').id).toBe('b');
+        expect(openEntryOf(entries, 'p', { key: 'idea-a' }, '2026-12-12').id).toBe('a');
+        expect(openEntryOf(entries, 'p', { id: 'r4' }, '2026-12-12')).toBe(null);
+    });
+
+    it('plans a recipe again as a new entry unless it is bookmarked or scheduled from today on and not on a list', () => {
+        const recipe = { key: 'r1', suggestion_key: 'idea-a' };
+        const today = '2026-12-12';
+        const open = [
+            entry({ id: 'saved', recipe }),
+            entry({ id: 'today', state: 'scheduled', date: today, meal: 'dinner', recipe }),
+            entry({ id: 'later', state: 'scheduled', date: '2026-12-14', meal: 'lunch', recipe }),
+        ];
+        const closed = [
+            entry({ id: 'listed', state: 'scheduled', date: '2026-12-14', meal: 'dinner', list_added_at: 5, recipe }),
+            entry({ id: 'past', state: 'scheduled', date: '2026-12-11', meal: 'dinner', recipe }),
+            entry({ id: 'done', state: 'done', date: '2026-12-10', recipe }),
+            entry({ id: 'undated', state: 'scheduled', date: null, recipe }),
+        ];
+        expect(open.every((each) => isOpenEntry(each, today))).toBe(true);
+        expect(closed.some((each) => isOpenEntry(each, today))).toBe(false);
+        // Re-planning a favourite never moves an entry on a list, of a past day or done.
+        expect(openEntryOf(closed, 'p', { id: 'r1' }, today)).toBe(null);
+        expect(openEntryOf(closed, 'p', { key: 'idea-a' }, today)).toBe(null);
+        expect(openEntryOf([...closed, open[2]], 'p', { id: 'r1' }, today).id).toBe('later');
     });
 
     it('scales the ingredients to the persons', () => {
@@ -162,7 +184,37 @@ describe('recipes and entries', () => {
     });
 });
 
+describe('snapshot size', () => {
+    it('counts UTF-8 bytes like the server (umlauts twice, slashes unescaped)', () => {
+        expect(snapshotBytes({ a: 'ä/' })).toBe('{"a":"ä/"}'.length + 1);
+        // 20 000 umlauts are 40 000 bytes: over the limit although the string is shorter.
+        const capped = capSnapshot({ source: 'ai', instructions: 'ü'.repeat(20_000), ingredients: [{ name: 'Rüebli' }] });
+        expect(capped.instructions).toBeUndefined();
+        expect(capped.ingredients).toEqual([{ name: 'Rüebli' }]);
+        expect(snapshotBytes(capped)).toBeLessThanOrEqual(RECIPE_MAX_BYTES);
+    });
+});
+
+describe('rolling window', () => {
+    it('moves along after midnight when it started today, a browsed window stays', () => {
+        expect(movedWindow({ today: '2026-12-12', start: '2026-12-12' }, '2026-12-13')).toEqual({ today: '2026-12-13', start: '2026-12-13' });
+        expect(movedWindow({ today: '2026-12-12', start: '2026-12-19' }, '2026-12-13')).toEqual({ today: '2026-12-13', start: '2026-12-19' });
+        // The window of the new day does not show yesterday's entries twice (they are in the history).
+        const { today, start } = movedWindow({ today: '2026-12-12', start: '2026-12-12' }, '2026-12-13');
+        const yesterday = entry({ id: 'y', state: 'scheduled', date: '2026-12-12', meal: 'dinner' });
+        const groups = groupEntries([yesterday], { today, start });
+        expect(groups.history.map((each) => each.id)).toEqual(['y']);
+        expect(groups.days.flatMap((day) => Object.values(day.meals).flat()).map((each) => each.id)).toEqual([]);
+    });
+});
+
 describe('plans', () => {
+    it('knows plans the server never confirmed', () => {
+        expect(localOnly({ id: 'a', updated_at: null })).toBe(true);
+        expect(localOnly({ id: 'a' })).toBe(true);
+        expect(localOnly({ id: 'a', updated_at: '2026-12-12 10:00:00.000' })).toBe(false);
+    });
+
     it('sorts by position and name and keeps the last chosen one', () => {
         const plans = sortPlans([{ id: 'b', name: 'Ferien', position: null }, { id: 'a', name: 'Wochenplan', position: 1 }, { id: 'c', name: 'Arbeit', position: null }]);
         expect(plans.map((plan) => plan.id)).toEqual(['a', 'c', 'b']);

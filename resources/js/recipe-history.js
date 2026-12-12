@@ -4,7 +4,7 @@ import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import {
     againEntry, addDays, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, linkKey, listAddedChanges,
-    localDate, MEAL_LABELS, MEALS, normalizePersons, recipeSnapshot, scheduleChanges, unscheduleChanges, weekday,
+    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, scheduleChanges, unscheduleChanges, weekday,
 } from './meal-plan.js';
 import {
     createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, patchEntry, planEntries, plans, removeEntry, removePlan, renamePlan, updateRecipeEntries,
@@ -76,7 +76,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             const opened = () => {
                 const [, view, key] = location.hash.split('/');
                 if (view !== 'recipes') return;
-                this.today = localDate();
+                this.refreshToday();
                 if (key) {
                     // The dialog gets its own history entry on #/recipes: back closes it, then leaves the tab.
                     this.pending = decodeURIComponent(key);
@@ -92,7 +92,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
                 this.store(known ? this.recipes.map((each) => (each.id === event.detail.id ? event.detail : each)) : [...this.recipes, event.detail]);
             });
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible') this.today = localDate();
+                if (document.visibilityState === 'visible') this.refreshToday();
             });
             // The first plan is created once the device knows the account's plans (synced or offline).
             Alpine.effect(() => {
@@ -101,6 +101,11 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
                 if (ready && location.hash.startsWith('#/recipes')) queueMicrotask(() => this.ensurePlan());
             });
             opened();
+        },
+
+        /** A new day (after midnight): today and a window that started at the old today move along. */
+        refreshToday() {
+            Object.assign(this, movedWindow({ today: this.today, start: this.start }, localDate()));
         },
 
         /** Saved recipes of the server (own details); entries come from the local database. */
@@ -314,7 +319,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             const own = recipe.id && this.recipes.find((each) => each.id === recipe.id);
             if (own && navigator.onLine) {
                 try {
-                    const { recipe: planned } = await api.post(`/planned-recipes/${recipe.id}/plan`, currentSelection());
+                    const { recipe: planned } = await api.post(`/planned-recipes/${recipe.id}/plan`, { ...currentSelection(), meal_entry: false });
                     this.updated(planned);
                 } catch {
                     // The entry is there; the offers it uses stay as they were.

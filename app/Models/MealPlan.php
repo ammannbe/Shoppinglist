@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Ramsey\Uuid\Uuid;
 
 /**
  * Recipe week plan («Rezepte-Wochenplan», Recipes tab): works like a shopping list. The owner shares it by
@@ -28,8 +27,11 @@ class MealPlan extends Model
     /** Name of the plan created on first use (translated on the client). */
     public const DEFAULT_NAME = 'Wochenplan';
 
-    /** Namespace of the first plan's id (firstIdFor). */
-    private const FIRST_ID_NAMESPACE = '6f1d3c52-8a4e-4b7e-9a51-2f0c7d9e4b13';
+    /**
+     * Tolerance after the end of a user's access (seconds): changes of the plan's entries up to then still
+     * reach the user, as deleted documents (the removal touches them right after it, MealEntryResource).
+     */
+    public const ACCESS_END_TOLERANCE = 5;
 
     public function owner(): BelongsTo
     {
@@ -196,11 +198,12 @@ class MealPlan extends Model
 
     /**
      * Plan documents are pulled per sync row, so every change of the plan (name, members, households,
-     * deletion) has to touch all of them, also the deleted ones (removed members get the deletion).
+     * deletion) has to touch them. Only the active ones: a revoked row got its deletion when it was
+     * deleted (soft deletes update it), later changes (name, members) must not reach a former member.
      */
     public function touchForMembers(): void
     {
-        MealPlanMembership::withTrashed()->where('meal_plan_id', $this->id)->touch();
+        MealPlanMembership::where('meal_plan_id', $this->id)->touch();
     }
 
     /**
@@ -213,34 +216,58 @@ class MealPlan extends Model
     }
 
     /**
-     * Id of the user's first plan: the same on the server (firstFor) and on the device (/me
+     * Id of the user's first plan: the same on the server (ownFirstFor) and on the device (/me
      * `meal_plans.first_id`), so a plan created offline on first use and one created by the migration
      * are the same document instead of two «Wochenplan». Null once that plan was deleted (the device
      * then uses a new id, otherwise the deleted plan would come back as conflict again and again).
      */
     public static function firstIdFor(User $user): ?string
     {
-        $id = Uuid::uuid5(self::FIRST_ID_NAMESPACE, 'meal-plan:'.$user->id)->toString();
+        $id = self::derivedFirstId($user);
         $existing = self::withTrashed()->find($id);
 
         return $existing?->trashed() ? null : $id;
     }
 
     /**
-     * The user's first plan (own first, else the oldest shared one), created if the user has none.
+     * The first plan's id of a user, not guessable by others: HMAC-SHA256 of the user id with APP_KEY as
+     * UUID version 8 (devices create plans with UUID v7 ids, so a v8 id is always someone's first plan id).
      */
-    public static function firstFor(User $user): self
+    public static function derivedFirstId(User $user): string
     {
-        $plan = self::whereIn('id', $user->accessibleMealPlanIds())->where('owner_id', $user->id)->orderBy('created_at')->orderBy('id')->first()
-            ?? self::whereIn('id', $user->accessibleMealPlanIds())->orderBy('created_at')->orderBy('id')->first();
+        $bytes = substr(hash_hmac('sha256', 'meal-plan:'.$user->id, (string) config('app.key'), true), 0, 16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0F) | 0x80);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3F) | 0x80);
+        $hex = bin2hex($bytes);
 
-        if ($plan === null) {
-            $plan = new self(['name' => self::DEFAULT_NAME]);
-            $plan->id = self::firstIdFor($user) ?? (string) Str::uuid7();
-            $plan->owner()->associate($user);
-            $plan->save();
-            $plan->addMember($user);
+        return implode('-', [substr($hex, 0, 8), substr($hex, 8, 4), substr($hex, 12, 4), substr($hex, 16, 4), substr($hex, 20)]);
+    }
+
+    /**
+     * A first plan id (UUID v8, derivedFirstId) of another user: nobody may create a plan with it.
+     */
+    public static function isFirstIdOfOther(string $id, User $user): bool
+    {
+        return strtolower($id[14] ?? '') === '8' && strtolower($id) !== self::derivedFirstId($user);
+    }
+
+    /**
+     * The oldest plan the user owns, created («Wochenplan», with the first plan's id) only when the user
+     * never owned one: a user who deleted their plans or only uses shared ones gets none (null), so saved
+     * recipes never go into a plan of others or bring a deleted plan back.
+     */
+    public static function ownFirstFor(User $user): ?self
+    {
+        $plan = self::where('owner_id', $user->id)->orderBy('created_at')->orderBy('id')->first();
+        if ($plan !== null || self::withTrashed()->where('owner_id', $user->id)->exists()) {
+            return $plan;
         }
+
+        $plan = new self(['name' => self::DEFAULT_NAME]);
+        $plan->id = self::firstIdFor($user) ?? (string) Str::uuid7();
+        $plan->owner()->associate($user);
+        $plan->save();
+        $plan->addMember($user);
 
         return $plan;
     }

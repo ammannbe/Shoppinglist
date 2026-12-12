@@ -18,8 +18,15 @@ export const RECIPE_FIELDS = [
     'uses_offers', 'uses_pantry', 'uses_season', 'reason', 'category', 'complexity',
 ];
 
-/** Max. size of a snapshot as JSON, like the server (MealEntry::RECIPE_MAX_BYTES); larger ones lose the preparation first. */
+/** Max. size of a snapshot as JSON in UTF-8 bytes, like the server (MealEntry::RECIPE_MAX_BYTES); larger ones lose the preparation first. */
 export const RECIPE_MAX_BYTES = 32_000;
+
+const encoder = new TextEncoder();
+
+/** Size of a snapshot as JSON in UTF-8 bytes (MealEntry::bytes on the server: umlauts count twice). */
+export function snapshotBytes(snapshot) {
+    return encoder.encode(JSON.stringify(snapshot)).length;
+}
 
 const pad = (number) => String(number).padStart(2, '0');
 
@@ -34,6 +41,17 @@ export function addDays(ymd, days) {
     const date = new Date(Date.UTC(year, month - 1, day + days));
 
     return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+}
+
+/**
+ * The window after `today` changed (tab shown again, app back in front after midnight): a window that
+ * started at the old today moves along, one the user browsed to stays.
+ *
+ * @param {{ today: string, start: string }} current
+ * @param {string} today new local date
+ */
+export function movedWindow({ today: previous, start }, today) {
+    return { today, start: start === previous ? today : start };
 }
 
 /** The days of the window starting at `start`. */
@@ -175,7 +193,7 @@ export function recipeSnapshot(recipe, savedId = recipe.id ?? null) {
 export function capSnapshot(snapshot) {
     const capped = { ...snapshot };
     for (const field of ['instructions', 'ingredients', 'reason']) {
-        if (JSON.stringify(capped).length <= RECIPE_MAX_BYTES) break;
+        if (snapshotBytes(capped) <= RECIPE_MAX_BYTES) break;
         delete capped[field];
     }
 
@@ -245,9 +263,20 @@ function pick(object, fields) {
     return Object.fromEntries(fields.filter((field) => object[field] != null).map((field) => [field, object[field]]));
 }
 
-/** The entry of a planner recipe in the plan (same saved recipe or same planner key), saved or scheduled. */
-export function openEntryOf(entries, planId, recipe) {
-    return entries.find((entry) => entry.meal_plan_id === planId && entry.state !== 'done'
+/**
+ * Open entry: bookmarked, or scheduled for today or later and not on a list yet. Done ones, ones on a
+ * list and the ones of past days (history) are not changed by planning the recipe again.
+ */
+export function isOpenEntry(entry, today) {
+    return entry.state === 'saved' || (entry.state === 'scheduled' && !entry.list_added_at && Boolean(entry.date) && entry.date >= today);
+}
+
+/**
+ * The open entry (isOpenEntry) of a planner recipe in the plan (same saved recipe or same planner key);
+ * null: the recipe gets a new entry.
+ */
+export function openEntryOf(entries, planId, recipe, today = localDate()) {
+    return entries.find((entry) => entry.meal_plan_id === planId && isOpenEntry(entry, today)
         && ((recipe.id && entry.recipe?.key === recipe.id) || (recipe.key && entry.recipe?.suggestion_key === recipe.key))) ?? null;
 }
 
@@ -290,6 +319,11 @@ export function entryServingsChanges(entry, changes) {
     if (recipeChanged) patch.recipe = recipe;
 
     return patch;
+}
+
+/** A plan document the server never sent (created on the device, not confirmed yet): no `updated_at`. */
+export function localOnly(plan) {
+    return !plan?.updated_at;
 }
 
 /** Plans in the order of the switcher: personal position, then name. */

@@ -330,9 +330,18 @@ class AccountManagerHouseholdTest extends TestCase
         // A pending member (no user yet) does not count for the persons default.
         $this->webhook('household.member_removed', $this->snapshot(2, ['sub-owner' => 'admin', 'sub-pending' => 'member']))->assertNoContent();
         $this->assertTrue($planDoc($this->member)['_deleted']);
-        $this->pull($this->member, 'mealentries', $checkpoint)->assertJsonCount(1, 'documents')
-            ->assertJsonPath('documents.0.id', $entryId)->assertJsonPath('documents.0._deleted', true);
+        $this->assertSame('', $planDoc($this->member)['name']);
+        $this->assertArrayNotHasKey('owner_email', $planDoc($this->member));
+        $removed = $this->pull($this->member, 'mealentries', $checkpoint)->assertJsonCount(1, 'documents')
+            ->assertJsonPath('documents.0.id', $entryId)->assertJsonPath('documents.0._deleted', true)
+            ->assertJsonPath('documents.0.title', '')->assertJsonMissingPath('documents.0.creator_email');
+        $this->assertStringNotContainsString('Müesli', $removed->getContent());
         $this->assertSame(1, $planDoc($this->owner)['household_size']);
+
+        // What the owner adds after the removal does not reach the former member.
+        Carbon::setTestNow(now()->addMinute());
+        $this->push($this->owner, 'mealentries', [['newDocumentState' => ['id' => (string) Str::uuid(), 'meal_plan_id' => $planId, 'kind' => 'text', 'title' => 'Geheim']]])->assertExactJson([]);
+        $this->pull($this->member, 'mealentries', $removed->json('checkpoint'))->assertJsonCount(0, 'documents');
 
         $this->webhook('household.member_added', $this->snapshot(3))->assertNoContent();
         $this->assertFalse($planDoc($this->member)['_deleted']);

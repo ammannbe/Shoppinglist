@@ -33,7 +33,10 @@ class MealEntry extends Model
         'uses_offers', 'uses_pantry', 'uses_season', 'reason', 'category', 'complexity',
     ];
 
-    /** Max. size of the snapshot as JSON (bytes); larger ones lose the preparation, then the ingredients. */
+    /**
+     * Max. size of the snapshot as JSON (UTF-8 bytes, unescaped like JSON.stringify, the client measures the
+     * same, meal-plan.js capSnapshot); larger ones lose the preparation, then the ingredients.
+     */
     public const RECIPE_MAX_BYTES = 32_000;
 
     protected $fillable = ['state', 'date', 'meal', 'persons', 'kind', 'title', 'recipe', 'list_added_at', 'position'];
@@ -101,14 +104,58 @@ class MealEntry extends Model
 
         $snapshot = array_intersect_key($recipe, array_flip(self::RECIPE_FIELDS));
         foreach (['instructions', 'ingredients', 'reason'] as $field) {
-            if (strlen((string) json_encode($snapshot)) <= self::RECIPE_MAX_BYTES) {
+            if (self::bytes($snapshot) <= self::RECIPE_MAX_BYTES) {
                 break;
             }
             unset($snapshot[$field]);
         }
 
-        return strlen((string) json_encode($snapshot)) <= self::RECIPE_MAX_BYTES
+        return self::bytes($snapshot) <= self::RECIPE_MAX_BYTES
             ? $snapshot
             : array_intersect_key($snapshot, array_flip(['source', 'recipe_id', 'url', 'key', 'suggestion_key']));
+    }
+
+    /**
+     * Size of a snapshot as JSON in UTF-8 bytes, measured like the client (TextEncoder of JSON.stringify):
+     * umlauts and slashes not escaped.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    public static function bytes(array $snapshot): int
+    {
+        return strlen((string) json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * A saved recipe planned by a client from before the week plan (POST /planned-recipes, «Plan again»):
+     * a `saved` entry in the user's own first plan (MealPlan::ownFirstFor), like the new planner does on
+     * the device, unless an entry of the user's plans has it open already (saved, or scheduled and not on
+     * a list). Null when nothing was created.
+     */
+    public static function bookmark(User $user, PlannedRecipe $recipe): ?self
+    {
+        $open = self::whereIn('meal_plan_id', $user->accessibleMealPlanIds())
+            ->where('recipe_key', $recipe->id)
+            ->where(fn ($query) => $query->where('state', 'saved')
+                ->orWhere(fn ($query) => $query->where('state', 'scheduled')->whereNull('list_added_at')))
+            ->exists();
+        $plan = $open ? null : MealPlan::ownFirstFor($user);
+        if ($plan === null) {
+            return null;
+        }
+
+        $entry = new self([
+            'state' => 'saved',
+            'persons' => $recipe->servings ? max(1, min(100, (int) $recipe->servings)) : null,
+            'kind' => 'recipe',
+            'title' => mb_substr($recipe->name, 0, 255),
+            'recipe' => self::snapshot($recipe->snapshot()),
+            'position' => (float) self::withTrashed()->where('meal_plan_id', $plan->id)->max('position') + 1,
+        ]);
+        $entry->meal_plan_id = $plan->id;
+        $entry->creator()->associate($user);
+        $entry->save();
+
+        return $entry;
     }
 }
