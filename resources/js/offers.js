@@ -1,6 +1,7 @@
 import Alpine from 'alpinejs';
 import { createApi } from './api.js';
 import { offerMatches } from './helpers.js';
+import { offerState, settingsShops, toggleExcluded, toggleShop } from './offer-selection.js';
 import { prepareForAi } from './image.js';
 import { requests } from './requests.js';
 
@@ -145,6 +146,25 @@ export function offersPool({ storeLabel }) {
             return name?.replace(/\s*\(.*\)$/, '') ?? key;
         },
 
+        // ---- what the week planner uses (App\Offers\OfferSelection): exclusions and shops off are preferences
+
+        /** `active`, `excluded`, `shop-off` or `other-region` (offer-selection.js). */
+        stateOf(offer) {
+            const prefs = Alpine.store('prefs');
+
+            return offerState(offer, { excluded: prefs.offers_excluded ?? [], shopsOff: prefs.offer_shops_off ?? [] });
+        },
+
+        shopOff(tag) {
+            return Boolean(tag) && (Alpine.store('prefs').offer_shops_off ?? []).includes(tag);
+        },
+
+        /** Excludes an offer from the planner or includes it again (synced like the other settings). */
+        toggleExcluded(offer) {
+            const prefs = Alpine.store('prefs');
+            prefs.set('offers_excluded', toggleExcluded(prefs.offers_excluded, offer.id));
+        },
+
         /** Shops with offers of several regions shown because the user has not picked one. */
         get regionHint() {
             return this.stores.filter((tag) => this.regionsOf(tag).length && !this.chosenRegion(tag)).map((tag) => this.storeLabel(tag));
@@ -240,6 +260,59 @@ export function offersPool({ storeLabel }) {
                 this.offers = this.offers.filter((each) => each.id !== offer.id);
                 this.$refs.offerDialog?.close();
             });
+        },
+    };
+}
+
+/**
+ * Settings section «Offers»: which shops the week planner uses (on/off per shop), the region of
+ * regional shops and a link to #/offers. Counts come from GET /offers/summary (needs a connection);
+ * the choices are preferences (offline: sent later).
+ *
+ * @param {object} options
+ * @param {(tag: string) => string} options.storeLabel full name of a shop tag
+ */
+export function offerSettings({ storeLabel }) {
+    return {
+        ...requests(),
+        summary: null,
+
+        init() {
+            const opened = () => location.hash.startsWith('#/settings') && Alpine.store('sync').user && this.load();
+            window.addEventListener('hashchange', opened);
+            opened();
+        },
+
+        async load() {
+            await this.run('summary', this.$t('Loading offers …'), async () => {
+                this.summary = await api.get('/offers/summary');
+            });
+        },
+
+        get shops() {
+            return settingsShops(this.summary, storeLabel);
+        },
+
+        /** Regional shops without a chosen region (only their national offers are used). */
+        get needsRegion() {
+            return (this.summary?.needs_region ?? []).map((tag) => storeLabel(tag));
+        },
+
+        async toggleShop(tag) {
+            const prefs = Alpine.store('prefs');
+            await prefs.set('offer_shops_off', toggleShop(prefs.offer_shops_off, tag));
+            if (this.summary) {
+                // Shown at once, the count is reloaded when online.
+                this.summary = { ...this.summary, shops: this.summary.shops.map((shop) => (shop.tag === tag ? { ...shop, off: !shop.off } : shop)) };
+                this.summary.count = this.summary.shops.filter((shop) => !shop.off).reduce((sum, shop) => sum + shop.count, 0);
+            }
+            if (navigator.onLine) await this.load();
+        },
+
+        async setRegion(tag, region) {
+            const prefs = Alpine.store('prefs');
+            await prefs.set('regions', { ...prefs.regions, [tag]: region || null });
+            if (navigator.onLine) await this.load();
         },
     };
 }

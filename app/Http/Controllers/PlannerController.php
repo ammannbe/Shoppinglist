@@ -7,6 +7,7 @@ use App\Ai\Assistant;
 use App\Http\Requests\PlannerListRequest;
 use App\Http\Requests\PlannerSuggestionsRequest;
 use App\Models\PlannedRecipe;
+use App\Offers\OfferSelection;
 use App\Recipes\RecipeIngredients;
 use App\Recipes\RecipesClient;
 use App\Recipes\RecipeServings;
@@ -23,7 +24,8 @@ use Illuminate\Support\Str;
 /**
  * Week planner: offers and pantry are read by the AI, recipes come from the connected
  * recipe app and/or the AI, the result is a shopping list the client stores locally.
- * Stateless: the client sends offers and pantry back with every step.
+ * Stateless: the client sends the pantry back with every step; the offers are resolved by the
+ * server (App\Offers\OfferSelection) unless a cached old client sends them.
  */
 class PlannerController extends Controller
 {
@@ -67,13 +69,13 @@ class PlannerController extends Controller
     public function suggestions(PlannerSuggestionsRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $offers = $data['offers'] ?? [];
-        $pantry = $data['pantry'] ?? [];
         $user = $request->user();
+        [$offers, $searchOffers] = self::offersOf($data, $user);
+        $pantry = $data['pantry'] ?? [];
 
-        return $this->answer(function () use ($data, $offers, $pantry, $user) {
+        return $this->answer(function () use ($data, $offers, $searchOffers, $pantry, $user) {
             $month = Seasons::month();
-            [$candidates, $urls, $warning, $foods] = $this->candidates($user, $offers, $pantry, $month);
+            [$candidates, $urls, $warning, $foods] = $this->candidates($user, $searchOffers, $pantry, $month);
             $seasonal = Seasons::names($month, $foods);
             // Shown, planned or rejected recipes are not offered again.
             $excludedIds = [...$data['exclude']['recipe_ids'] ?? [], ...$data['rejected']['recipe_ids'] ?? []];
@@ -126,6 +128,7 @@ class PlannerController extends Controller
     {
         $data = $request->validated();
         $user = $request->user();
+        $data['offers'] = self::offersOf($data, $user)[0];
 
         return $this->answer(function () use ($data, $user) {
             // Typed dishes sent without ingredients (older clients) use the ones saved for them.
@@ -347,6 +350,27 @@ class PlannerController extends Controller
 
             return null;
         }
+    }
+
+    /**
+     * Offers of a planner request: the ones sent (cached old clients, unchanged), otherwise the
+     * user's offers resolved by the server (`use_offers`, default true): the best AI_LIMIT for
+     * the AI and up to SEARCH_LIMIT for the recipe search.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private static function offersOf(array $data, $user): array
+    {
+        if (array_key_exists('offers', $data)) {
+            return [$data['offers'] ?? [], $data['offers'] ?? []];
+        }
+        if (! ($data['use_offers'] ?? true)) {
+            return [[], []];
+        }
+        $selection = OfferSelection::for($user);
+
+        return [$selection->forAi(), $selection->forSearch()];
     }
 
     /**

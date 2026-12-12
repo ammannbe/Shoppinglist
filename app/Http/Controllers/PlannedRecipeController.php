@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StorePlannedRecipeRequest;
 use App\Models\Offer;
 use App\Models\PlannedRecipe;
+use App\Offers\OfferSelection;
 use App\Recipes\RecipeDrafts;
 use App\Recipes\RecipeIngredients;
 use App\Recipes\RecipesClient;
@@ -54,6 +55,8 @@ class PlannedRecipeController extends Controller
         $data = $request->validate([
             'offer_ids' => ['nullable', 'array', 'max:500'],
             'offer_ids.*' => ['uuid'],
+            // Without offer_ids: true matches the user's offers (App\Offers\OfferSelection, new clients).
+            'use_offers' => ['sometimes', 'boolean'],
             'pantry' => ['nullable', 'array', 'max:200'],
             'pantry.*' => ['string', 'max:255'],
         ]);
@@ -76,7 +79,9 @@ class PlannedRecipeController extends Controller
             }
         }
 
-        $offers = Offer::visibleTo($user)->whereIn('id', $data['offer_ids'] ?? [])->orderBy('store')->orderBy('name')->pluck('name')->unique()->values()->all();
+        $offers = ! array_key_exists('offer_ids', $data) && ($data['use_offers'] ?? false)
+            ? OfferSelection::for($user)->offers()->sortBy(fn (Offer $offer) => [$offer->store, $offer->name])->pluck('name')->unique()->values()->all()
+            : Offer::visibleTo($user)->whereIn('id', $data['offer_ids'] ?? [])->orderBy('store')->orderBy('name')->pluck('name')->unique()->values()->all();
         $plannedRecipe->planAgain($offers, array_values($data['pantry'] ?? []), Seasons::names(Seasons::month(), $foods));
 
         return response()->json(['recipe' => $plannedRecipe->toClient()]);

@@ -15,7 +15,7 @@ import { shrinkIcon, shrinkImage } from './image.js';
 import { closeDialogThen, closeLayersOnBack } from './layers.js';
 import { createLightboxStore } from './lightbox.js';
 import { createPrefsStore } from './prefs.js';
-import { offersPool } from './offers.js';
+import { offerSettings, offersPool } from './offers.js';
 import { backLinkFor, settingsBackFrom, shownTabs, tabOf, tabOfHash } from './navigation.js';
 import { isPantry, rowRecipes, rowStores, shoppingLists } from './pantry.js';
 import { pantryArea, requestRestock } from './pantry-area.js';
@@ -129,6 +129,7 @@ Alpine.data('swipeRow', swipeRow);
 Alpine.data('suggestField', suggestField);
 Alpine.data('planner', planner);
 Alpine.data('offersPool', offersPool);
+Alpine.data('offerSettings', offerSettings);
 Alpine.data('recipeHistory', recipeHistory);
 Alpine.data('pantryArea', pantryArea);
 Alpine.data('accountSettings', () => accountSettings({ ownerKey: OWNER_KEY }));
@@ -339,13 +340,9 @@ Alpine.data('shoppinglist', () => ({
     storeLabel(tag) {
         return this.storeByTag(tag)?.name ?? tag ?? '';
     },
-    /** Shops with regional offers (tag => region key => name, from /me) for the settings. */
+    /** Shops with regional offers (tag => region key => name, from /me) for the settings section «Offers» (offerSettings). */
     get shopRegions() {
         return Alpine.store('sync').user?.regions ?? {};
-    },
-    /** The user's region of a shop (empty: offers of all regions). */
-    setShopRegion(tag, region) {
-        Alpine.store('prefs').set('regions', { ...Alpine.store('prefs').regions, [tag]: region || null });
     },
 
     /**

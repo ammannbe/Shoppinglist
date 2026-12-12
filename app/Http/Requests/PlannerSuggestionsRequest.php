@@ -38,7 +38,10 @@ class PlannerSuggestionsRequest extends FormRequest
     public static function offersAndPantry(): array
     {
         return [
-            'offers' => ['present', 'array', 'max:300'],
+            // Absent (new clients): the server resolves the user's offers (App\Offers\OfferSelection) unless
+            // `use_offers` is false. Sent (cached old clients): used as they are, like before.
+            'offers' => ['sometimes', 'array', 'max:300'],
+            'use_offers' => ['sometimes', 'boolean'],
             'offers.*.name' => ['required', 'string', 'max:255'],
             'offers.*.brand' => ['nullable', 'string', 'max:255'],
             'offers.*.price' => ['nullable', 'numeric'],

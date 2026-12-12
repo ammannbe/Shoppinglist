@@ -151,6 +151,7 @@ Route::middleware('auth')->group(function () {
         Route::delete('planned-recipes/{plannedRecipe}', [PlannedRecipeController::class, 'destroy'])->name('planned-recipes.destroy');
 
         Route::get('offers', [OfferController::class, 'index'])->name('offers.index');
+        Route::get('offers/summary', [OfferController::class, 'summary'])->name('offers.summary');
         Route::post('offers', [OfferController::class, 'store'])->name('offers.store');
         Route::patch('offers/{offer}', [OfferController::class, 'update'])->name('offers.update');
         Route::delete('offers', [OfferController::class, 'destroyStore'])->name('offers.destroy-store');
