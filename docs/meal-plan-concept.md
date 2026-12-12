@@ -5,7 +5,7 @@ Status: draft v3 (2026-12-12), for review. Phase 1 (Vorrat area, option A) is im
 
 ## 1. Goal
 
-A rolling 7-day menu: per day pick what to cook for breakfast, lunch and dinner. It is a first-level part of the
+A weekly menu (the calendar week Monday–Sunday): per day pick what to cook for breakfast, lunch and dinner. It is a first-level part of the
 app (not a wizard step), is shared per household, works offline, and feeds the AI assistant and the shopping list.
 In the same step the pantry ("Vorrat") is separated cleanly from the shopping lists.
 
@@ -13,9 +13,9 @@ In the same step the pantry ("Vorrat") is separated cleanly from the shopping li
 
 | # | Topic | Decision |
 |---|---|---|
-| 1 | Window | Rolling 7 days (today + 6), browsable forwards/backwards |
+| 1 | Window | The calendar week Monday–Sunday, browsable by whole weeks (implemented; first planned as rolling 7 days) |
 | 2 | Persons | Default = number of members of the household, fallback 1; editable per slot |
-| 3 | Meals | Labels «zMorge», «zMittag», «zAbig» (plain texts, no icons required) |
+| 3 | Meals | Labels «zMorge», «zMittag», «zNacht» (plain texts, no icons required) |
 | 4 | Breakfast | No AI suggestions; free text or own recipes |
 | 5 | Leftovers / batch cooking | Yes: a slot can be «Reste von …» (one dish covers several slots) |
 | 6 | Sharing | Per household (like shopping lists); personal plan if no household |
@@ -54,7 +54,7 @@ First-level tabs, always visible (independent of the AI feature):
 
 - **Listen**: shopping lists only (the Einkaufslisten/Vorrat tab switch disappears).
 - **Vorrat**: own area, see section 8.
-- **Menü**: the rolling week (this concept).
+- **Menü**: the week Monday–Sunday (this concept).
 - **Rezepte**: today's planned/used recipe history (unchanged at first; may merge into Menü later).
 - **Aktionen** (`#/offers`) stays a page, reachable from Listen and from the assistant.
 - AI planner wizard goes away: its functions become the assistant inside Menü (section 7).
@@ -71,11 +71,11 @@ Menü (main page):
 │ Heute · Fr 12.                         │
 │  zMorge   Müesli                       │
 │  zMittag  ＋                           │
-│  zAbig    🍲 Kürbissuppe Maison  4 P.  │
+│  zNacht   🍲 Kürbissuppe Maison  4 P.  │
 │ Sa 13.                                 │
 │  zMorge   ＋                           │
-│  zMittag  ↩ Reste von Fr zAbig         │
-│  zAbig    ＋  ·  Auswärts              │
+│  zMittag  ↩ Reste von Fr zNacht        │
+│  zNacht   ＋  ·  Auswärts              │
 │ So 14.   …                             │
 ├────────────────────────────────────────┤
 │ [Plätze wählen]  [✨ Vorschläge]       │
@@ -87,7 +87,7 @@ Tap on a slot (bottom sheet):
 
 ```
 ┌────────────────────────────────────────┐
-│ Sa 13. · zAbig          👥  [−] 3 [+]  │
+│ Sa 13. · zNacht         👥  [−] 3 [+]  │
 │  ○ Rezept (aus Rezeptliste / suchen)   │
 │  ○ Freitext (z. B. «Müesli»)           │
 │  ○ Auswärts / nicht kochen             │
@@ -100,16 +100,16 @@ Tap on a slot (bottom sheet):
 "Plätze wählen" (marks which meals are wanted, so the assistant knows what is open):
 
 ```
- Fr 12.   (zMorge)  (zMittag)  (●zAbig)   👥 3
- Sa 13.   (zMorge)  (●zMittag) (●zAbig)   👥 3
- Schnell: [alle zAbig] [Mo–Fr zMittag] [nichts]
+ Fr 12.   (zMorge)  (zMittag)  (●zNacht)  👥 3
+ Sa 13.   (zMorge)  (●zMittag) (●zNacht)  👥 3
+ Schnell: [alle zNacht] [Mo–Fr zMittag] [nichts]
 ```
 
 Assistant (one page, no gating, replaces wizard steps 1–3):
 
 ```
  Assistent
- ▸ Ziel      offene Plätze: Sa zMittag, Sa zAbig, So zAbig  [alle ✓]
+ ▸ Ziel      offene Plätze: Sa zMittag, Sa zNacht, So zNacht  [alle ✓]
  ▸ Aktionen  12 gewählt (Coop, Migros) [ändern]
  ▸ Vorrat    8 offene Einträge werden berücksichtigt
  ▸ Wünsche   [ vegetarisch, schnell … ]

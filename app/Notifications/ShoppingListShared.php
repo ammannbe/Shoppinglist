@@ -30,15 +30,19 @@ class ShoppingListShared extends Notification implements ShouldQueue
 
     public function toMail(User $notifiable): MailMessage
     {
+        // A place of the Vorrat (pantry list) is named as such and opens the Vorrat.
+        $pantry = $this->list->kind === 'pantry';
         $message = (new MailMessage)
-            ->subject(__('Shopping list shared'))
-            ->line(__(':email shared the shopping list ":list" with you.', [
+            ->subject($pantry ? __('Pantry place shared') : __('Shopping list shared'))
+            ->line(__($pantry ? ':email shared the pantry place ":list" with you.' : ':email shared the shopping list ":list" with you.', [
                 'email' => $this->sharedBy->email,
                 'list' => $this->list->name,
             ]));
 
         if (! $this->invited) {
-            return $message->action(__('Open shopping list'), url('/'));
+            return $pantry
+                ? $message->action(__('Open pantry'), url('/#/pantry'))
+                : $message->action(__('Open shopping list'), url('/'));
         }
 
         // Invited users choose a password, which also verifies their email address.

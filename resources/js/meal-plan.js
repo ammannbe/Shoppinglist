@@ -1,14 +1,16 @@
 // Recipe week plan («Rezepte-Wochenplan», Recipes tab and the planner's planned recipes): pure helpers
 // without Alpine or RxDB (tests/js/meal-plan.test.js). Entries (RxDB `mealentries`): state `saved`
 // (vorgemerkt), `scheduled` (date + meal) or `done`; kind `recipe` (with a snapshot) or `text`.
-// The history («Verlauf») is derived: done, or scheduled with a date before today.
+// The history («Verlauf») is derived: done, or scheduled with a date before the Monday of the current
+// week (entries of earlier days of this week stay in the week). «Diese Woche» is the calendar week
+// Monday–Sunday.
 
 export const MEALS = ['breakfast', 'lunch', 'dinner'];
 
-/** Translation keys of the meals (zMorge, zMittag, zAbig in de_CH). */
+/** Translation keys of the meals (zMorge, zMittag, zNacht in de_CH). */
 export const MEAL_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
 
-/** Days of the rolling window («Diese Woche»: today and the next six days). */
+/** Days of the window («Diese Woche»: the calendar week, Monday to Sunday). */
 export const WINDOW_DAYS = 7;
 
 /** Fields of the recipe snapshot (MealEntry::RECIPE_FIELDS on the server). */
@@ -43,15 +45,20 @@ export function addDays(ymd, days) {
     return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
+/** Monday of the week of a Y-m-d (weeks run Monday to Sunday). */
+export function weekStart(ymd) {
+    return addDays(ymd, -((weekday(ymd) + 6) % 7));
+}
+
 /**
- * The window after `today` changed (tab shown again, app back in front after midnight): a window that
- * started at the old today moves along, one the user browsed to stays.
+ * The window after `today` changed (tab shown again, app back in front, timer after midnight): the
+ * current week moves along to the new week (on a Monday), a week the user browsed to stays.
  *
  * @param {{ today: string, start: string }} current
  * @param {string} today new local date
  */
 export function movedWindow({ today: previous, start }, today) {
-    return { today, start: start === previous ? today : start };
+    return { today, start: start === weekStart(previous) ? weekStart(today) : start };
 }
 
 /** The days of the window starting at `start`. */
@@ -66,22 +73,26 @@ export function weekday(ymd) {
     return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
 
-/** In the history («Verlauf»): done, or scheduled for a day before today. */
+/**
+ * In the history («Verlauf»): done, or scheduled for a day before the Monday of the current week (the
+ * earlier days of this week are still shown in the week). Derived, nothing is written.
+ */
 export function inHistory(entry, today) {
-    return entry.state === 'done' || (entry.state === 'scheduled' && Boolean(entry.date) && entry.date < today);
+    return entry.state === 'done' || (entry.state === 'scheduled' && Boolean(entry.date) && entry.date < weekStart(today));
 }
 
 const byPosition = (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || String(a.id).localeCompare(String(b.id));
 
 /**
- * Entries of a plan in the groups of the Recipes tab: `saved` («Vorgemerkt»), `days` of the window with
- * an entry list per meal (scheduled and done ones with that day and meal), `history` («Verlauf», newest
- * first; entries without a day by their last change).
+ * Entries of a plan in the groups of the Recipes tab: `saved` («Vorgemerkt»), `days` of the window (the
+ * week from `start`, default the current week Monday–Sunday) with an entry list per meal (scheduled and
+ * done ones with that day and meal), `history` («Verlauf», newest first; entries without a day by their
+ * last change).
  *
  * @param {object[]} entries entries of the plan
  * @param {{ today: string, start?: string, count?: number }} options
  */
-export function groupEntries(entries, { today, start = today, count = WINDOW_DAYS }) {
+export function groupEntries(entries, { today, start = weekStart(today), count = WINDOW_DAYS }) {
     const days = windowDays(start, count).map((date) => ({ date, today: date === today, meals: Object.fromEntries(MEALS.map((meal) => [meal, []])) }));
     const byDate = new Map(days.map((day) => [day.date, day]));
     const saved = [];

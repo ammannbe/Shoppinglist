@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backLinkFor, settingsBackFrom, shownTabs, tabOf, tabOfHash } from '../../resources/js/navigation.js';
+import { backLinkFor, redirectedHash, settingsBackFrom, shownTabs, tabOf, tabOfHash } from '../../resources/js/navigation.js';
 
 describe('tabs', () => {
     it('shows lists and Vorrat always, recipes for verified accounts, the planner with the assistant', () => {
@@ -37,8 +37,9 @@ describe('back structure', () => {
         expect(backLinkFor('list', { pantryList: false })).toBe('#/');
         expect(backLinkFor('planner')).toBe('#/');
         expect(backLinkFor('news')).toBe('#/');
-        // The offers are managed in the settings (planner redesign): back goes there.
-        expect(backLinkFor('offers')).toBe('#/settings');
+        // The offers page belongs to the offer settings («Aktionen»), a sub page of the settings.
+        expect(backLinkFor('offers')).toBe('#/offer-settings');
+        expect(backLinkFor('offer-settings')).toBe('#/settings');
         expect(backLinkFor('categories')).toBe('#/settings');
         expect(backLinkFor('settings', { settingsBack: '#/pantry' })).toBe('#/pantry');
     });
@@ -53,6 +54,16 @@ describe('back structure', () => {
         expect(settingsBackFrom('#/planner', '#/')).toBe('#/planner');
         expect(settingsBackFrom('#/offers', '#/planner')).toBe('#/planner');
         expect(settingsBackFrom('#/settings/offers', '#/planner')).toBe('#/planner');
+        expect(settingsBackFrom('#/offer-settings', '#/planner')).toBe('#/planner');
         expect(settingsBackFrom('#/', '#/list/x')).toBe('#/');
+    });
+
+    it('redirects the former section link of the offers to the sub page', () => {
+        expect(redirectedHash('#/settings/offers')).toBe('#/offer-settings');
+        expect(redirectedHash('#/settings/offers/')).toBe('#/offer-settings');
+        expect(redirectedHash('#/settings')).toBe(null);
+        expect(redirectedHash('#/settings/offersx')).toBe(null);
+        expect(redirectedHash('#/offer-settings')).toBe(null);
+        expect(redirectedHash('')).toBe(null);
     });
 });

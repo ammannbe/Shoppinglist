@@ -57,6 +57,14 @@
             </span>
             <span aria-hidden="true">›</span>
         </a>
+        {{-- Offers the week planner uses: own sub page #/offer-settings (needs an account, the counts a connection) --}}
+        <a x-show="loggedIn" href="#/offer-settings" class="flex items-center justify-between gap-3 p-4 hover:bg-stone-50">
+            <span>
+                <span class="block" x-text="`🏷️ ${$t('Offers')}`"></span>
+                <span class="block text-sm text-stone-500" x-text="$t('Shops and region the week planner takes offers from')"></span>
+            </span>
+            <span aria-hidden="true">›</span>
+        </a>
         <a href="#/install" class="flex items-center justify-between gap-3 p-4 hover:bg-stone-50">
             <span>
                 <span class="block" x-text="`📲 ${$t('Install app')}`"></span>
@@ -85,54 +93,6 @@
             </select>
         </label>
     </div>
-
-    {{-- Offers the week planner uses (App\Offers\OfferSelection, resources/js/offers.js offerSettings): shops on/off,
-         region of regional shops (Migros cooperatives), link to the offers page. Choices are preferences. --}}
-    <template x-if="loggedIn">
-        <div id="settings-offers" class="scroll-mt-20" x-data="offerSettings({ storeLabel: (tag) => storeLabel(tag) })">
-            <h2 class="mb-2 text-sm font-medium text-stone-600" x-text="`🏷️ ${$t('Offers')}`"></h2>
-            <div class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
-                <p class="flex items-center gap-2 p-4 text-sm text-stone-600">
-                    <x-spinner x-show="busyKey === 'summary'" />
-                    <span class="min-w-0 flex-1" x-text="summary
-                        ? (summary.count === 1 ? $t('The week planner uses 1 current offer of the shops switched on.') : $t('The week planner uses :count current offers of the shops switched on.', { count: summary.count }))
-                        : $t('The week planner uses all current offers of the shops switched on.')"></span>
-                </p>
-                <div x-show="error && errorKey === 'summary'" class="p-4"><x-planner-error key="summary" /></div>
-                <template x-for="shop in shops" :key="shop.tag">
-                    <label class="flex cursor-pointer items-center gap-3 p-4 hover:bg-stone-50">
-                        <input type="checkbox" class="size-5 accent-emerald-700" :checked="!shop.off" @change="toggleShop(shop.tag)">
-                        <span class="min-w-0 flex-1">
-                            <span class="block truncate" :class="shop.off && 'text-stone-500'" x-text="shop.label"></span>
-                            <span class="block text-sm text-stone-500" x-text="shop.off
-                                ? $t('Switched off')
-                                : $t(shop.count === 1 ? ':count offer' : ':count offers', { count: shop.count })"></span>
-                            <span x-show="shop.needsRegion && !shop.off" class="block text-sm text-amber-800" x-text="$t('Only national offers until you choose your region.')"></span>
-                        </span>
-                    </label>
-                </template>
-                {{-- Region per shop with regional offers: national offers plus the region's; none chosen: national only --}}
-                <template x-for="(regions, tag) in country === 'CH' ? shopRegions : {}" :key="tag">
-                    <label class="block p-4">
-                        <span class="mb-2 block text-sm font-medium text-stone-600" x-text="$t('Region of :shop', { shop: storeLabel(tag) })"></span>
-                        <select class="field w-full" @change="setRegion(tag, $event.target.value)">
-                            <option value="" x-text="$t('No region (national offers only)')" :selected="!$store.prefs.regions?.[tag]"></option>
-                            <template x-for="(name, key) in regions" :key="key">
-                                <option :value="key" x-text="name" :selected="$store.prefs.regions?.[tag] === key"></option>
-                            </template>
-                        </select>
-                    </label>
-                </template>
-                <a href="#/offers" class="flex items-center justify-between gap-3 p-4 hover:bg-stone-50">
-                    <span>
-                        <span class="block" x-text="$t('All offers')"></span>
-                        <span class="block text-sm text-stone-500" x-text="$t('Browse, exclude single offers, read your own')"></span>
-                    </span>
-                    <span aria-hidden="true">›</span>
-                </a>
-            </div>
-        </div>
-    </template>
 
     <fieldset>
         <legend class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Actions on touch devices')"></legend>
@@ -229,6 +189,63 @@
     </template>
 
     @include('partials.account')
+</section>
+
+{{--
+    Offers the week planner uses (#/offer-settings, a sub page of the settings like products and shops;
+    App\Offers\OfferSelection, resources/js/offers.js offerSettings): shops on/off, region of regional shops
+    (Migros cooperatives), the region hint and the link to the offers page #/offers. Choices are preferences.
+    The former section link #/settings/offers is redirected here.
+--}}
+<section x-show="route.view === 'offer-settings'" class="space-y-4">
+    <p x-show="!loggedIn" class="notice">
+        <span x-text="$t('Log in to sync your lists across devices and share them.')"></span>
+        <a href="/login" data-online class="font-medium underline" x-text="$t('Log in')"></a>
+    </p>
+    <template x-if="loggedIn">
+        <div x-data="offerSettings({ storeLabel: (tag) => storeLabel(tag) })">
+            <div class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
+                <p class="flex items-center gap-2 p-4 text-sm text-stone-600">
+                    <x-spinner x-show="busyKey === 'summary'" />
+                    <span class="min-w-0 flex-1" x-text="summary
+                        ? (summary.count === 1 ? $t('The week planner uses 1 current offer of the shops switched on.') : $t('The week planner uses :count current offers of the shops switched on.', { count: summary.count }))
+                        : $t('The week planner uses all current offers of the shops switched on.')"></span>
+                </p>
+                <div x-show="error && errorKey === 'summary'" class="p-4"><x-planner-error key="summary" /></div>
+                <template x-for="shop in shops" :key="shop.tag">
+                    <label class="flex cursor-pointer items-center gap-3 p-4 hover:bg-stone-50">
+                        <input type="checkbox" class="size-5 accent-emerald-700" :checked="!shop.off" @change="toggleShop(shop.tag)">
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate" :class="shop.off && 'text-stone-500'" x-text="shop.label"></span>
+                            <span class="block text-sm text-stone-500" x-text="shop.off
+                                ? $t('Switched off')
+                                : $t(shop.count === 1 ? ':count offer' : ':count offers', { count: shop.count })"></span>
+                            <span x-show="shop.needsRegion && !shop.off" class="block text-sm text-amber-800" x-text="$t('Only national offers until you choose your region.')"></span>
+                        </span>
+                    </label>
+                </template>
+                {{-- Region per shop with regional offers: national offers plus the region's; none chosen: national only --}}
+                <template x-for="(regions, tag) in country === 'CH' ? shopRegions : {}" :key="tag">
+                    <label class="block p-4">
+                        <span class="mb-2 block text-sm font-medium text-stone-600" x-text="$t('Region of :shop', { shop: storeLabel(tag) })"></span>
+                        <select class="field w-full" @change="setRegion(tag, $event.target.value)">
+                            <option value="" x-text="$t('No region (national offers only)')" :selected="!$store.prefs.regions?.[tag]"></option>
+                            <template x-for="(name, key) in regions" :key="key">
+                                <option :value="key" x-text="name" :selected="$store.prefs.regions?.[tag] === key"></option>
+                            </template>
+                        </select>
+                    </label>
+                </template>
+                <a href="#/offers" class="flex items-center justify-between gap-3 p-4 hover:bg-stone-50">
+                    <span>
+                        <span class="block" x-text="$t('All offers')"></span>
+                        <span class="block text-sm text-stone-500" x-text="$t('Browse, exclude single offers, read your own')"></span>
+                    </span>
+                    <span aria-hidden="true">›</span>
+                </a>
+            </div>
+        </div>
+    </template>
 </section>
 
 {{-- Install instructions (offline available, part of the app shell) --}}

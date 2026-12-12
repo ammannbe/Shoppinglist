@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\Household;
 use App\Models\ShoppingList;
 use App\Models\User;
+use App\Notifications\ShoppingListShared;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -131,5 +133,73 @@ class PantryListTest extends TestCase
         $this->push($member, 'items', [['assumedMasterState' => $item, 'newDocumentState' => [...$item, 'done' => true, 'version' => $item['version'] + 1]]])
             ->assertOk()->assertExactJson([]);
         $this->actingAs($owner)->getJson('/sync/items/pull')->assertJsonPath('documents.0.done', true);
+    }
+
+    private function household(User $admin, User ...$members): Household
+    {
+        $household = new Household(['name' => 'WG']);
+        $household->creator()->associate($admin)->save();
+        $household->addMember($admin, 'admin');
+        foreach ($members as $member) {
+            $household->addMember($member);
+        }
+
+        return $household;
+    }
+
+    public function test_the_owner_shares_a_place_by_email_and_the_member_gets_it_as_place(): void
+    {
+        Notification::fake();
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $id = $this->createList($owner, ['kind' => 'pantry', 'name' => 'Kühlschrank']);
+
+        $this->actingAs($owner)->postJson("/lists/{$id}/members", ['email' => $member->email])->assertNoContent();
+
+        $doc = $this->listDocument($member, $id);
+        $this->assertSame('pantry', $doc['kind']);
+        $this->assertFalse($doc['is_owner']);
+        $this->assertSame($owner->email, $doc['owner_email']);
+        $this->assertSame([$member->email], $this->listDocument($owner, $id)['members']);
+
+        // The mail names the place of the pantry and opens the Vorrat.
+        Notification::assertSentTo($member, ShoppingListShared::class, function (ShoppingListShared $notification) use ($member) {
+            $mail = $notification->toMail($member);
+
+            return $mail->subject === __('Pantry place shared') && str_ends_with($mail->actionUrl, '/#/pantry');
+        });
+
+        // The member leaves; the place is gone for them.
+        $this->actingAs($member)->deleteJson("/lists/{$id}/members/{$member->email}")->assertNoContent();
+        $this->assertTrue($this->listDocument($member, $id)['_deleted']);
+    }
+
+    public function test_only_the_owner_shares_a_place(): void
+    {
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $household = $this->household($member);
+        $id = $this->createList($owner, ['kind' => 'pantry']);
+        ShoppingList::find($id)->addMember($member);
+
+        $this->actingAs($member)->postJson("/lists/{$id}/members", ['email' => 'x@example.com'])->assertForbidden();
+        $this->actingAs($member)->postJson("/lists/{$id}/households", ['household' => $household->uuid])->assertForbidden();
+        $this->assertFalse(User::where('email', 'x@example.com')->exists());
+    }
+
+    public function test_unsharing_a_place_with_a_household_removes_it_from_the_members(): void
+    {
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $household = $this->household($owner, $member);
+        $id = $this->createList($owner, ['kind' => 'pantry']);
+
+        $this->actingAs($owner)->postJson("/lists/{$id}/households", ['household' => $household->uuid])->assertNoContent();
+        $this->assertFalse($this->listDocument($member, $id)['_deleted']);
+        $this->assertSame([['id' => $household->uuid, 'name' => 'WG']], $this->listDocument($owner, $id)['households']);
+
+        $this->actingAs($owner)->deleteJson("/lists/{$id}/households/{$household->uuid}")->assertNoContent();
+        $this->assertTrue($this->listDocument($member, $id)['_deleted']);
+        $this->assertSame('pantry', ShoppingList::find($id)->kind);
     }
 }

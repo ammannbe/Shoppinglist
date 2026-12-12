@@ -47,12 +47,12 @@
             </a>
         </div>
         <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            <a href="#/settings/offers" class="inline-flex min-h-9 items-center text-emerald-800 underline underline-offset-2" x-text="$t('Manage offers') + ' →'"></a>
+            <a href="#/offer-settings" class="inline-flex min-h-9 items-center text-emerald-800 underline underline-offset-2" x-text="$t('Manage offers') + ' →'"></a>
             <a href="#/pantry" class="inline-flex min-h-9 items-center text-emerald-800 underline underline-offset-2" x-text="$t('Open pantry') + ' →'"></a>
         </div>
         <p x-show="use_offers && needsRegion.length" class="text-sm text-amber-800">
             <span x-text="$t('Choose your region for :shops to get their regional offers.', { shops: needsRegion.map((tag) => storeLabel(tag)).join(', ') })"></span>
-            <a href="#/settings/offers" class="font-medium underline underline-offset-2" x-text="$t('Choose region')"></a>
+            <a href="#/offer-settings" class="font-medium underline underline-offset-2" x-text="$t('Choose region')"></a>
         </p>
     </section>
 
@@ -88,7 +88,8 @@
     </section>
 
     {{-- One search: empty = suggestions from offers, Vorrat and season; a name = the recipe app + own dish --}}
-    <form class="space-y-2" @submit.prevent="search()">
+    {{-- Field and main button spaced apart (space-y-4), the hints below the button stay close --}}
+    <form class="space-y-4" @submit.prevent="search()">
         <label class="block">
             <span class="label" x-text="$t('Dish or recipe (optional)')"></span>
             <span class="relative block">

@@ -16,7 +16,8 @@ import { closeDialogThen, closeLayersOnBack } from './layers.js';
 import { createLightboxStore } from './lightbox.js';
 import { createPrefsStore } from './prefs.js';
 import { offerSettings, offersPool } from './offers.js';
-import { backLinkFor, settingsBackFrom, shownTabs, tabOf, tabOfHash } from './navigation.js';
+import { listActionIds } from './list-actions.js';
+import { backLinkFor, redirectedHash, settingsBackFrom, shownTabs, tabOf, tabOfHash } from './navigation.js';
 import { isPantry, rowRecipes, rowStores, shoppingLists } from './pantry.js';
 import { pantryArea, requestRestock } from './pantry-area.js';
 import { clearPlannerState, planner } from './planner.js';
@@ -207,7 +208,15 @@ Alpine.data('shoppinglist', () => ({
                 return;
             }
             const [, view, id = null] = location.hash.split('/');
-            if (view === 'settings' && event) this.settingsBack = settingsBackFrom(new URL(event.oldURL).hash, this.settingsBack);
+            // The settings (and «Aktionen», also opened from the planner) keep where they were opened from.
+            if (['settings', 'offer-settings'].includes(view) && event) this.settingsBack = settingsBackFrom(new URL(event.oldURL).hash, this.settingsBack);
+            // Former links (#/settings/offers of cached planner pages): replaced by the sub page.
+            const redirect = redirectedHash(location.hash);
+            if (redirect) {
+                this.navReplacing = true;
+                location.replace(redirect);
+                return;
+            }
             // Any other path means the service worker served the app shell offline.
             this.route = location.pathname === '/' ? { view: view || 'lists', id } : { view: 'offline', id: null };
             this.renaming = null;
@@ -216,9 +225,6 @@ Alpine.data('shoppinglist', () => ({
             this.catalogSearch = '';
             this.catalogLimit = CATALOG_PAGE;
             if (this.route.view === 'news') this.openNews(id);
-            // A section of the settings (#/settings/offers from the planner): scrolled into view.
-            // After the view is shown (x-show) and the hash change's own scrolling.
-            if (this.route.view === 'settings' && id) setTimeout(() => document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start' }), 150);
             // The recipe app connection may have changed on another device or on the server.
             if (['settings', 'planner'].includes(this.route.view)) refreshUser();
         };
@@ -482,15 +488,16 @@ Alpine.data('shoppinglist', () => ({
 
     // ---- context menu (hover "…" on desktop) and swipe actions share these definitions
 
+    /** Actions of a list (rows of #/, the «…» of a place in #/pantry and of the list page; list-actions.js). */
     listActions(list) {
-        return [
-            { label: this.$t('Edit'), icon: 'edit', run: () => this.openRename(list, 'lists') },
-            ...(this.loggedIn && list.is_owner !== false ? [{ label: this.$t('Share'), icon: 'share', online: true, run: () => this.openShare(list.id) }] : []),
-            // Shared with a household of the member: leaving the household ends the access, not leaving the list.
-            ...(list.is_owner === false && list.households?.length ? [] : [list.is_owner === false
-                ? { label: this.$t('Leave list'), icon: 'leave', danger: true, online: true, run: () => this.leaveList(list.id) }
-                : { label: this.$t('Delete'), icon: 'delete', danger: true, run: () => this.deleteList(list.id) }]),
-        ];
+        const actions = {
+            edit: () => ({ label: this.$t('Edit'), icon: 'edit', run: () => this.openRename(list, 'lists') }),
+            share: () => ({ label: this.$t('Share'), icon: 'share', online: true, run: () => this.openShare(list.id) }),
+            leave: () => ({ label: this.$t('Leave list'), icon: 'leave', danger: true, online: true, run: () => this.leaveList(list.id) }),
+            delete: () => ({ label: this.$t('Delete'), icon: 'delete', danger: true, run: () => this.deleteList(list.id) }),
+        };
+
+        return listActionIds(list, { loggedIn: this.loggedIn }).map((id) => actions[id]());
     },
 
     itemActions(item) {
