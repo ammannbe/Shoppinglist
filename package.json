@@ -8,7 +8,8 @@
         "favicon": "node src/scripts/favicon.mjs",
         "test": "vitest run",
         "test:e2e": "node tests/e2e/barcode-scan.mjs",
-        "test:e2e:pantry": "node tests/e2e/barcode-pantry.mjs"
+        "test:e2e:pantry": "node tests/e2e/barcode-pantry.mjs",
+        "test:e2e:shopping": "node tests/e2e/barcode-shopping.mjs"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",

@@ -1,6 +1,9 @@
 # Shoppinglist: barcode/QR scanning, plan
 
-Status: v2 (2026-12-13), **Phase 1 implemented** (2026-12-13, branch `feature/barcode-scanning`, see `AGENTS.md` «Barcode scanning»; deviations listed there: household visibility by sync rows with tombstones instead of a replication identifier reset, «Codes ohne Produkt» in `#/products`, `/me` `code_owners`); **Phase 2 implemented** (2026-12-13, same branch: camera scanner, single shot; `barcode-detector` 3.2.6 and `playwright-core` 1.66.0 pinned; deviations: the e2e check uses a canvas `captureStream()` fake camera instead of a y4m clip, the scan button is a viewfinder glyph `<x-scan-icon>`, the beep is the only scanner setting so far (`preferences.scan_sound`, vibration follows the device), the frame is 80 % × 55 % instead of 70 % × 35 % (QR codes fit); device checks on real phones still open); **Phase 3 implemented** (2026-12-13, same branch: Vorrat flows «Einlagern» / «Aufbrauchen» / «Aufbrauchen + Nachkaufen» with continuous scanning, «Neues Produkt», result rows with undo, keyboard-wedge scans in the Vorrat; deviations listed in `AGENTS.md` «Barcode scanning» and in section 4.4 below); phases 4–6 open. Benjamin decided questions 1–5 (see «Decisions» below), open: the Open Food Facts mapping details. Request (Benjamin):
+Status: v2 (2026-12-13), **Phase 1 implemented** (2026-12-13, branch `feature/barcode-scanning`, see `AGENTS.md` «Barcode scanning»; deviations listed there: household visibility by sync rows with tombstones instead of a replication identifier reset, «Codes ohne Produkt» in `#/products`, `/me` `code_owners`); **Phase 2 implemented** (2026-12-13, same branch: camera scanner, single shot; `barcode-detector` 3.2.6 and `playwright-core` 1.66.0 pinned; deviations: the e2e check uses a canvas `captureStream()` fake camera instead of a y4m clip, the scan button is a viewfinder glyph `<x-scan-icon>`, the beep is the only scanner setting so far (`preferences.scan_sound`, vibration follows the device), the frame is 80 % × 55 % instead of 70 % × 35 % (QR codes fit); device checks on real phones still open); **Phase 3 implemented** (2026-12-13, same branch: Vorrat flows «Einlagern» / «Aufbrauchen» / «Aufbrauchen + Nachkaufen» with continuous scanning, «Neues Produkt», result rows with undo, keyboard-wedge scans in the Vorrat; deviations listed in `AGENTS.md` «Barcode scanning» and in section 4.4 below); **Phase 4 implemented** (2026-12-13, same
+branch: shopping scan «Einkauf» with counters, «nicht auf der Liste», «Produkt zuordnen», «Mit offenem Eintrag
+verbinden», the current shop chip and the ambiguity dialog «Welches Produkt?», also used by the Vorrat scan and
+keyboard-wedge scans; decisions and deviations in sections 4.5 and 4.6 below); phases 5–6 open. Benjamin decided questions 1–5 (see «Decisions» below), open: the Open Food Facts mapping details. Request (Benjamin):
 «Die App mit einem Barcode/QR-Code Scan ergänzen. Produkte erhalten 1..n Codes, diese können dann abgescannt werden
 (bspw. für neue Produkte in den Vorrat, Inventur, beim Einkauf etc. pp.). Ggf. müsste das noch mit dem Laden gekoppelt
 werden, falls die Codes sich überschneiden könnten.»
@@ -490,8 +493,8 @@ decisions and deviations:
 - «Aufbrauchen» with a weight/volume unit marks used up at once (the scanned package is empty).
 - «Neues Produkt» submit into a place that has an open item of the name adds the entered amount when the units fit
   (`mergedAmount`), re-opens a used up one, otherwise adds; «Neu erfassen» always adds a second item.
-- Several products with the code: the same dialog shows them as chips («Welches Produkt?»); the full ambiguity dialog
-  (4.6) comes with phase 4.
+- Several products with the code: the same dialog showed them as chips («Welches Produkt?»); replaced in phase 4 by the
+  ambiguity dialog (4.6).
 - Undo of a «neu …» row removes the item; an assigned code stays (it is still right). No separate low «unknown» beep.
 - Open Food Facts: the dialog has the hook (`scanProduct.suggestion`) for phase 6, no lookup yet.
 
@@ -520,6 +523,25 @@ decisions and deviations:
 - Shop: the chip (3.6) scopes in-store codes; changing it only sets the scan dialog's own `shoppinglist.scan-store`
   (the list's shop filter and quick entry shop stay untouched).
 
+Implemented in phase 4 (`resources/js/scanner/shopping-scan.js` pure decisions, `resources/js/shopping-scan-area.js`),
+decisions and deviations:
+- Entry point: one scan button (viewfinder glyph) right of the lists switcher, in a list and in «Alle Listen» (not in
+  the quick entry row, like the Vorrat). In «Alle Listen» the dialog has a list select on top (last used
+  `shoppinglist.scan-list`, device only, else the first list in the user's order). Keyboard-wedge scans on the lists tab
+  run the same flow without a dialog; the result goes into the undo toast or the notice with the row's first action.
+- Counters: in memory per item id, reset when the scan dialog opens (wedge scans keep using them until then); a counter
+  at or above n (ticked by a scan, unticked by hand since) starts again at 1. Only whole piece-like amounts 2–99 count
+  (`MAX_COUNTED`); everything else ticks at once. Undo of a count or a tick goes one package back.
+- Only a done item of the name → «ist schon erledigt» (no counter); a not-on-list row also offers «Mit offenem Eintrag
+  verbinden» (the scanned product's category first), useful when the list says «Milch» and the code names «Vollmilch».
+- «Hinzufügen (erledigt)» adds the item ticked with the current shop as its shop tag. «Produkt zuordnen» (shopping
+  variant of «Neues Produkt»: name, category, «Code merken», for an in-store code with a shop «Nur bei <Laden> merken»,
+  on by default) → «Auf die Liste (erledigt)» ticks/counts the open item of the name, else adds it done.
+- Current shop: list filter with exactly one shop → quick entry shop (only in a shown list) → the shop last chosen in the
+  dialog (`shoppinglist.scan-store`) → none, as in 3.6. A known in-store code resolved without a binding to the current
+  shop gets the row action «Nur bei <Laden> merken»; «Mit offenem Eintrag verbinden» binds an in-store code to the
+  current shop.
+
 ### 4.6 Ambiguity dialog
 
 ```
@@ -535,6 +557,15 @@ decisions and deviations:
 
 Picking applies the scan to that product; the checkbox deletes the user's other own rows of the code (never the
 household member's) and, for in-store codes, offers to bind it to the current shop.
+
+Implemented in phase 4 (`resources/js/scanner/code-choice.js` pure, `chooseScanProduct` in
+`resources/js/product-codes-area.js`, dialog in `app.blade.php`): radio list (options bound to the current shop first,
+then the resolver order) with «<shops> · deine Zuordnung / <e-mail> (Haushalt)», «Nur noch diese Zuordnung (für dich)»
+and, for an in-store code scanned with a current shop, «Nur bei <Laden> merken (ladeninterner Code)»; footer «Schliessen»
+/ «Übernehmen» (a radio list with a confirm button instead of «picking applies», so the checkboxes can be set first).
+When the picked product only has a household member's row, «Nur noch diese Zuordnung» adds an own row (own codes win,
+so the next scan resolves). Used by the shopping scan, the Vorrat scan (replaces the phase 3 chips in «Neues Produkt»)
+and keyboard-wedge scans elsewhere (replaces the former «Welches Produkt?» list that opened the product dialog).
 
 ### 4.7 Inventur
 
@@ -627,7 +658,7 @@ with the privacy text), hint «Bluetooth-/USB-Scanner funktionieren wie eine Tas
 | 1 | `product_codes` table, `ProductCodeResource`, RxDB `productcodes`, household visibility, `barcodes.js`/`Gtin`, resolver, codes in the product/item dialogs by typing, find by code in `#/products`, keyboard-wedge scanners, renaming hooks. `store`/`match` columns included (no later schema bump) | M (4–5 d) | Yes: useful with a Bluetooth scanner and for preparing codes |
 | 2 | Camera scanner: `barcode-detector` ponyfill + native, wasm precache, scan dialog (single-shot), torch/zoom/camera switch, permission states, «Code scannen» in product dialogs and searches, device checks | M (4–5 d) | Yes (needs the package OK) — **implemented 2026-12-13** except the real-device checks |
 | 3 | Vorrat: continuous scan, «Einlagern»/«Aufbrauchen», «Neues Produkt», undo, entry points | M (3–4 d) | Yes — **implemented 2026-12-13** |
-| 4 | Shopping: «Einkauf», counters, not on the list, «Mit offenem Eintrag verbinden», ambiguity dialog, current shop chip | M (3–4 d) | Yes |
+| 4 | Shopping: «Einkauf», counters, not on the list, «Mit offenem Eintrag verbinden», ambiguity dialog, current shop chip | M (3–4 d) | Yes — **implemented 2026-12-13** |
 | 5 | Inventur: session, diff, apply with undo, «kein Code» handling | L (5–7 d) | Yes, after 3 |
 | 6 | Shop coupling refinements (in-store prompts, `prefix7` for weighed goods after checking real labels) + Open Food Facts opt-in lookup (endpoint, cache, setting, attribution) | M (4–5 d) | Two independent parts |
 
