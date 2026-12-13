@@ -43,6 +43,11 @@ export function scanLookup(raw, { format = null, store = null } = {}) {
     return resolveScan(raw, { index: cache().index, products: data().products, items: data().items, format, store: store || null });
 }
 
+/** Whether a product name has any code (own or a household member's): the Inventur ticks only such missing items. */
+export function nameHasCode(name) {
+    return (cache().counts.get(normalizeName(name)) ?? 0) > 0;
+}
+
 /** The live codes (own and the household members') with a normalised code. */
 export function codeRowsOf(normalized) {
     return (cache().index.get(normalized?.code) ?? []).filter((row) => row.kind === normalized.kind);

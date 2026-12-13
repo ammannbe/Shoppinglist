@@ -4,6 +4,7 @@ import { sameName } from './helpers.js';
 import { prepareForAi } from './image.js';
 import { offlineTips } from './offline-tip.js';
 import { listSectionsState } from './list-sections-area.js';
+import { inventoryArea } from './inventory-area.js';
 import { pantryScanArea } from './pantry-scan-area.js';
 import { pauseScanner, resumeScanner } from './scanner/scan-dialog.js';
 import { ALL } from './navigation.js';
@@ -21,7 +22,8 @@ import {
 // every place's quick entry): photos of the fridge or pantry are read by POST /planner/pantry and the
 // recognized items saved into that place. Reads and writes the local database only (works offline), except
 // the photos. The scan button next to the switcher (camera scan dialog, continuous) and keyboard-wedge scans in the
-// Vorrat store or use up products by their codes: pantry-scan-area.js (mixin) + scanner/pantry-scan.js.
+// Vorrat store or use up products by their codes: pantry-scan-area.js (mixin) + scanner/pantry-scan.js; the Inventur
+// («Inventur starten» in the «…» of a place and of «Alle Orte»): inventory-area.js (mixin) + scanner/inventory.js.
 
 // Shopping list a pantry item was last restocked to (device only): used without asking.
 const RESTOCK_LIST_KEY = 'shoppinglist.restock-list';
@@ -70,6 +72,8 @@ export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeI
         ...listSectionsState({ itemsOf, units, addItem, updateItem, removeItems, searchable: () => !view() }),
         // Scan button and keyboard-wedge scans of the Vorrat («Einlagern», «Aufbrauchen», «+ Nachkaufen»).
         ...pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, ...scan }),
+        // Inventur («Inventur starten» in the «…» of a place and of «Alle Orte»): inventory-area.js + scanner/inventory.js.
+        ...inventoryArea({ addItem, updateItem, removeItems, amountText: scan.amountText, chooseProduct: scan.chooseProduct }),
         // Pantry item to restock when the shopping list has to be picked or created (dialog).
         restocking: null,
         // Recognized entries waiting for a place (dialog) and the name of a new one.
@@ -85,6 +89,7 @@ export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeI
         init() {
             window.addEventListener(RESTOCK_EVENT, (event) => this.restock(event.detail.item));
             this.initPantryScan();
+            this.initInventory();
             this.watchOfflineTip();
         },
 

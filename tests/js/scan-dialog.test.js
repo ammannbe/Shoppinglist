@@ -382,4 +382,31 @@ describe('scan dialog component', () => {
         pauseScanner();
         expect(dialog.state).toBe('closed');
     });
+
+    it('«Kamera aus» (Inventur): opens without the camera, typed/wedge codes still count, the toggle starts and stops it', async () => {
+        const dialog = setup();
+        const onResult = vi.fn();
+        const camera = { on: false, set: vi.fn(function set(on) { this.on = on; }) };
+        dialog.open({ continuous: true, onResult, session: { rows: [], camera } });
+        await settle();
+        expect(dialog.state).toBe('off');
+        expect(media.getUserMedia).not.toHaveBeenCalled();
+        expect(scannerOpen()).toBe(true);
+        dialog.submitManual('4006381333931');
+        expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ code: '04006381333931' }));
+        // A dialog on top does not start the camera.
+        pauseScanner();
+        resumeScanner();
+        expect(dialog.state).toBe('off');
+        dialog.toggleCamera();
+        expect(camera.set).toHaveBeenLastCalledWith(true);
+        await settle();
+        expect(dialog.state).toBe('scanning');
+        dialog.toggleCamera();
+        expect(camera.set).toHaveBeenLastCalledWith(false);
+        expect(dialog.state).toBe('off');
+        expect(tracks[0].stop).toHaveBeenCalled();
+        dialog.close();
+        expect(dialog.state).toBe('closed');
+    });
 });

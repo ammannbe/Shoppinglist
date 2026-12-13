@@ -3,7 +3,10 @@
 Status: v2 (2026-12-13), **Phase 1 implemented** (2026-12-13, branch `feature/barcode-scanning`, see `AGENTS.md` «Barcode scanning»; deviations listed there: household visibility by sync rows with tombstones instead of a replication identifier reset, «Codes ohne Produkt» in `#/products`, `/me` `code_owners`); **Phase 2 implemented** (2026-12-13, same branch: camera scanner, single shot; `barcode-detector` 3.2.6 and `playwright-core` 1.66.0 pinned; deviations: the e2e check uses a canvas `captureStream()` fake camera instead of a y4m clip, the scan button is a viewfinder glyph `<x-scan-icon>`, the beep is the only scanner setting so far (`preferences.scan_sound`, vibration follows the device), the frame is 80 % × 55 % instead of 70 % × 35 % (QR codes fit); device checks on real phones still open); **Phase 3 implemented** (2026-12-13, same branch: Vorrat flows «Einlagern» / «Aufbrauchen» / «Aufbrauchen + Nachkaufen» with continuous scanning, «Neues Produkt», result rows with undo, keyboard-wedge scans in the Vorrat; deviations listed in `AGENTS.md` «Barcode scanning» and in section 4.4 below); **Phase 4 implemented** (2026-12-13, same
 branch: shopping scan «Einkauf» with counters, «nicht auf der Liste», «Produkt zuordnen», «Mit offenem Eintrag
 verbinden», the current shop chip and the ambiguity dialog «Welches Produkt?», also used by the Vorrat scan and
-keyboard-wedge scans; decisions and deviations in sections 4.5 and 4.6 below); phases 5–6 open. Benjamin decided questions 1–5 (see «Decisions» below), open: the Open Food Facts mapping details. Request (Benjamin):
+keyboard-wedge scans; decisions and deviations in sections 4.5 and 4.6 below); **Phase 5 implemented** (2026-12-13,
+same branch: Inventur with a device session, «Gefunden / Neu / Fehlt», «Aufgebraucht» vs. «Aufgebraucht + Nachkaufen»
+per item and in bulk (decision 6), one undo for the whole apply, «Kamera aus» for keyboard-wedge scanners; decisions and
+deviations in section 4.7 below); phase 6 open. Benjamin decided questions 1–5 (see «Decisions» below), open: the Open Food Facts mapping details. Request (Benjamin):
 «Die App mit einem Barcode/QR-Code Scan ergänzen. Produkte erhalten 1..n Codes, diese können dann abgescannt werden
 (bspw. für neue Produkte in den Vorrat, Inventur, beim Einkauf etc. pp.). Ggf. müsste das noch mit dem Laden gekoppelt
 werden, falls die Codes sich überschneiden könnten.»
@@ -600,6 +603,41 @@ and keyboard-wedge scans elsewhere (replaces the former «Welches Produkt?» lis
   place at once is not supported (last apply wins per item, like any edit).
 - With a keyboard-wedge scanner the dialog can stay without camera («Kamera aus» toggle): faster for a full pantry.
 
+Implemented in phase 5 (`resources/js/scanner/inventory.js` pure session/diff/writes, tests `tests/js/inventory.test.js`;
+`resources/js/inventory-area.js` mixin of the Vorrat; result view `<x-inventory-result>` inside the scan dialog),
+decisions and deviations:
+- Entry: «Inventur starten» in the «…» of a place (scope: that place) and of «Alle Orte» (next to «Orte verwalten»;
+  scope: the last one chosen in the dialog, `shoppinglist.inventory-scope`, else «Alle Orte»); with an open session the
+  entry says «Inventur fortsetzen» and opens it in its own scope. The scan button's mode switch is unchanged (no
+  «Inventur» mode there). The scope is a select on top of the dialog («Inventur von»), changeable any time (counts are
+  per name, so the diff simply follows).
+- Session (`shoppinglist.inventory`, device only): scope, `target` (place of new items in «Alle Orte», the last used
+  `shoppinglist.pantry-place` at start), counts per product name, unknown codes, the choices of the result view (ticks,
+  «Nachkaufen») and `started_at`; written after every scan, so it survives reloads, closing the dialog (✕, back) and
+  «Später weiter». «Inventur verwerfen» is in a «…» inside the dialog; it discards at once with an undo toast (the
+  app's pattern instead of a confirm question). Every scan row has «Rückgängig» (one scan back).
+- «Kamera aus» (chip, remembered on the device, `shoppinglist.inventory-camera`): the dialog stays without camera
+  (state `off`), the code field takes typed and keyboard-wedge scans.
+- Diff details: one open item with a piece-like unit gets the scanned count (no amount counts as 1, so a single scan
+  changes nothing); weight/volume units are only «vorhanden»; **several open items of a name in the scope (e.g. two
+  places in «Alle Orte») are «vorhanden» without a count change** (which one would get it?). «Neu» re-opens a used up
+  item of the scope (piece-like: amount = count; weight/volume: its stored amount), otherwise adds amount = count to the
+  place (in «Alle Orte» the select «Neue Einträge in» above «Neu»; without a place the apply asks for it). A name open
+  only in another place is «Neu» for a single-place scope.
+- «Fehlt»: ticked when the name has any code (own or household), «kein Code: von Hand prüfen» unticked otherwise; a
+  ticked row shows «→ aufgebraucht» and has a «Nachkaufen» chip (per item: «Aufgebraucht + Nachkaufen»); bulk «Alle
+  nachkaufen» / «Keine nachkaufen» set every ticked row. Default «Aufgebraucht».
+- Unknown codes: «Produkt zuordnen» opens the phase 3 «Neues Produkt» dialog without place and amount (name, category,
+  «Code merken»); the code is then counted under the name (into «Gefunden» or «Neu»). «Ignorieren» drops it.
+- Apply («Inventur abschliessen»): the restock list first (last restock list, else the only list, else the restock
+  dialog ONCE for the whole batch, «+ Neue Einkaufsliste» there is the only way a list is created; closing it writes
+  nothing), then the item writes (counts, re-opened, new items, used up items, restock copies via `restockCopy`, skipped
+  when the name is open on the list). All or nothing: an error takes the written part back and keeps the session. One
+  undo toast (8 s) restores every touched item (inverse patches), removes created items and copies and brings the session
+  back. A list created by «+ Neue Einkaufsliste» stays (like the restock action).
+- Shared places: normal item writes; two Inventuren of the same place at once are not coordinated, the last apply wins
+  per item (no locking, as planned).
+
 ### 4.8 Settings
 
 Section «Scannen» in `#/settings` (`preferences.scan`): «Ton» (on), «Vibration» (on, hidden on iOS), «Kamera» (device:
@@ -659,7 +697,7 @@ with the privacy text), hint «Bluetooth-/USB-Scanner funktionieren wie eine Tas
 | 2 | Camera scanner: `barcode-detector` ponyfill + native, wasm precache, scan dialog (single-shot), torch/zoom/camera switch, permission states, «Code scannen» in product dialogs and searches, device checks | M (4–5 d) | Yes (needs the package OK) — **implemented 2026-12-13** except the real-device checks |
 | 3 | Vorrat: continuous scan, «Einlagern»/«Aufbrauchen», «Neues Produkt», undo, entry points | M (3–4 d) | Yes — **implemented 2026-12-13** |
 | 4 | Shopping: «Einkauf», counters, not on the list, «Mit offenem Eintrag verbinden», ambiguity dialog, current shop chip | M (3–4 d) | Yes — **implemented 2026-12-13** |
-| 5 | Inventur: session, diff, apply with undo, «kein Code» handling | L (5–7 d) | Yes, after 3 |
+| 5 | Inventur: session, diff, apply with undo, «kein Code» handling | L (5–7 d) | Yes, after 3 — **implemented 2026-12-13** |
 | 6 | Shop coupling refinements (in-store prompts, `prefix7` for weighed goods after checking real labels) + Open Food Facts opt-in lookup (endpoint, cache, setting, attribution) | M (4–5 d) | Two independent parts |
 
 Total ≈ 23–30 developer days. Order: 1 → 2 → 3 → 4 → 5; 6 any time after 3. Playwright setup (if OK) ≈ 1 d in phase 2.

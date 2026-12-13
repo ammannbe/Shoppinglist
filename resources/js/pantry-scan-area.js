@@ -307,7 +307,8 @@ export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItem
 
         /**
          * @param {object} options
-         * @param {'stock'|'use'} options.purpose stock: name, category, place, amount; use: only the product
+         * @param {'stock'|'use'|'inventory'} options.purpose stock: name, category, place, amount; use: only the product;
+         *        inventory (phase 5, an unknown code of the Inventur): name and category, then counted in the session
          * @param {{ raw: string, format: string|null, display: string }} options.code
          * @param {boolean} options.known the code resolves already («Code merken» only for another product)
          * @param {string} [options.name] @param {boolean} [options.fixedName] @param {boolean} [options.separate]
@@ -403,6 +404,11 @@ export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItem
             const unit = String(product.unit ?? '').trim().slice(0, 255) || null;
             closeDialogThen(this.$refs.scanProductDialog, () => {
                 resumeScanner();
+                // Inventur (inventory-area.js): the code is counted under the name, nothing is written to the Vorrat.
+                if (purpose === 'inventory') {
+                    this.inventoryAssigned(product.code, name);
+                    return;
+                }
                 queue = queue.then(() => (purpose === 'stock'
                     ? this.runScanAction(stockFromDialog({ name, items: this.scanItems(), placeId, amount, unit, separate }), product.code)
                     : this.applyScannedName(name, mode === 'stock' ? 'use' : mode, product.code))).catch((error) => console.error(error));
