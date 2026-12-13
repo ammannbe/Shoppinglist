@@ -8,7 +8,7 @@ const KEY = 'shoppinglist.prefs';
 const PENDING_KEY = 'shoppinglist.prefs-pending';
 
 // Same as PreferenceController::DEFAULTS.
-const DEFAULTS = { row_actions: 'swipe', list_sort: 'name_asc', hidden_stores: [], country: null, regions: {}, category_order: [], offer_shops_off: [], offers_excluded: [], planner: {} };
+const DEFAULTS = { row_actions: 'swipe', list_sort: 'name_asc', hidden_stores: [], country: null, regions: {}, category_order: [], offer_shops_off: [], offers_excluded: [], planner: {}, scan_wedge: true };
 
 export function createPrefsStore(api) {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -45,7 +45,8 @@ export function createPrefsStore(api) {
                 return;
             }
             Object.keys(DEFAULTS).forEach((key) => {
-                if (user.preferences?.[key]) this[key] = user.preferences[key];
+                // Booleans may be false (scan_wedge).
+                if (user.preferences?.[key] || user.preferences?.[key] === false) this[key] = user.preferences[key];
             });
             this.save();
             // New accounts get the country of the device (no location request), changeable in the settings.

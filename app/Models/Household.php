@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 /**
  * Group of users sharing lists and recipe week plans. Lists and plans shared with a household are accessible
  * to all its members; access is resolved through the membership (see ShoppingList::syncHouseholdAccess,
- * MealPlan::syncHouseholdAccess).
+ * MealPlan::syncHouseholdAccess). Members also see each other's product codes (ProductCodeShare::syncFor).
  * Removing members or deleting the household only removes access, lists stay with their owner.
  */
 #[Fillable(['name'])]
@@ -51,7 +51,22 @@ class Household extends Model
         static::creating(function (Household $household) {
             $household->uuid ??= (string) Str::uuid();
         });
+        // Every way a household goes (deleteWithShares, adopting, an empty one of a deleted user): the members
+        // no longer see each other's product codes through it.
+        static::deleting(function (Household $household) {
+            $household->formerMemberIds = $household->members()->pluck('users.id')->all();
+        });
+        static::deleted(function (Household $household) {
+            ProductCodeShare::syncFor($household->formerMemberIds);
+        });
     }
+
+    /**
+     * Members at the deletion (for the product code shares).
+     *
+     * @var list<int>
+     */
+    public array $formerMemberIds = [];
 
     public function getRouteKeyName(): string
     {
@@ -158,6 +173,8 @@ class Household extends Model
     public function detachMembers(array $userIds): Collection
     {
         $this->members()->detach($userIds);
+        // The removed members and the others no longer see each other's product codes (unless another household).
+        ProductCodeShare::syncFor([...$userIds, ...$this->members()->pluck('users.id')->all()]);
         $own = $this->shoppingLists()->withTrashed()->whereIn('owner_id', $userIds)->get();
         $this->shoppingLists()->detach($own->modelKeys());
         $own->each->syncHouseholdAccess();
@@ -182,10 +199,12 @@ class Household extends Model
     }
 
     /**
-     * Brings the sync rows of all lists and recipe week plans shared with the household in line with the members.
+     * Brings the sync rows of all lists and recipe week plans shared with the household (and the members' product
+     * code shares) in line with the members.
      */
     public function syncListAccess(): void
     {
+        ProductCodeShare::syncFor($this->members()->pluck('users.id')->all());
         $this->shoppingLists()->get()->each->syncHouseholdAccess();
         $this->mealPlans()->get()->each->syncHouseholdAccess();
     }

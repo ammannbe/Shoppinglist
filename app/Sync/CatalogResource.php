@@ -89,8 +89,17 @@ abstract class CatalogResource extends SyncResource
             return null;
         }
 
+        $before = $entry->getAttributes();
         $entry->fill($this->attributes($new))->save();
+        $this->updated($user, $before, $entry);
 
         return null;
     }
+
+    /**
+     * An own entry was changed by a push (before: its attributes before the change).
+     *
+     * @param  array<string, mixed>  $before
+     */
+    protected function updated(User $user, array $before, Model $entry): void {}
 }

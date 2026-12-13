@@ -27,6 +27,9 @@ import { viewSwitcher } from './view-switcher.js';
 import { isPantry, pantryLists, rowRecipes, rowStores, shoppingLists } from './pantry.js';
 import { allLists } from './list-sections-area.js';
 import { nameDialog } from './name-dialog.js';
+import { productCodesArea, pruneForeignCodes, renameProductCodes, retagProductCodes, setCodesDatabase } from './product-codes-area.js';
+import { codeOnlyProducts, namesWithCode } from './product-codes.js';
+import { installWedge } from './scanner/wedge.js';
 import { pantryArea, requestRestock } from './pantry-area.js';
 import { dismissUsedUpHint, showsUsedUpHint, showUsedUpHint } from './pantry-hint.js';
 import { clearPlannerState, planner } from './planner.js';
@@ -109,7 +112,7 @@ Alpine.store('sync', {
     },
 });
 // `loaded`: the lists of the local database arrived once (the lists and Vorrat tabs then open the remembered view).
-Alpine.store('data', { loaded: false, lists: [], items: [], products: [], units: [], stores: [], mealplans: [], mealentries: [] });
+Alpine.store('data', { loaded: false, lists: [], items: [], products: [], units: [], stores: [], mealplans: [], mealentries: [], productcodes: [] });
 // Active recipe week plan (device only, meal-plan-store.js).
 Alpine.store('menu', createMenuStore());
 Alpine.store('undo', createUndoStore());
@@ -152,14 +155,23 @@ Alpine.store('update', {
 setInterval(() => { Alpine.store('update').now = Date.now(); }, 10 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { Alpine.store('update').now = Date.now(); });
 
-// Short notice at the bottom, hides itself.
+// Short notice at the bottom, hides itself; optionally with one action (a scanned unknown code: «Zuweisen»).
 Alpine.store('notice', {
     text: null,
+    action: null,
     timer: null,
-    show(text) {
+    show(text, { action = null, delay = 4000 } = {}) {
         clearTimeout(this.timer);
         this.text = text;
-        this.timer = setTimeout(() => { this.text = null; }, 4000);
+        this.action = action;
+        this.timer = setTimeout(() => { this.text = null; this.action = null; }, delay);
+    },
+    run() {
+        const action = this.action;
+        clearTimeout(this.timer);
+        this.text = null;
+        this.action = null;
+        action?.run();
     },
 });
 
@@ -218,6 +230,8 @@ Alpine.data('shoppinglist', () => ({
     route: { view: 'lists', id: null },
     // Name popup of «Neue Liste …», «Neuer Ort …», «Neuer Menüplan …» (<x-name-dialog>, name-dialog.js).
     ...nameDialog(),
+    // Product dialog with the codes, scan results of keyboard scanners (product-codes-area.js).
+    ...productCodesArea(),
     newItemText: '',
     // Shop (tag) for new items, chosen before typing; kept until changed.
     newItemStore: '',
@@ -266,6 +280,9 @@ Alpine.data('shoppinglist', () => ({
 
     init() {
         this.watchKeyboard();
+        // Keyboard-wedge scanners (scanner/wedge.js): a scan outside of a «Code» field opens its product.
+        installWedge({ enabled: () => Alpine.store('prefs').scan_wedge !== false, isTextEntry });
+        window.addEventListener('code-scanned', (event) => this.handleScan(event.detail.raw));
         const layers = closeLayersOnBack({ menuOpen: () => this.menu !== null, closeMenu: () => { this.menu = null; } });
         this.$watch('menu', (menu) => (menu ? layers.opened() : layers.closed()));
         const parse = (event) => {
@@ -457,13 +474,21 @@ Alpine.data('shoppinglist', () => ({
             // Standard shops of other countries are not listed (country in the settings).
             ? this.stores.filter((store) => !store.is_public || inCountry(store, this.country))
             : Alpine.store('data')[collection].filter((entry) => !Alpine.store('undo').hidden(entry.id));
-        if (collection === 'products') entries = withOwnImages(entries);
+        // Products: also the names that only have codes (a household member's product, «Codes ohne Produkt»).
+        if (collection === 'products') {
+            const codes = Alpine.store('data').productcodes.filter((code) => !Alpine.store('undo').hidden(code.id));
+            entries = [...withOwnImages(entries), ...codeOnlyProducts(codes, entries)];
+        }
         if (collection === 'units' && !entries.some((entry) => entry.is_public)) {
             entries = [...DEFAULT_UNITS.map((name) => ({ id: `default:${name}`, name, is_public: true })), ...entries];
         }
 
+        // Products also by their codes (4+ digits of a GTIN, or the exact text of another code).
+        const coded = collection === 'products' ? namesWithCode(Alpine.store('data').productcodes, this.catalogSearch) : null;
+
         return entries
-            .filter((entry) => !search || normalizeName(entry.name).includes(search) || normalizeName(entry.code).startsWith(search))
+            .filter((entry) => !search || normalizeName(entry.name).includes(search) || normalizeName(entry.code).startsWith(search)
+                || Boolean(coded?.has(normalizeName(entry.name))))
             .sort((a, b) => Number(a.is_public) - Number(b.is_public) || byName(a, b));
     },
     /**
@@ -595,6 +620,14 @@ Alpine.data('shoppinglist', () => ({
 
     catalogActions(entry) {
         const collection = this.route.view;
+
+        // Products: the product dialog (name and codes); deleting takes the own codes along.
+        if (collection === 'products') {
+            return [
+                { label: this.$t('Edit'), icon: 'edit', run: () => this.openProduct(entry) },
+                { label: this.$t('Delete'), icon: 'delete', danger: true, run: () => this.deleteProductWithCodes(entry) },
+            ];
+        }
 
         return [
             { label: collection === 'stores' ? this.$t('Edit') : this.$t('Rename'), icon: 'edit', run: () => this.openRename(entry, collection) },
@@ -925,6 +958,8 @@ Alpine.data('shoppinglist', () => ({
         // Product or unit renamed to an existing one: keep that one instead of a duplicate.
         const duplicate = collection !== 'lists' && Alpine.store('data')[collection].some((entry) => entry.id !== id
             && !Alpine.store('undo').hidden(entry.id) && sameName(entry.name, name));
+        // A renamed product keeps its codes (they point to the name).
+        if (collection === 'products' && doc) await renameProductCodes(doc.name, name);
         if (duplicate) await doc?.remove();
         else await doc?.incrementalPatch(this.renamingDoc.kind ? { name, kind: this.renamingDoc.kind } : { name });
         this.$refs.renameDialog.close();
@@ -1133,6 +1168,7 @@ Alpine.data('shoppinglist', () => ({
         await doc.incrementalPatch({ name, code, icon });
         const tag = code || name;
         if (old !== tag) {
+            await retagProductCodes(old, tag);
             const items = Alpine.store('data').items.filter((item) => item.stores?.includes(old));
             const docs = await db.items.findByIds(items.map((item) => item.id)).exec();
             await Promise.all([...docs.values()].map((item) => item.incrementalPatch({
@@ -1304,7 +1340,8 @@ Alpine.data('shoppinglist', () => ({
 
     edit(item) {
         const category = categoryOf(item.name);
-        this.editing = { ...item, amount: item.amount ?? '', stores: [...(item.stores ?? [])], storeText: '', recipes: item.recipes ?? [], category, shownCategory: category };
+        // codeName: the saved name, whose product's codes the dialog shows (product-codes-area.js).
+        this.editing = { ...item, amount: item.amount ?? '', stores: [...(item.stores ?? [])], storeText: '', recipes: item.recipes ?? [], category, shownCategory: category, codeName: item.name };
         this.$nextTick(() => this.$refs.editDialog.showModal());
     },
 
@@ -1829,7 +1866,9 @@ async function boot() {
     db.stores.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => { data.stores = docs.map((doc) => doc.toJSON()); });
     db.mealplans.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => { data.mealplans = docs.map((doc) => doc.toJSON()); });
     db.mealentries.find({ sort: [{ id: 'asc' }] }).$.subscribe((docs) => { data.mealentries = docs.map((doc) => doc.toJSON()); });
+    db.productcodes.find({ sort: [{ id: 'asc' }] }).$.subscribe((docs) => { data.productcodes = docs.map((doc) => doc.toJSON()); });
     setMealPlanDatabase(db);
+    setCodesDatabase(db);
 
     window.addEventListener('online', () => { sync.online = true; });
     window.addEventListener('offline', () => {
@@ -1851,6 +1890,7 @@ async function connect() {
         const { notice, ...user } = await api.get('/me');
         sync.user = user;
         userRefreshedAt = Date.now();
+        pruneForeignCodes(user.code_owners).catch(() => {});
         // Result of linking or a failed confirmation at the provider (OidcController), shown once.
         if (notice) Alpine.store('notice').show(notice);
     } catch (error) {
@@ -1920,6 +1960,7 @@ async function refreshUser() {
         }
         sync.user = user;
         storeUser(user);
+        pruneForeignCodes(user.code_owners).catch(() => {});
         if (notice) Alpine.store('notice').show(notice);
     } catch {
         // Offline, signed out or blocked: handled by connect() and the replication.

@@ -113,6 +113,15 @@
         </div>
     </fieldset>
 
+    {{-- Keyboard-wedge barcode scanners (scanner/wedge.js), on by default; off as an escape hatch --}}
+    <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-stone-200 bg-white p-4 hover:bg-stone-50">
+        <input type="checkbox" class="mt-1 size-4 accent-emerald-700" :checked="$store.prefs.scan_wedge !== false" @change="$store.prefs.set('scan_wedge', $event.target.checked)">
+        <span>
+            <span class="block" x-text="$t('Barcode scanner')"></span>
+            <span class="block text-sm text-stone-500" x-text="$t('USB and Bluetooth scanners type the code like a keyboard: a scan opens the product, in a code field it adds the code.')"></span>
+        </span>
+    </label>
+
     {{-- News (ANNOUNCEMENTS_DRIVER=account-manager): the list, push and email; push and email need consent. Same block
          in Shoppinglist and Chorelist, only the push control differs (Shoppinglist: this device's subscription,
          Chorelist: the notification kind "announcement"). --}}

@@ -24,7 +24,9 @@ use Illuminate\Support\Facades\Storage;
  *   (local households: an admin-less one goes to its longest member, an empty one is deleted;
  *   mirrored ones: the AccountManager decides);
  * - products, shops, offers, planned recipes, planner state, passkeys and sessions go with the user
- *   (FK cascades), push subscriptions, photos of own products unless items of other lists still show them.
+ *   (FK cascades), push subscriptions, photos of own products unless items of other lists still show them;
+ * - product codes and their shares go with the user (FK cascades); leaving the households first ends the
+ *   household members' access (ProductCodeShare), their devices drop the codes (`/me` `code_owners`).
  *
  * Idempotent: an already deleted user is not found again.
  */

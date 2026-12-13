@@ -255,7 +255,7 @@
             <p class="text-stone-600" x-text="{
                 units: $t('Units are suggested after the amount. Rename or delete your own units here, the standard units cannot be changed.'),
                 stores: $t('Shops can be chosen when editing an item, the item shows the icon or the code. Add, edit or delete your own shops here (with an own image if you like); standard shops cannot be changed, but you can hide the ones you do not use.'),
-                products: $t('Products are suggested when adding items. Rename or delete your own misspelled and unused ones here; standard products cannot be changed, but your photos are shown with them.'),
+                products: $t('Products are suggested when adding items. Rename or delete your own misspelled and unused ones here; standard products cannot be changed, but your photos are shown with them. Tap a product for its barcodes; the search also finds codes.'),
             }[route.view]"></p>
             {{-- Own products: add one, export them and import a CSV (one column "name") --}}
             <div x-show="route.view === 'products'" class="space-y-2">
@@ -287,6 +287,8 @@
                 <button class="button-secondary" x-text="$t('Add')"></button>
             </form>
             <input x-model="catalogSearch" @input="catalogLimit = 200" type="search" class="field w-full" autocomplete="off"
+                {{-- Products: a keyboard scanner's code searches by code (scanner/wedge.js) --}}
+                :data-wedge="route.view === 'products' ? '' : null" @code-scanned="handleScan($event.detail.raw)"
                 :placeholder="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]"
                 :aria-label="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]">
 
@@ -301,20 +303,54 @@
                                     <img x-show="route.view === 'stores' && storeIconUrl(entry)" :src="storeIconUrl(entry)" alt="" class="h-6 w-auto max-w-20 shrink-0 rounded bg-white object-contain">
                                     <span x-show="entry.code" class="grid h-5 min-w-5 shrink-0 place-items-center rounded bg-orange-100 px-1 text-xs font-semibold text-orange-800" x-text="entry.code"></span>
                                     <img x-show="entry.image" :src="imageUrl(entry.image, 'thumb')" @click.stop="openImage(entry.image)" :alt="$t('Show photo')" loading="lazy" decoding="async" class="size-10 shrink-0 cursor-zoom-in rounded-md bg-stone-100 object-cover">
-                                    <span class="min-w-0 flex-1 truncate py-1" x-text="entry.name"></span>
+                                    <span x-show="route.view !== 'products'" class="min-w-0 flex-1 truncate py-1" x-text="entry.name"></span>
+                                    {{-- Products: the name opens the product dialog (name and codes) --}}
+                                    <template x-if="route.view === 'products'">
+                                        <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left" @click="openProduct(entry)" :aria-label="$t('Edit “:name”', { name: entry.name })">
+                                            <span class="min-w-0 truncate" x-text="entry.name"></span>
+                                            <span x-show="codeCountOf(entry.name)" class="flex shrink-0 items-center gap-0.5 text-xs text-stone-500" :title="$t(':count codes', { count: codeCountOf(entry.name) })">
+                                                <x-barcode-icon class="size-4" /><span x-text="codeCountOf(entry.name)"></span>
+                                            </span>
+                                        </button>
+                                    </template>
                                     <template x-if="route.view === 'products'"><x-category-button /></template>
                                 </span>
                             </x-swipe-row>
                         </template>
                     </ul>
-                    <div x-show="shownCatalog.some((entry) => entry.is_public)">
+                    {{-- Names with codes but no product of the user (a household member's, a deleted one): read only --}}
+                    <div x-show="shownCatalog.some((entry) => entry.code_only)">
+                        <h2 class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Codes without product')"></h2>
+                        <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white text-stone-600">
+                            <template x-for="entry in shownCatalog.filter((entry) => entry.code_only)" :key="entry.id">
+                                <li class="flex items-center gap-3 px-4 py-3">
+                                    <button type="button" class="-my-3 flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left" @click="openProduct(entry)" :aria-label="$t('Codes of :name', { name: entry.name })">
+                                        <span class="min-w-0 truncate" x-text="entry.name"></span>
+                                        <span class="flex shrink-0 items-center gap-0.5 text-xs text-stone-500" :title="$t(':count codes', { count: codeCountOf(entry.name) })">
+                                            <x-barcode-icon class="size-4" /><span x-text="codeCountOf(entry.name)"></span>
+                                        </span>
+                                    </button>
+                                </li>
+                            </template>
+                        </ul>
+                    </div>
+                    <div x-show="shownCatalog.some((entry) => entry.is_public && !entry.code_only)">
                         <h2 class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Standard')"></h2>
                         <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white text-stone-600">
-                            <template x-for="entry in shownCatalog.filter((entry) => entry.is_public)" :key="entry.id">
+                            <template x-for="entry in shownCatalog.filter((entry) => entry.is_public && !entry.code_only)" :key="entry.id">
                                 <li class="flex items-center gap-3 px-4 py-3" :class="route.view === 'stores' && storeHidden(entry) && 'text-stone-400'">
                                     <img x-show="entry.image" :src="imageUrl(entry.image, 'thumb')" @click="openImage(entry.image)" :alt="$t('Show photo')" loading="lazy" decoding="async" class="-my-1 size-10 shrink-0 cursor-zoom-in rounded-md bg-stone-100 object-cover">
                                     <img x-show="route.view === 'stores' && storeIconUrl(entry)" :src="storeIconUrl(entry)" alt="" class="h-6 w-auto max-w-20 shrink-0 rounded bg-white object-contain">
-                                    <span class="min-w-0 flex-1 truncate" x-text="entry.name"></span>
+                                    <span x-show="route.view !== 'products'" class="min-w-0 flex-1 truncate" x-text="entry.name"></span>
+                                    {{-- Standard products: the dialog shows the name and the codes (codes point to the name) --}}
+                                    <template x-if="route.view === 'products'">
+                                        <button type="button" class="-my-3 flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left" @click="openProduct(entry)" :aria-label="$t('Codes of :name', { name: entry.name })">
+                                            <span class="min-w-0 truncate" x-text="entry.name"></span>
+                                            <span x-show="codeCountOf(entry.name)" class="flex shrink-0 items-center gap-0.5 text-xs text-stone-500" :title="$t(':count codes', { count: codeCountOf(entry.name) })">
+                                                <x-barcode-icon class="size-4" /><span x-text="codeCountOf(entry.name)"></span>
+                                            </span>
+                                        </button>
+                                    </template>
                                     <template x-if="route.view === 'products'"><x-category-button /></template>
                                     {{-- Standard shops can be hidden from the shop choice (per user) --}}
                                     <label x-show="route.view === 'stores'" class="flex shrink-0 cursor-pointer items-center gap-2 text-sm text-stone-600">
@@ -490,6 +526,14 @@
                         </div>
                     </div>
                 </div>
+                {{-- Codes of the product of the item's (saved) name, when that product exists (product-codes-area.js) --}}
+                <details x-show="productKnown(editing.codeName)" class="text-sm" data-item-codes>
+                    <summary class="flex min-h-11 cursor-pointer items-center gap-2 text-stone-600">
+                        <x-barcode-icon class="size-4" />
+                        <span x-text="codeCountOf(editing.codeName) ? $t('Codes of “:name” (:count)', { name: editing.codeName, count: codeCountOf(editing.codeName) }) : $t('Codes of “:name”', { name: editing.codeName })"></span>
+                    </summary>
+                    <div class="mt-2"><x-product-codes name="editing.codeName" /></div>
+                </details>
                 {{-- «Löschen» as text action above the footer (the footer holds only «Abbrechen» and «Speichern») --}}
                 <div class="flex flex-wrap items-center justify-between gap-x-3">
                     <button type="button" class="min-h-11 text-sm text-red-700 underline" @click="deleteItem()" x-text="$t('Delete')"></button>
@@ -592,6 +636,94 @@
                 <div class="dialog-footer pt-2">
                     <button type="button" class="button-secondary" @click="$refs.renameDialog.close()" x-text="$t('Cancel')"></button>
                     <button class="button" x-text="$t('Save')"></button>
+                </div>
+            </form>
+        </template>
+    </dialog>
+
+    {{-- Product (#/products, scan result): name (own products) and codes; standard products only their codes --}}
+    <dialog x-ref="productDialog" class="dialog" @close="productDialog = null" data-product-dialog>
+        <template x-if="productDialog">
+            <form @submit.prevent="saveProduct()" class="space-y-4">
+                <x-dialog-header close="closeProduct()" x-text="productDialog.own ? $t('Edit product') : $t('Product')" />
+                <p x-show="productDialog.scanned" role="status" class="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                    <x-barcode-icon class="size-4 shrink-0" />
+                    <span class="min-w-0 break-words" x-text="$t('Scanned code :code', { code: productDialog.scanned })"></span>
+                </p>
+                <label x-show="productDialog.own" class="block">
+                    <span class="label" x-text="$t('Name')"></span>
+                    <input x-model="productDialog.name" class="field w-full" maxlength="255" :required="productDialog.own">
+                </label>
+                <div x-show="!productDialog.own">
+                    <span class="label" x-text="$t('Name')"></span>
+                    <p class="font-medium" x-text="productDialog.name"></p>
+                </div>
+                <div>
+                    <span class="label" x-text="$t('Codes')"></span>
+                    <x-product-codes name="productDialog.original" />
+                </div>
+                <div class="dialog-footer pt-2">
+                    <button type="button" class="button-secondary" @click="closeProduct()" x-text="productDialog.own ? $t('Cancel') : $t('Close')"></button>
+                    <button x-show="productDialog.own" class="button" x-text="$t('Save')"></button>
+                </div>
+            </form>
+        </template>
+    </dialog>
+
+    {{-- A scanned code several products have: pick one (the user's own assignment first) --}}
+    <dialog x-ref="codeChoiceDialog" class="dialog" @close="codeChoice = null">
+        <template x-if="codeChoice">
+            <div class="space-y-4">
+                <x-dialog-header close="$refs.codeChoiceDialog.close()" x-text="$t('Which product?')" />
+                <p class="text-sm text-stone-600" x-text="$t('The code :code belongs to several products.', { code: codeChoice.display })"></p>
+                <ul class="space-y-2">
+                    <template x-for="option in codeChoice.options" :key="option.id">
+                        <li>
+                            <button type="button" class="button-secondary w-full justify-between gap-3 text-left" @click="chooseCodeOption(option)">
+                                <span class="min-w-0 truncate" x-text="option.name"></span>
+                                <span class="shrink-0 text-xs font-normal text-stone-500"
+                                    x-text="[option.store ? storeLabel(option.store) : null, option.own ? $t('yours') : option.owner_email].filter(Boolean).join(' · ')"></span>
+                            </button>
+                        </li>
+                    </template>
+                </ul>
+                <div class="dialog-footer">
+                    <button type="button" class="button-secondary" @click="$refs.codeChoiceDialog.close()" x-text="$t('Close')"></button>
+                </div>
+            </div>
+        </template>
+    </dialog>
+
+    {{-- «Code zuweisen»: an unknown scanned code goes to an existing or a new product --}}
+    <dialog x-ref="assignDialog" class="dialog" @close="assigning = null">
+        <template x-if="assigning">
+            <form @submit.prevent="saveAssign()" class="space-y-4">
+                <x-dialog-header close="$refs.assignDialog.close()" x-text="$t('Assign code')" />
+                <p class="flex items-center gap-2 font-mono text-sm"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="assigning.display"></span></p>
+                <label class="block">
+                    <span class="label" x-text="$t('Product')"></span>
+                    <span class="relative block" @click.outside="close()" x-data="suggestField({ source: 'product', get: () => assigning.name, set: (value) => assigning.name = value })">
+                        <input x-model="assigning.name" class="field w-full" required maxlength="255" autocomplete="off" autocorrect="off" :placeholder="$t('Choose or type a product')"
+                            role="combobox" aria-autocomplete="list" aria-controls="assign-suggestions" :aria-expanded="visible"
+                            :aria-activedescendant="active >= 0 ? `assign-suggestions-${active}` : null"
+                            @input="input(); assigning.error = ''" @focus="input()" @blur="blur()" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
+                            @keydown.enter="enter($event)" @keydown.escape="if (visible) { $event.preventDefault(); close() }">
+                        <x-suggestions id="assign-suggestions" />
+                    </span>
+                </label>
+                <label class="block">
+                    <span class="label" x-text="$t('Applies')"></span>
+                    <select x-model="assigning.store" class="field h-11 w-full">
+                        <option value="" x-text="$t('Everywhere')"></option>
+                        <template x-for="option in codeStoreOptions()" :key="option.tag">
+                            <option :value="option.tag" x-text="$t('Only at :shop', { shop: option.label })"></option>
+                        </template>
+                    </select>
+                </label>
+                <p x-show="assigning.error" role="alert" class="text-sm text-red-700" x-text="assigning.error"></p>
+                <div class="dialog-footer pt-2">
+                    <button type="button" class="button-secondary" @click="$refs.assignDialog.close()" x-text="$t('Cancel')"></button>
+                    <button class="button" :disabled="!assigning.name.trim()" x-text="$t('Assign')"></button>
                 </div>
             </form>
         </template>
@@ -714,9 +846,14 @@
     </div>
 
     {{-- Short notices (e.g. offline) --}}
-    <div x-show="$store.notice.text" x-transition role="alert"
-        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg"
-        x-text="$store.notice.text" @click="$store.notice.text = null"></div>
+    <div x-show="$store.notice.text" x-transition role="alert" data-notice
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-1 text-sm text-white shadow-lg"
+        @click="$store.notice.text = null">
+        <span class="min-w-0 flex-1 py-2 break-words" x-text="$store.notice.text"></span>
+        {{-- Optional action, e.g. «Zuweisen» for a scanned unknown code --}}
+        <button type="button" x-show="$store.notice.action" class="-mx-1 min-h-11 shrink-0 px-1 font-semibold text-emerald-300 uppercase"
+            @click.stop="$store.notice.run()" x-text="$store.notice.action?.label"></button>
+    </div>
 
     {{-- Undo deletion; also short hints with a second action (Vorrat: «<name> aufgebraucht.» with «Nachkaufen», pantry-hint.js) --}}
     <div x-show="$store.undo.toast" x-transition role="status" aria-live="polite" data-undo-toast

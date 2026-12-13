@@ -1,0 +1,43 @@
+{
+    "_comment": "Shared by tests/Feature/GtinTest.php (App\\Support\\Gtin) and tests/js/barcodes.test.js (resources/js/barcodes.js). Known codes: 4006381333931, 036000291452, UPC-E 04252614 = 042100005264, 96385074, GS1 Digital Link 09506000134352, GTIN-14 10012345678902.",
+    "check_digits": [
+        { "body": "400638133393", "digit": 1 },
+        { "body": "03600029145", "digit": 2 },
+        { "body": "9638507", "digit": 4 },
+        { "body": "950600013435", "digit": 2 },
+        { "body": "1001234567890", "digit": 2 },
+        { "body": "761020000000", "digit": 2 }
+    ],
+    "valid": [
+        { "input": "4006381333931", "format": null, "kind": "gtin", "code": "04006381333931", "display": "4006381333931", "in_store": false },
+        { "input": "  4006381333931 ", "format": null, "kind": "gtin", "code": "04006381333931", "display": "4006381333931", "in_store": false },
+        { "input": "4006381333931\n", "format": "ean_13", "kind": "gtin", "code": "04006381333931", "display": "4006381333931", "in_store": false },
+        { "input": "7610200000002", "format": null, "kind": "gtin", "code": "07610200000002", "display": "7610200000002", "in_store": false },
+        { "input": "036000291452", "format": "upc_a", "kind": "gtin", "code": "00036000291452", "display": "036000291452", "in_store": false },
+        { "input": "036000291452", "format": null, "kind": "gtin", "code": "00036000291452", "display": "0036000291452", "in_store": false },
+        { "input": "04252614", "format": "upc_e", "kind": "gtin", "code": "00042100005264", "display": "042100005264", "in_store": false, "stored_format": "upc_e" },
+        { "input": "04252614", "format": null, "kind": "gtin", "code": "00042100005264", "display": "042100005264", "in_store": false, "stored_format": "upc_e" },
+        { "input": "96385074", "format": null, "kind": "gtin", "code": "00000096385074", "display": "96385074", "in_store": false },
+        { "input": "96385074", "format": "ean_8", "kind": "gtin", "code": "00000096385074", "display": "96385074", "in_store": false },
+        { "input": "21234569", "format": null, "kind": "gtin", "code": "00000021234569", "display": "21234569", "in_store": true },
+        { "input": "01234565", "format": "ean_8", "kind": "gtin", "code": "00000001234565", "display": "01234565", "in_store": true },
+        { "input": "2112345012506", "format": "ean_13", "kind": "gtin", "code": "02112345012506", "display": "2112345012506", "in_store": true },
+        { "input": "0212345678909", "format": null, "kind": "gtin", "code": "00212345678909", "display": "0212345678909", "in_store": true },
+        { "input": "10012345678902", "format": null, "kind": "gtin", "code": "10012345678902", "display": "10012345678902", "in_store": false },
+        { "input": "https://id.gs1.org/01/09506000134352/10/ABC", "format": "qr_code", "kind": "gtin", "code": "09506000134352", "display": "9506000134352", "in_store": false },
+        { "input": "(01)09506000134352(17)271231", "format": "code_128", "kind": "gtin", "code": "09506000134352", "display": "9506000134352", "in_store": false },
+        { "input": "ABC-123", "format": "code_128", "kind": "other", "code": "ABC-123", "display": "ABC-123", "in_store": false },
+        { "input": "4006381333932", "format": "code_128", "kind": "other", "code": "4006381333932", "display": "4006381333932", "in_store": false },
+        { "input": "1234567890", "format": null, "kind": "other", "code": "1234567890", "display": "1234567890", "in_store": false },
+        { "input": "https://id.gs1.org/01/09506000134353", "format": "qr_code", "kind": "other", "code": "https://id.gs1.org/01/09506000134353", "display": "https://id.gs1.org/01/09506000134353", "in_store": false }
+    ],
+    "invalid": [
+        { "input": "4006381333932", "format": null },
+        { "input": "761020000000", "format": null },
+        { "input": "96385075", "format": null },
+        { "input": "04252615", "format": "upc_e" },
+        { "input": "", "format": null },
+        { "input": "   ", "format": null },
+        { "input": "LONG", "repeat": 64, "suffix": "X", "format": null }
+    ]
+}

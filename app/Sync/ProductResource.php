@@ -3,6 +3,8 @@
 namespace App\Sync;
 
 use App\Models\Product;
+use App\Models\ProductCode;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
 class ProductResource extends CatalogResource
@@ -29,5 +31,15 @@ class ProductResource extends CatalogResource
             ...parent::attributes($new),
             ...(array_key_exists('category', $new) ? ['category' => $new['category']] : []),
         ];
+    }
+
+    /**
+     * A renamed product keeps its codes (they point to the name), also when an older client renamed it.
+     */
+    protected function updated(User $user, array $before, Model $entry): void
+    {
+        if (($before['name'] ?? null) !== $entry->name) {
+            ProductCode::rename($user, 'product_name', (string) $before['name'], $entry->name);
+        }
     }
 }

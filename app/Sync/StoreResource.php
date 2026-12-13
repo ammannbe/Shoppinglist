@@ -2,7 +2,9 @@
 
 namespace App\Sync;
 
+use App\Models\ProductCode;
 use App\Models\Store;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
@@ -35,5 +37,18 @@ class StoreResource extends CatalogResource
             // Standard shop icons are files, own ones only small images (validated in SyncController).
             'icon' => is_string($icon) && preg_match(self::ICON_PATTERN, $icon) ? $icon : null,
         ];
+    }
+
+    /**
+     * A changed tag (code, or the name of a shop without code) of an own shop: the user's codes bound to the shop
+     * get the new tag (the device does the same for the items and the codes).
+     */
+    protected function updated(User $user, array $before, Model $entry): void
+    {
+        $old = ($before['code'] ?? null) ?: ($before['name'] ?? '');
+        $new = $entry->code ?: $entry->name;
+        if ($old !== '' && $old !== $new) {
+            ProductCode::rename($user, 'store', (string) $old, $new);
+        }
     }
 }

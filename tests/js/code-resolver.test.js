@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { codesIndex, resolveCode, resolveScan, staleForeignCodes } from '../../resources/js/code-resolver.js';
+
+const MILK = '07610200000002';
+const code = (id, attributes = {}) => ({ id, kind: 'gtin', code: MILK, product_name: 'Milch', store: null, is_own: true, owner_email: 'me@example.com', ...attributes });
+
+describe('resolving a code', () => {
+    it('finds the product of a code, unknown codes are unknown', () => {
+        const codes = [code('a')];
+        expect(resolveCode(MILK, { codes })).toMatchObject({ status: 'found', name: 'Milch' });
+        expect(resolveCode('04006381333931', { codes })).toEqual({ status: 'unknown', code: '04006381333931', name: null, options: [] });
+    });
+
+    it('prefers the codes of the current shop, then the ones without shop', () => {
+        const codes = [code('a', { product_name: 'Milch' }), code('b', { product_name: 'M-Drink', store: 'M' }), code('c', { product_name: 'Coop Milch', store: 'C' })];
+        expect(resolveCode(MILK, { codes, store: 'm' })).toMatchObject({ status: 'found', name: 'M-Drink' });
+        expect(resolveCode(MILK, { codes, store: 'D' })).toMatchObject({ status: 'found', name: 'Milch' });
+        expect(resolveCode(MILK, { codes })).toMatchObject({ status: 'found', name: 'Milch' });
+    });
+
+    it('uses codes of other shops only when they name one product', () => {
+        const one = [code('b', { product_name: 'Gruyère', store: 'M' }), code('c', { product_name: 'gruyère ', store: 'C' })];
+        expect(resolveCode(MILK, { codes: one })).toMatchObject({ status: 'found', name: 'Gruyère' });
+        const two = [code('b', { product_name: 'Gruyère', store: 'M' }), code('c', { product_name: 'Appenzeller', store: 'C', is_own: false })];
+        const result = resolveCode(MILK, { codes: two });
+        expect(result.status).toBe('ambiguous');
+        expect(result.options.map((option) => option.name)).toEqual(['Gruyère', 'Appenzeller']);
+    });
+
+    it('lets own codes win over the household members\', and asks between own ones', () => {
+        const codes = [code('a', { product_name: 'Hafermilch', is_own: false, owner_email: 'anna@example.com' }), code('b', { product_name: 'Milch' })];
+        const result = resolveCode(MILK, { codes });
+        expect(result).toMatchObject({ status: 'found', name: 'Milch' });
+        expect(result.options).toEqual([
+            { name: 'Milch', own: true, store: null, owner_email: 'me@example.com', id: 'b' },
+            { name: 'Hafermilch', own: false, store: null, owner_email: 'anna@example.com', id: 'a' },
+        ]);
+        expect(resolveCode(MILK, { codes: codes.map((each) => ({ ...each, is_own: false })) }).status).toBe('ambiguous');
+        expect(resolveCode(MILK, { codes: [...codes, code('c', { product_name: 'Vollmilch' })] }).status).toBe('ambiguous');
+        // The same name twice is one product.
+        expect(resolveCode(MILK, { codes: [code('a'), code('b', { product_name: ' milch' })] }).status).toBe('found');
+    });
+
+    it('ignores deleted codes and reuses an index', () => {
+        const index = codesIndex([code('a', { _deleted: true }), code('b', { code: '04006381333931', product_name: 'Spätzli' })]);
+        expect(resolveCode(MILK, { index }).status).toBe('unknown');
+        expect(resolveCode('04006381333931', { index }).name).toBe('Spätzli');
+    });
+});
+
+describe('a scan all the way to the items', () => {
+    const products = [{ id: 'p1', name: 'Milch', is_public: true }, { id: 'p2', name: 'milch', is_public: false }];
+    const items = [{ id: 'i1', name: 'Milch', done: true }, { id: 'i2', name: 'MILCH', done: false }, { id: 'i3', name: 'Brot', done: false }];
+
+    it('normalises the raw value and returns the product (own first) and the items (open first)', () => {
+        const result = resolveScan('7610200000002', { codes: [code('a')], products, items });
+        expect(result.status).toBe('found');
+        expect(result.normalized).toEqual({ kind: 'gtin', code: MILK, format: null });
+        expect(result.product.id).toBe('p2');
+        expect(result.items.map((item) => item.id)).toEqual(['i2', 'i1']);
+    });
+
+    it('returns null for values that are no code and unknown for new ones', () => {
+        expect(resolveScan('7610200000003', { codes: [code('a')] })).toBe(null);
+        expect(resolveScan('4006381333931', { codes: [code('a')], products, items })).toMatchObject({ status: 'unknown', product: null, items: [] });
+    });
+});
+
+describe('codes of former household members', () => {
+    it('are the foreign codes whose owner is no longer listed', () => {
+        const codes = [code('own'), code('anna', { is_own: false, owner_email: 'Anna@example.com' }), code('gone', { is_own: false, owner_email: 'gone@example.com' })];
+        expect(staleForeignCodes(codes, ['anna@example.com'])).toEqual(['gone']);
+        expect(staleForeignCodes(codes, [])).toEqual(['anna', 'gone']);
+        // Older servers without the field: nothing is dropped.
+        expect(staleForeignCodes(codes, undefined)).toEqual([]);
+    });
+});
