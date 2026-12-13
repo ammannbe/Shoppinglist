@@ -24,29 +24,12 @@
 
     <p x-show="!accountReady" class="notice" x-text="$t('Log in to plan recipes for the week and share the plan.')"></p>
 
-    {{-- Plan switcher (default: the last chosen one on this device) and «…» with sharing (owner, like lists) --}}
-    <div x-show="accountReady" class="flex flex-wrap items-center gap-2">
-        <label class="min-w-0 flex-1">
-            <span class="sr-only" x-text="$t('Week plan')"></span>
-            <select class="field w-full font-medium" :value="plan?.id ?? ''" @change="$event.target.value === '__new' ? ($event.target.value = plan?.id ?? '', newPlan()) : choosePlan($event.target.value)">
-                <template x-for="each in plans" :key="each.id">
-                    <option :value="each.id" :selected="each.id === plan?.id" x-text="each.is_owner === false ? `${each.name} (${each.owner_email})` : each.name"></option>
-                </template>
-                <option value="__new" x-text="$t('New week plan …')"></option>
-            </select>
-        </label>
-        {{-- Members with access through a household leave the household, not the plan (like lists) --}}
-        <button type="button" x-show="plan && (plan.is_owner !== false || !plan.households?.length)" class="icon-button text-stone-500" @click="openMenu($el, [
-                ...(plan?.is_owner !== false ? [{ label: $t('Rename'), icon: 'edit', run: () => renamePlan() }, { label: $t('Share'), icon: 'share', online: true, run: () => sharePlan() }] : []),
-                plan?.is_owner === false
-                    ? { label: $t('Leave week plan'), icon: 'leave', danger: true, online: true, run: () => deletePlan() }
-                    : { label: $t('Delete week plan'), icon: 'delete', danger: true, run: () => deletePlan() },
-            ])" :aria-label="$t('More')" :title="$t('More')">
-            <svg viewBox="0 0 24 24" class="size-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
-        </button>
-    </div>
-    <p x-show="plan && (plan.households?.length || plan.members?.length)" class="-mt-3 text-xs text-stone-500"
-        x-text="$t('Shared with :names', { names: [...(plan?.households ?? []).map((household) => household.name), ...(plan?.members ?? [])].join(', ') })"></p>
+    {{-- Plan switcher (<x-view-switcher>, same as the lists and the Vorrat; default: the last chosen plan on this device),
+         «Neuer Menüplan …» as last option, «…» with rename, share (owner, like lists), delete or leave --}}
+    <x-view-switcher x-show="accountReady" label="$t('Week plan')" value="plan?.id ?? ''"
+        views="plans.map((each) => ({ value: each.id, label: each.is_owner === false ? `${each.name} (${each.owner_email})` : each.name }))"
+        actions="[{ id: 'new', label: $t('New week plan …'), run: () => newPlan() }]" choose="choosePlan(view)"
+        menu="planMenu" shared="planShared" />
     <x-planner-error key="leave" />
 
     <template x-if="accountReady && plan">
@@ -222,42 +205,35 @@
             </template>
         </x-slot:linked>
 
-        {{-- Entry of the plan --}}
+        {{-- Text actions above the footer: «Entfernen» and «Wieder planen» (history) of an entry, an AI idea's import
+             into the recipe app; the footer itself is «Schliessen» + the primary action (.dialog-footer) --}}
+        <x-slot:extra x-show="detailEntry || (ownRecipe(detail) && detail.source === 'ai' && $store.sync.user?.recipes?.connected) || (error && errorKey === `idea:${detail.id}`)">
+            <template x-if="detailEntry">
+                <span class="contents">
+                    <button type="button" class="min-h-11 text-stone-600 underline" @click="remove(detailEntry)" x-text="$t('Remove')"></button>
+                    <button type="button" x-show="detailEntry.state === 'done'" class="min-h-11 text-stone-600 underline" @click="again(detail)" x-text="$t('Plan again')"></button>
+                </span>
+            </template>
+            <template x-if="ownRecipe(detail) && detail.source === 'ai' && $store.sync.user?.recipes?.connected">
+                <span class="contents">
+                    <a x-show="draftUrl(detail)" :href="draftUrl(detail)" target="_blank" rel="noopener" class="inline-flex min-h-11 items-center text-stone-600 underline"
+                        x-text="$t('Check and import in :name', { name: $store.sync.user.recipes.name }) + ' ↗'"></a>
+                    <button x-show="!draftUrl(detail)" type="button" class="inline-flex min-h-11 items-center gap-2 text-stone-600 underline" :disabled="busy" @click="importIdea(detail)">
+                        <x-spinner x-show="busyKey === `idea:${detail.id}`" />
+                        <span x-text="label(`idea:${detail.id}`, $t('Import into :name', { name: $store.sync.user.recipes.name }))"></span>
+                    </button>
+                </span>
+            </template>
+            <p x-show="error && [`idea:${detail.id}`].includes(errorKey)" class="w-full rounded-lg bg-red-50 px-3 py-2 text-red-800" role="alert" x-text="error"></p>
+        </x-slot:extra>
+        <button type="button" class="button-secondary" @click="$refs.recipeDialog.close()" x-text="$t('Close')"></button>
+        {{-- Entry of the plan: onto a list; a saved recipe outside the plans (item link): bookmark it again --}}
         <template x-if="detailEntry">
-            <span class="contents">
-                <button type="button" class="mr-auto min-h-11 text-stone-600 underline" @click="remove(detailEntry)" x-text="$t('Remove')"></button>
-                <button type="button" x-show="detailEntry.state === 'done'" class="button-secondary" @click="again(detail)" x-text="$t('Plan again')"></button>
-                <button type="button" class="button max-sm:w-full" @click="openList(detailEntry)" x-text="$t('Onto a list …')"></button>
-            </span>
+            <button type="button" class="button" @click="openList(detailEntry)" x-text="$t('Onto a list …')"></button>
         </template>
-        {{-- A saved recipe outside the plans (item link): bookmark it again; AI ideas can be imported --}}
-        <template x-if="!detailEntry">
-            <span class="contents">
-                <template x-if="ownRecipe(detail) && detail.source === 'ai' && $store.sync.user?.recipes?.connected">
-                    <span class="mr-auto">
-                        <a x-show="draftUrl(detail)" :href="draftUrl(detail)" target="_blank" rel="noopener" class="button-secondary inline-flex"
-                            x-text="$t('Check and import in :name', { name: $store.sync.user.recipes.name })"></a>
-                        <button x-show="!draftUrl(detail)" type="button" class="button-secondary inline-flex items-center gap-2" :disabled="busy" @click="importIdea(detail)">
-                            <x-spinner x-show="busyKey === `idea:${detail.id}`" />
-                            <span x-text="label(`idea:${detail.id}`, $t('Import into :name', { name: $store.sync.user.recipes.name }))"></span>
-                        </button>
-                    </span>
-                </template>
-                <button type="button" class="button-secondary" @click="$refs.recipeDialog.close()" x-text="$t('Close')"></button>
-                <button type="button" x-show="!detail.unavailable && accountReady" class="button max-sm:w-full" @click="again(detail)" x-text="$t('Plan again')"></button>
-            </span>
+        <template x-if="!detailEntry && !detail.unavailable && accountReady">
+            <button type="button" class="button" @click="again(detail)" x-text="$t('Plan again')"></button>
         </template>
-        <template x-if="detailEntry && ownRecipe(detail) && detail.source === 'ai' && $store.sync.user?.recipes?.connected">
-            <span class="w-full">
-                <a x-show="draftUrl(detail)" :href="draftUrl(detail)" target="_blank" rel="noopener" class="inline-flex min-h-11 items-center text-stone-600 underline"
-                    x-text="$t('Check and import in :name', { name: $store.sync.user.recipes.name })"></a>
-                <button x-show="!draftUrl(detail)" type="button" class="inline-flex min-h-11 items-center gap-2 text-stone-600 underline" :disabled="busy" @click="importIdea(detail)">
-                    <x-spinner x-show="busyKey === `idea:${detail.id}`" />
-                    <span x-text="label(`idea:${detail.id}`, $t('Import into :name', { name: $store.sync.user.recipes.name }))"></span>
-                </button>
-            </span>
-        </template>
-        <p x-show="error && [`idea:${detail.id}`].includes(errorKey)" class="w-full rounded-lg bg-red-50 px-3 py-2 text-red-800" role="alert" x-text="error"></p>
     </x-recipe-dialog>
 
     {{-- Add into a slot (or «Vorgemerkt»): free text, a bookmarked entry (moved), an earlier one (copied), an own recipe --}}
@@ -324,7 +300,7 @@
                     </section>
                 </template>
 
-                <div class="flex justify-end">
+                <div class="dialog-footer">
                     <button type="button" class="button-secondary" @click="$refs.addDialog.close()" x-text="$t('Close')"></button>
                 </div>
             </div>
@@ -362,12 +338,12 @@
                 </label>
                 <div x-show="listing.mergeCount" class="notice space-y-2">
                     <p x-text="$t(':count of them are already open on this list. Merge them?', { count: listing.mergeCount })"></p>
-                    <div class="flex flex-wrap gap-2">
-                        <button type="button" class="button" @click="addToList(true)" x-text="$t('Merge')"></button>
+                    <div class="dialog-footer">
                         <button type="button" class="button-secondary" @click="addToList(false)" x-text="$t('Add anyway')"></button>
+                        <button type="button" class="button" @click="addToList(true)" x-text="$t('Merge')"></button>
                     </div>
                 </div>
-                <div x-show="!listing.mergeCount" class="flex justify-end gap-2">
+                <div x-show="!listing.mergeCount" class="dialog-footer">
                     <button type="button" class="button-secondary" @click="$refs.listDialog.close()" x-text="$t('Cancel')"></button>
                     <button class="button" :disabled="!listing.items.some((item) => item.selected)" x-text="$t('Add to list')"></button>
                 </div>

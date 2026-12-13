@@ -181,9 +181,15 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             Alpine.store('menu').choose(id);
         },
 
-        async newPlan() {
-            const name = prompt(this.$t('Name of the new week plan'), this.$t('Week plan'))?.trim();
-            if (name) await createPlan(name.slice(0, 255));
+        /** «Neuer Menüplan …»: the name popup of the app shell (<x-name-dialog>); the new plan is selected. */
+        newPlan() {
+            this.askName({
+                title: this.$t('New week plan'),
+                label: this.$t('Name'),
+                placeholder: this.$t('e.g. Holidays'),
+                submitLabel: this.$t('Create'),
+                submit: (name) => createPlan(name),
+            });
         },
 
         async renamePlan() {
@@ -214,6 +220,29 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         sharePlan() {
             if (this.plan) share(this.plan.id);
+        },
+
+        /** «…» of the switcher: rename and share (owner), delete or leave; members through a household leave the household (like lists). */
+        get planMenu() {
+            const plan = this.plan;
+            if (!plan || (plan.is_owner === false && plan.households?.length)) return [];
+
+            return [
+                ...(plan.is_owner !== false ? [
+                    { label: this.$t('Rename'), icon: 'edit', run: () => this.renamePlan() },
+                    { label: this.$t('Share'), icon: 'share', online: true, run: () => this.sharePlan() },
+                ] : []),
+                plan.is_owner === false
+                    ? { label: this.$t('Leave week plan'), icon: 'leave', danger: true, online: true, run: () => this.deletePlan() }
+                    : { label: this.$t('Delete week plan'), icon: 'delete', danger: true, run: () => this.deletePlan() },
+            ];
+        },
+
+        /** «Geteilt mit …» below the switcher. */
+        get planShared() {
+            const names = [...(this.plan?.households ?? []).map((household) => household.name), ...(this.plan?.members ?? [])];
+
+            return names.length ? this.$t('Shared with :names', { names: names.join(', ') }) : '';
         },
 
         // ---- entries and groups

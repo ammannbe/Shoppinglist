@@ -1,17 +1,21 @@
 import Alpine from 'alpinejs';
 import { createApi, HttpError } from './api.js';
-import { mergedAmount, parseItemInput, sameName } from './helpers.js';
+import { sameName } from './helpers.js';
 import { prepareForAi } from './image.js';
 import { offlineTips } from './offline-tip.js';
+import { listSectionsState } from './list-sections-area.js';
+import { ALL } from './navigation.js';
 import {
-    openPantryItems, pantryItemsToSave, pantryLists, placeSections, placeTarget, restockItem, restockTarget, shoppingLists,
+    openPantryItems, pantryItemsToSave, pantryLists, placeTarget, restockItem, restockTarget, shoppingLists,
 } from './pantry.js';
 
-// Vorrat area (#/pantry, partials/pantry.blade.php): all places (pantry lists) on one page with
-// their open items, a quick entry per place, used up items (collapsed) with "Restock", a search
-// over all places and new places. A place opens as list page (#/list/<id>) for renaming, sharing,
-// sorting and deleting. Also owns "Restock" from a row of a place (event `pantry-restock`, also used on
-// the list page) with its dialog, and «Aus Foto erfassen» (AI assistant only, the camera icon next to «+» of
+// Vorrat area (#/pantry, partials/pantry.blade.php): the switcher on top shows «Alle Orte» (#/pantry: all places
+// (pantry lists) with their open items, a quick entry per place, used up items (collapsed) with "Restock" and a search
+// over all places; the same markup and state as «Alle Listen», `<x-list-sections>` + list-sections-area.js; «…» →
+// «Orte verwalten» #/pantry/manage) or one place (#/pantry/<id>: its quick entry, sorting and dragging, open and used
+// up items; its «…» with rename, share, delete in the switcher). The view is remembered per device
+// (shoppinglist.pantry-view, navigation.js). Also owns "Restock" from a row of a place (event `pantry-restock`, also used on
+// a place shown alone) with its dialog, and «Aus Foto erfassen» (AI assistant only, the camera icon next to «+» of
 // every place's quick entry): photos of the fridge or pantry are read by POST /planner/pantry and the
 // recognized items saved into that place. Reads and writes the local database only (works offline), except
 // the photos.
@@ -31,7 +35,7 @@ export function currentPantryItems() {
     return openPantryItems(lists.filter((list) => !undo.hidden(list.id)), items.filter((item) => !undo.hidden(item.id)));
 }
 
-/** "Restock" of a pantry item (row action, list page or Vorrat). */
+/** "Restock" of a pantry item (row action in the Vorrat). */
 export function requestRestock(item) {
     window.dispatchEvent(new CustomEvent(RESTOCK_EVENT, { detail: { item: { ...item } } }));
 }
@@ -50,18 +54,12 @@ function plain(entries) {
  * @param {(id: string, patch: object) => Promise<void>} options.updateItem
  * @param {(ids: string[]) => Promise<void>} options.removeItems
  * @param {(name: string, kind: string) => Promise<string>} options.createList new own list, returns its id
+ * @param {() => string|null} [options.view] id of the place shown alone (#/pantry/<id>), null = «Alle Orte»
  */
-export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeItems, createList }) {
+export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeItems, createList, view = () => null }) {
     return {
-        // Search over all places (device only, not kept).
-        pantrySearch: '',
-        newPlaceName: '',
-        // Quick entry text per place: { placeId: text }.
-        placeTexts: {},
-        // Same product already open in the place: { placeId, existing, parsed, merged }.
-        placeDuplicate: null,
-        // Used up items shown per place: { placeId: true }.
-        usedShown: {},
+        // Sections, quick entry per place, used up items and the search (only in «Alle Orte»), shared with «Alle Listen».
+        ...listSectionsState({ itemsOf, units, addItem, updateItem, removeItems, searchable: () => !view() }),
         // Pantry item to restock when the shopping list has to be picked or created (dialog).
         restocking: null,
         // Recognized entries waiting for a place (dialog) and the name of a new one.
@@ -102,59 +100,31 @@ export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeI
 
             return [...this.places].sort((a, b) => (b.id === last) - (a.id === last));
         },
-        get pantrySections() {
-            return placeSections(this.places, itemsOf, this.pantrySearch);
-        },
-        get pantrySearching() {
-            return this.pantrySearch.trim() !== '';
-        },
-        usedVisible(placeId) {
-            return this.pantrySearching || Boolean(this.usedShown[placeId]);
-        },
-        toggleUsed(placeId) {
-            this.usedShown = { ...this.usedShown, [placeId]: !this.usedShown[placeId] };
-        },
+        /** Place shown alone (#/pantry/<id>), null in «Alle Orte». */
+        get shownPlace() {
+            const id = view();
 
-        // ---- places
-
-        async createPlace() {
-            const name = this.newPlaceName.trim().slice(0, 255);
-            if (!name) return;
-            this.newPlaceName = '';
-            await createList(name, 'pantry');
+            return id ? this.places.find((place) => place.id === id) ?? null : null;
         },
-
-        // ---- quick entry per place (like the list page: same product open → merge or add anyway)
-
-        async addToPlace(place) {
-            const parsed = parseItemInput(this.placeTexts[place.id] ?? '', units());
-            if (!parsed.name) return;
-            // Clear before awaiting, the next entry may already be typed.
-            this.placeTexts[place.id] = '';
-            const existing = itemsOf(place.id).find((item) => !item.done && sameName(item.name, parsed.name));
-            if (existing) {
-                this.placeDuplicate = { placeId: place.id, existing, parsed, merged: mergedAmount(existing, parsed) };
-                return;
-            }
-            this.placeDuplicate = null;
-            await addItem(place.id, parsed);
+        /** «Alle Orte» (also while a place of the route is unknown, until the fallback). */
+        get allPlaces() {
+            return !view();
         },
-        async addPlaceDuplicate() {
-            const { placeId, parsed } = this.placeDuplicate;
-            this.placeDuplicate = null;
-            await addItem(placeId, parsed);
+        /** Options of the switcher: «Alle Orte» and every place with its open count. */
+        get placeViewOptions() {
+            return [
+                { value: ALL, label: this.$t('All places') },
+                ...this.places.map((place) => ({ value: place.id, label: `${place.name} (${itemsOf(place.id).filter((item) => !item.done).length})` })),
+            ];
         },
-        async mergePlaceDuplicate() {
-            const { existing, parsed, merged } = this.placeDuplicate;
-            this.placeDuplicate = null;
-            await updateItem(existing.id, { amount: merged, unit: existing.unit ?? parsed.unit });
-        },
+        /** Sections: every place in «Alle Orte» (filtered by the search), the shown place alone in its view. */
+        get sections() {
+            if (view()) return this.shownPlace ? this.sectionsOf([this.shownPlace]) : [];
 
-        /** Deletes the used up items of a place, undoable. */
-        clearUsed(section) {
-            const ids = itemsOf(section.place.id).filter((item) => item.done).map((item) => item.id);
-            if (!ids.length) return;
-            Alpine.store('undo').schedule(ids, this.$t('Used up items deleted'), () => removeItems(ids));
+            return this.sectionsOf(this.places);
+        },
+        get sectionEntries() {
+            return this.places.length;
         },
 
         // ---- restocking: a copy onto a shopping list, the pantry item is used up

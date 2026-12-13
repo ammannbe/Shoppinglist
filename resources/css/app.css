@@ -111,12 +111,51 @@ input[type='number']::-webkit-outer-spin-button {
         @apply flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent;
     }
 
-    /* Toggle chips (week planner: offers/Vorrat, wishes): `aria-pressed` gives the state. */
+    /* Pills (`.pill`: size only, the colours come from the element; `.chip`: the toggle look, `aria-pressed` gives the
+       state): week planner (Aktionen/Vorrat, wishes as tags), filters of #/offers and the lists, the kind of a list.
+       36 px high (`--spacing` × 9) with a 44 px hit area by a pseudo element (no layout change; wrapped rows need
+       a gap of at least 8 px, `gap-2`, so the hit areas do not overlap). Text that may be cut goes into an inner
+       `truncate` span: `overflow: hidden` on the pill would clip its hit area. Count badges (`.section-count`)
+       keep their size. */
+    .pill,
     .chip {
-        @apply inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3 py-1 text-sm text-stone-700 hover:bg-stone-50;
+        @apply relative inline-flex h-9 max-w-full shrink-0 items-center gap-1.5 rounded-full border px-[calc(var(--spacing)*3.25)] text-sm whitespace-nowrap;
     }
-    .chip[aria-pressed='true'] {
+    .pill::before,
+    .chip::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: max(100%, 2.75rem);
+        height: 2.75rem;
+        transform: translate(-50%, -50%);
+    }
+    .chip {
+        @apply border-stone-300 bg-white text-stone-700 hover:bg-stone-50;
+    }
+    .chip[aria-pressed='true'],
+    .chip-selected {
         @apply border-emerald-700 bg-emerald-50 font-medium text-emerald-900 hover:bg-emerald-100;
+    }
+
+    /* Footer of every dialog and sheet: the actions in one row, the secondary one (Schliessen/Abbrechen) left, the
+       primary one right, equal height (44 px) and sharing the width; a single button takes the whole width. Only
+       below 320 px they wrap (each full width). Further actions (Entfernen, Importieren …) go into a text row above
+       the footer, never into it. Buttons inside `span.contents`/`<template>` wrappers count too. */
+    .dialog-footer {
+        @apply flex items-stretch gap-2;
+    }
+    .dialog-footer :where(.button, .button-secondary, .button-danger) {
+        @apply min-h-11 min-w-0 flex-1 basis-0 text-center;
+    }
+    @media (width < 320px) {
+        .dialog-footer {
+            @apply flex-wrap;
+        }
+        .dialog-footer :where(.button, .button-secondary, .button-danger) {
+            @apply basis-full;
+        }
     }
 
     /* 44 px touch target (the icon stays small). */

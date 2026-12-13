@@ -15,6 +15,8 @@ export function requests() {
         // Error and the button it belongs to (shown below it).
         error: null,
         errorKey: null,
+        // The error is the missing connection (a neutral notice may show it instead of the red error).
+        errorOffline: false,
 
         /** Label of a button: the progress while its request runs. */
         label(key, text) {
@@ -28,17 +30,20 @@ export function requests() {
             this.errorKey = key;
             if (!navigator.onLine) {
                 this.error = this.$t('This needs an internet connection.');
+                this.errorOffline = true;
                 return;
             }
             this.busy = label;
             this.busyKey = key;
             this.error = null;
+            this.errorOffline = false;
             this.busySeconds = 0;
             const started = Date.now();
             const timer = setInterval(() => { this.busySeconds = Math.floor((Date.now() - started) / 1000); }, 1000);
             try {
                 await action();
             } catch (error) {
+                this.errorOffline = !(error instanceof HttpError);
                 this.error = error instanceof HttpError
                     ? (error.status === 429 ? this.$t('Too many requests. Please try again later.') : error.body?.message ?? error.message)
                     : this.$t('This needs an internet connection.');

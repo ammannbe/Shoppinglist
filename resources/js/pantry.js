@@ -4,7 +4,7 @@
 // onto a shopping list. The week planner takes the open items of all places ("at home") and saves
 // recognized ones into a place. Pure helpers, used by app.js, pantry-area.js and planner.js.
 
-import { normalizeName, parseItemInput, sameName } from './helpers.js';
+import { parseItemInput, sameName } from './helpers.js';
 
 export const KINDS = ['shopping', 'pantry'];
 
@@ -61,41 +61,6 @@ export function openPantryItems(lists, items) {
     return items
         .filter((item) => !item.done && order.has(item.shopping_list_id))
         .sort((a, b) => order.get(a.shopping_list_id) - order.get(b.shopping_list_id));
-}
-
-/** Whether an item name matches the search of the Vorrat: every word, case and accents ignored. */
-export function nameMatches(name, query) {
-    const words = normalizeName(query).split(' ').filter(Boolean);
-    const text = normalizeName(name);
-
-    return words.every((word) => text.includes(word));
-}
-
-/**
- * Sections of the Vorrat page: one per place with its open and used up items. With a search only
- * the matching items and only the places with a match.
- *
- * @param {object[]} places pantry lists in the order shown
- * @param {(listId: string) => object[]} itemsOf items of a list (sorted, without hidden ones)
- * @param {string} query search
- * @returns {{ place: object, open: object[], used: object[], openCount: number }[]}
- */
-export function placeSections(places, itemsOf, query = '') {
-    const searching = normalizeName(query) !== '';
-
-    return places
-        .map((place) => {
-            const items = itemsOf(place.id);
-            const shown = searching ? items.filter((item) => nameMatches(item.name, query)) : items;
-
-            return {
-                place,
-                open: shown.filter((item) => !item.done),
-                used: shown.filter((item) => item.done),
-                openCount: items.filter((item) => !item.done).length,
-            };
-        })
-        .filter((section) => !searching || section.open.length || section.used.length);
 }
 
 /** In a pantry no shops and recipe links are shown (the item keeps them). */

@@ -1,8 +1,9 @@
 {{--
     Recipe details as dialog (week planner suggestions, Menüplan tab; vertically centered like every `.dialog`): the Alpine component has
     `detail` (the recipe, null when closed) and `shortDate()` and opens `$refs.recipeDialog`. Back closes it
-    (resources/js/layers.js). The slot holds the actions, `meta` optional lines below the title,
-    `linked` optional content above the details (Menüplan tab: the items linked to the recipe).
+    (resources/js/layers.js). The slot holds the two footer buttons (`.dialog-footer`: secondary left, primary right,
+    sharing the width), `extra` optional text actions and errors above them (Entfernen, Importieren …), `meta` optional
+    lines below the title, `linked` optional content above the details (Menüplan tab: the items linked to the recipe).
 --}}
 <dialog x-ref="recipeDialog" class="dialog p-0" @close="detail = null" aria-labelledby="recipe-dialog-title">
     <template x-if="detail">
@@ -70,8 +71,11 @@
                     x-text="$t('Open in :name', { name: $store.sync.user?.recipes?.name ?? $t('Recipe app') }) + ' ↗'"></a>
             </div>
 
-            <div class="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-stone-200 bg-white px-5 py-3 text-sm">
-                {{ $slot }}
+            <div class="sticky bottom-0 space-y-2 border-t border-stone-200 bg-white px-5 py-3 text-sm">
+                @isset($extra)
+                    <div {{ $extra->attributes->merge(['class' => 'flex flex-wrap items-center gap-x-4']) }}>{{ $extra }}</div>
+                @endisset
+                <div class="dialog-footer">{{ $slot }}</div>
             </div>
         </div>
     </template>

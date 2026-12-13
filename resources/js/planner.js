@@ -5,8 +5,9 @@ import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import {
     legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerOptions, plannerSelection, recipePayload,
     remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, offersPageAfter, changedOptions, suggestionRequest, SYNCED_KEYS, syncedState, WISHES,
-    wishesText, withoutPlanned, withPersons,
+    wishesText, withoutPlanned, withPersons, sheetBlocked, sheetHasDay, sheetSaveDisabled, SHEET_BOOKMARK, settingsInPopup, settingsSummary,
 } from './planner-state.js';
+import { addWishes, presetsLeft, removeLastWish, removeWish, splitWishInput, wishTags } from './wish-tags.js';
 import { addDays, localDate, MEAL_LABELS, MEALS, normalizePersons, plannedOfPlan, recipeSnapshot } from './meal-plan.js';
 import {
     currentPlan, ensurePlan, entries as planEntries, openRecipeEntry, planHouseholdSize, updateRecipeEntries, writeRecipeEntry,
@@ -21,9 +22,10 @@ import { defaultWanted, servingsInfo } from './servings.js';
 // consider (the user's offers, resolved by the server, and the open items of the Vorrat), the options
 // (persons, number, own recipes only or also AI ideas, wishes; preferences.planner) and one search: an
 // empty field suggests recipes (POST /planner/suggestions), a typed name searches the recipe app
-// (POST /planner/recipe-search) and offers it as own dish. «Auf Liste …» opens the plan sheet: the
-// ingredients (POST /planner/recipe-items, no AI), the list and optionally a day of the recipe week plan
-// (entries in RxDB, meal-plan-store.js). The suggestions, the rejected ones and the search are kept in
+// (POST /planner/recipe-search) and offers it as own dish. «Einplanen» opens the plan sheet: the
+// ingredients onto a list (POST /planner/recipe-items, no AI) and/or the recipe week plan (a day or
+// bookmarked; entries in RxDB, meal-plan-store.js), «Abbrechen»/«Speichern». With results shown the settings
+// move into the popup «Planer-Einstellungen» (SETTINGS_POPUP). The suggestions, the rejected ones and the search are kept in
 // localStorage and on the server (PlannerStateController, last write wins by the time of the change).
 
 const STORAGE_KEY = 'shoppinglist.planner';
@@ -162,8 +164,11 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
         savedRecipes: readJson(PLANNED_KEY, []),
         // Suggestion shown in the recipe dialog (all details and actions).
         detail: null,
-        // Plan sheet («Auf Liste …»): { recipe, persons, items, loading, error, target, mode, listName, mergeCount, date, meal, offline }.
+        // Plan sheet («Einplanen»): { recipe, persons, items, loading, error, target, mode, listName, mergeCount,
+        // toList, toPlan, when ('' | 'saved' | Y-m-d), meal ('' until chosen), offline }.
         sheet: null,
+        // Text typed into the wishes field, not a tag yet (Enter, a comma or leaving the field makes it one).
+        wishInput: '',
         // Offline tooltip of the search button (<x-offline-tip key="search">, offline-tip.js).
         ...offlineTips(),
         ...requests(),
@@ -303,6 +308,73 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
 
         toggleWish(key) {
             this.wishes = this.wishes.includes(key) ? this.wishes.filter((each) => each !== key) : [...this.wishes, key];
+        },
+
+        // ---- wishes as tags (wish-tags.js): presets (`wishes`) and own ones (`wish_text`, comma separated)
+
+        get wishTagList() {
+            return wishTags({ wishes: this.wishes, wish_text: this.wish_text }, WISHES, (label) => this.$t(label));
+        },
+
+        get wishPresetsLeft() {
+            return presetsLeft(this.wishes, WISHES);
+        },
+
+        /** Sets both fields only when they changed (a change resets the offers page, see optionsChanged). */
+        setWishes({ wishes, wish_text: text }) {
+            if (JSON.stringify(wishes) !== JSON.stringify(this.wishes)) this.wishes = wishes;
+            if (text !== this.wish_text) this.wish_text = text;
+        },
+
+        /** The typed text becomes tags (Enter, leaving the field). */
+        commitWishInput() {
+            const typed = this.wishInput.trim();
+            this.wishInput = '';
+            if (typed) this.setWishes(addWishes({ wishes: this.wishes, wish_text: this.wish_text }, typed, WISHES, (label) => this.$t(label)));
+        },
+
+        /** Typing a comma: the text before it becomes a tag, the rest stays in the field. */
+        wishTyped() {
+            const { done, rest } = splitWishInput(this.wishInput);
+            if (!done.trim() && rest === this.wishInput) return;
+            this.wishInput = rest;
+            if (done.trim()) this.setWishes(addWishes({ wishes: this.wishes, wish_text: this.wish_text }, done, WISHES, (label) => this.$t(label)));
+        },
+
+        wishKeydown(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                this.commitWishInput();
+            } else if (event.key === 'Backspace' && !this.wishInput && !event.target.selectionStart) {
+                this.setWishes(removeLastWish({ wishes: this.wishes, wish_text: this.wish_text }, WISHES));
+            }
+        },
+
+        removeWishTag(tag) {
+            this.setWishes(removeWish({ wishes: this.wishes, wish_text: this.wish_text }, tag));
+        },
+
+        // ---- settings popup («Planer-Einstellungen», with results shown)
+
+        get settingsInPopup() {
+            return settingsInPopup({ suggestions: this.suggestions, searched: this.searched });
+        },
+
+        get settingsSummary() {
+            return settingsSummary(this.options, this.wishTagList.length, (key, replace) => this.$t(key, replace));
+        },
+
+        openSettings() {
+            this.$refs.settingsDialog.showModal();
+        },
+
+        /** Links of the settings: from the popup the dialog closes first (its pending back would undo the navigation). */
+        followLink(event) {
+            const dialog = this.$refs.settingsDialog;
+            if (!dialog?.open) return;
+            event.preventDefault();
+            const hash = event.currentTarget.getAttribute('href');
+            closeDialogThen(dialog, () => navigate(hash));
         },
 
         // ---- what is considered: offers (server) and the Vorrat (RxDB)
@@ -657,7 +729,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             await servingsBase.saveServings.call(this, recipe, changes);
         },
 
-        // ---- plan sheet («Auf Liste …»): ingredients, list and optionally a day of the week plan
+        // ---- plan sheet («Einplanen»): ingredients onto a list and/or the week plan (a day or bookmarked)
 
         /** Opens the sheet of a suggestion, a found recipe or the typed dish (from the dialog too). */
         openSheet(recipe) {
@@ -679,8 +751,12 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
                 mode: target.mode,
                 listName: '',
                 mergeCount: null,
-                date: '',
-                meal: 'dinner',
+                // «Zutaten auf eine Einkaufsliste» (default on) and «Im Menüplan eintragen» (default off): «Wann?»
+                // and the meal have to be chosen (no hidden default).
+                toList: true,
+                toPlan: false,
+                when: '',
+                meal: '',
                 saving: false,
             };
             const show = () => this.$nextTick(() => {
@@ -752,7 +828,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             return lists();
         },
 
-        /** Days of the «Zum Wochenplan» choice (today and the next six). */
+        /** Days of the «Wann?» choice (today and the next six). */
         get sheetDays() {
             const today = localDate();
 
@@ -776,15 +852,24 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             return (this.sheet?.items ?? []).filter((item) => item.selected).length;
         },
 
-        /** Why «Auf Liste setzen» is not possible yet (shown below it), null when it is. */
+        /** Why «Speichern» is not possible yet (shown above the footer), null when it is. */
         get sheetBlocked() {
-            const sheet = this.sheet;
-            if (!sheet || sheet.loading) return null;
-            if (!this.sheetSelected) return this.$t('Tick at least one ingredient.');
-            if (sheet.target === null) return this.$t('Choose a list.');
-            if (sheet.target === '' && !sheet.listName.trim()) return this.$t('Name the new list.');
+            const reason = sheetBlocked(this.sheet, this.sheetSelected);
 
-            return null;
+            return reason ? this.$t(reason) : null;
+        },
+
+        get sheetSaveDisabled() {
+            return sheetSaveDisabled(this.sheet, this.sheetSelected);
+        },
+
+        /** A day is chosen in «Wann?» (the meal select shows). */
+        get sheetHasDay() {
+            return sheetHasDay(this.sheet?.when);
+        },
+
+        get sheetBookmarkValue() {
+            return SHEET_BOOKMARK;
         },
 
         sheetItemText(item) {
@@ -792,19 +877,21 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
         },
 
         /**
-         * «Auf Liste setzen»: the ticked items onto the list (asks first when some are open there already),
-         * then the recipe's entry in the week plan: scheduled + on a list with a day, done without.
+         * «Speichern»: the ticked items onto the list (asks first when some are open there already) if «Zutaten auf
+         * eine Einkaufsliste» is ticked, and the recipe's entry in the week plan by `sheetOutcome` (list + day →
+         * scheduled + on a list, list only → done, day only → scheduled, «Vormerken» → saved, with the list
+         * `list_added_at`).
          */
-        async sheetToList(merge = null) {
+        async sheetSave(merge = null) {
             const sheet = this.sheet;
-            if (!sheet || this.sheetBlocked || sheet.saving) return;
+            if (!sheet || this.sheetSaveDisabled) return;
             const plan = await ensurePlan(this.$t('Week plan'));
             const existing = openRecipeEntry(plan.id, sheet.recipe);
             const entryId = existing?.id ?? sheet.entryId ?? uuid7();
             sheet.entryId = entryId;
             const link = { name: sheet.recipe.name, url: sheet.recipe.url ?? null, key: sheet.recipe.id || entryId };
-            const items = sheetListItems(sheet.items, link);
-            if (merge === null && sheet.target) {
+            const items = sheet.toList ? sheetListItems(sheet.items, link) : [];
+            if (sheet.toList && merge === null && sheet.target) {
                 const count = merges(sheet.target, items);
                 if (count) {
                     sheet.mergeCount = count;
@@ -813,40 +900,32 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             }
             sheet.saving = true;
             try {
-                const listName = sheet.listName.trim().slice(0, 255) || this.$t('Shopping list');
-                const listId = await addItems(sheet.target || '', listName, items, Boolean(merge));
-                localStorage.setItem(LIST_KEY, listId);
-                await this.writeSheetEntry(plan, entryId, true);
-                const name = lists().find((list) => list.id === listId)?.name ?? listName;
+                let notice;
+                if (sheet.toList) {
+                    const listName = sheet.listName.trim().slice(0, 255) || this.$t('Shopping list');
+                    const listId = await addItems(sheet.target || '', listName, items, Boolean(merge));
+                    localStorage.setItem(LIST_KEY, listId);
+                    const name = lists().find((list) => list.id === listId)?.name ?? listName;
+                    notice = this.$t(':count added to “:list”', { count: items.length, list: name });
+                } else {
+                    notice = sheetHasDay(sheet.when)
+                        ? this.$t('Planned for :day in “:name”', { day: this.dayLabel(sheet.when), name: plan.name })
+                        : this.$t('Bookmarked in “:name”', { name: plan.name });
+                }
+                await this.writeSheetEntry(plan, entryId);
                 this.closeSheet(sheet);
-                Alpine.store('notice').show(this.$t(':count added to “:list”', { count: items.length, list: name }));
-            } finally {
-                sheet.saving = false;
-            }
-        },
-
-        /** «Nur vormerken» (no day) or «Nur einplanen» (a day): into the week plan without a list. */
-        async sheetBookmark() {
-            const sheet = this.sheet;
-            if (!sheet || sheet.saving) return;
-            sheet.saving = true;
-            try {
-                const plan = await ensurePlan(this.$t('Week plan'));
-                const entryId = openRecipeEntry(plan.id, sheet.recipe)?.id ?? uuid7();
-                await this.writeSheetEntry(plan, entryId, false);
-                this.closeSheet(sheet);
-                Alpine.store('notice').show(sheet.date
-                    ? this.$t('Planned for :day in “:name”', { day: this.dayLabel(sheet.date), name: plan.name })
-                    : this.$t('Bookmarked in “:name”', { name: plan.name }));
+                Alpine.store('notice').show(notice);
             } finally {
                 sheet.saving = false;
             }
         },
 
         /** The recipe's entry with the sheet's persons, ingredients (for the Menüplan tab) and outcome. */
-        async writeSheetEntry(plan, entryId, toList) {
+        async writeSheetEntry(plan, entryId) {
             const sheet = this.sheet;
             const recipe = sheet.recipe;
+            const outcome = sheetOutcome({ toList: sheet.toList, toPlan: sheet.toPlan, when: sheet.when, meal: sheet.meal, at: Date.now(), today: localDate() });
+            if (!outcome) return;
             const ingredients = sheet.items.map(({ name, amount, unit }) => ({ name, amount: amount ?? null, unit: unit ?? null }));
             const snapshot = recipeSnapshot({ ...recipe, servings: sheet.persons, ...(ingredients.length ? { ingredients } : {}) }, recipe.id ?? null);
             await writeRecipeEntry(plan.id, entryId, {
@@ -854,7 +933,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
                 title: recipe.name,
                 persons: normalizePersons(sheet.persons),
                 recipe: snapshot,
-                ...sheetOutcome({ toList, date: sheet.date || null, meal: sheet.meal, at: Date.now(), today: localDate() }),
+                ...outcome,
             });
         },
 

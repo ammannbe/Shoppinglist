@@ -135,25 +135,106 @@ export function plannerSelection(options, pantryNames = []) {
     return { use_offers: useOffers, pantry: usePantry ? [...new Set(pantryNames)].slice(0, 200) : [] };
 }
 
-// ---- plan sheet («Auf Liste …»)
+// ---- plan sheet («Einplanen»)
 
 /** Meals of the week plan the sheet offers (meal-plan.js MEALS). */
 const SHEET_MEALS = ['breakfast', 'lunch', 'dinner'];
 
+/** «Wann?» of the plan sheet: '' = not chosen yet («Bitte wählen»), 'saved' = «Vormerken (ohne Tag)», else a day (Y-m-d). */
+export const SHEET_BOOKMARK = 'saved';
+
+/** A day was chosen in «Wann?» (then the meal has to be chosen too). */
+export function sheetHasDay(when) {
+    return typeof when === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(when);
+}
+
 /**
- * What the plan sheet writes into the week plan (rules of the recipe week plan): on a list with a day →
- * scheduled + `list_added_at`; on a list without a day → done (dated today) + `list_added_at`; only
- * bookmarked («Nur vormerken») → saved, or scheduled without list when a day is chosen.
+ * What the plan sheet writes into the week plan (rules of the recipe week plan), from its two checkboxes
+ * «Zutaten auf eine Einkaufsliste» (`toList`) and «Im Menüplan eintragen» (`toPlan` with `when` + `meal`):
+ * list + day → scheduled + `list_added_at`; list only → done (dated today) + `list_added_at`; day only →
+ * scheduled without list; «Vormerken» only → saved; list + «Vormerken» → saved + `list_added_at`.
+ * Nothing chosen (or the Menüplan without a valid «Wann?» and no list) → null.
  *
- * @param {{ toList: boolean, date?: string|null, meal?: string|null, at: number, today: string }} choice
- * @returns {{ state: string, date: string|null, meal: string|null, list_added_at: number|null }}
+ * @param {{ toList: boolean, toPlan?: boolean, when?: string|null, meal?: string|null, at: number, today: string }} choice
+ * @returns {{ state: string, date: string|null, meal: string|null, list_added_at: number|null }|null}
  */
-export function sheetOutcome({ toList, date = null, meal = null, at, today }) {
-    const slotMeal = SHEET_MEALS.includes(meal) ? meal : 'dinner';
-    if (date) return { state: 'scheduled', date, meal: slotMeal, list_added_at: toList ? at : null };
+export function sheetOutcome({ toList, toPlan = false, when = null, meal = null, at, today }) {
+    const listAdded = toList ? at : null;
+    if (toPlan && sheetHasDay(when)) return { state: 'scheduled', date: when, meal: SHEET_MEALS.includes(meal) ? meal : 'dinner', list_added_at: listAdded };
+    if (toPlan && when === SHEET_BOOKMARK) return { state: 'saved', date: null, meal: null, list_added_at: listAdded };
     if (toList) return { state: 'done', date: today, meal: null, list_added_at: at };
 
-    return { state: 'saved', date: null, meal: null, list_added_at: null };
+    return null;
+}
+
+/**
+ * Why «Speichern» of the plan sheet is disabled (a translation key shown above the footer), null when it can
+ * save: at least one checkbox; the list needs a ticked ingredient and a chosen (or named new) list; the
+ * Menüplan needs an explicit «Wann?» and, for a day, a meal (no hidden defaults).
+ *
+ * @param {{ toList: boolean, toPlan: boolean, when: string, meal: string, target: string|null, listName: string, loading?: boolean }} sheet
+ * @param {number} selected ticked ingredients
+ */
+export function sheetBlocked(sheet, selected) {
+    if (!sheet) return null;
+    if (!sheet.toList && !sheet.toPlan) return 'Tick the shopping list or the meal plan.';
+    if (sheet.toList && !sheet.loading) {
+        if (!selected) return 'Tick at least one ingredient.';
+        if (sheet.target === null) return 'Choose a list.';
+        if (sheet.target === '' && !String(sheet.listName ?? '').trim()) return 'Name the new list.';
+    }
+    if (sheet.toPlan) {
+        if (!sheetHasDay(sheet.when) && sheet.when !== SHEET_BOOKMARK) return 'Choose a day or “Bookmark”.';
+        if (sheetHasDay(sheet.when) && !SHEET_MEALS.includes(sheet.meal)) return 'Choose a meal.';
+    }
+
+    return null;
+}
+
+/** «Speichern» is disabled: blocked, saving, or the ingredients for the list still loading. */
+export function sheetSaveDisabled(sheet, selected) {
+    return !sheet || Boolean(sheetBlocked(sheet, selected)) || Boolean(sheet.saving) || Boolean(sheet.toList && sheet.loading);
+}
+
+// ---- planner settings («Berücksichtigen» + options)
+
+/**
+ * Where the planner's settings (chips Aktionen/Vorrat with their links, the options card) are shown:
+ * 'with-results' (decided reading of Benjamin's request): on the page while no results are shown, behind
+ * the summary row «Einstellungen · … ›» in the popup «Planer-Einstellungen» once suggestions or a name search
+ * are shown. Flip with this one value: 'without-results' (popup before the first search, on the page with
+ * results), 'always' or 'never'.
+ */
+export const SETTINGS_POPUP = 'with-results';
+
+/**
+ * @param {{ suggestions?: object[], searched?: string|null }} state
+ * @param {string} mode SETTINGS_POPUP
+ */
+export function settingsInPopup({ suggestions = [], searched = null } = {}, mode = SETTINGS_POPUP) {
+    const results = (suggestions?.length ?? 0) > 0 || Boolean(searched);
+    if (mode === 'always') return true;
+    if (mode === 'never') return false;
+
+    return mode === 'without-results' ? !results : results;
+}
+
+/**
+ * Second line of the summary row: «4 Personen · 3 Vorschläge · Aktionen · Vorrat · 2 Wünsche» (Aktionen and
+ * Vorrat only when switched on, the wishes only when there are some).
+ *
+ * @param {{ persons: number, count: number, use_offers: boolean, use_pantry: boolean }} options
+ * @param {number} wishes number of wishes (chips and own tags)
+ * @param {(key: string, replace?: object) => string} t translation
+ */
+export function settingsSummary({ persons, count, use_offers: offers, use_pantry: pantry }, wishes, t = (key, replace = {}) => key.replace(':count', replace.count)) {
+    return [
+        t(Number(persons) === 1 ? '1 person' : ':count people', { count: persons }),
+        t(Number(count) === 1 ? '1 suggestion' : ':count suggestions', { count }),
+        offers ? t('Offers') : null,
+        pantry ? t('Pantry') : null,
+        wishes ? t(wishes === 1 ? '1 wish' : ':count wishes', { count: wishes }) : null,
+    ].filter(Boolean).join(' · ');
 }
 
 /**

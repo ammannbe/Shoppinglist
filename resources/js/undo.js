@@ -1,6 +1,8 @@
 // Undoable deletions: rows are hidden immediately, the actual delete runs after a
 // few seconds (or when the app goes to the background). Deleting late keeps the
 // sync simple: a deleted document is never revived.
+// The same toast carries short hints with a second action, e.g. «Milch aufgebraucht.» with «Nachkaufen» and
+// «Rückgängig» (pantry-hint.js): `schedule([], message, noop, restore, { action, delay, key })`.
 
 const DELAY = 5000;
 
@@ -29,8 +31,13 @@ export function createUndoStore() {
          * @param {string} message toast text
          * @param {() => Promise<void>} remove the actual deletion
          * @param {() => Promise<void>} [restore] runs on undo (e.g. removes a copy made already)
+         * @param {object} [options]
+         * @param {{ label: string, run: () => void }} [options.action] a second button next to «Rückgängig»: closes the
+         *        toast (keeps the change, like the timeout) and runs
+         * @param {number} [options.delay] ms until the toast goes (default 5 s)
+         * @param {string} [options.key] identifies the toast (dismiss(key))
          */
-        schedule(ids, message, remove, restore = null) {
+        schedule(ids, message, remove, restore = null, { action = null, delay = DELAY, key = null } = {}) {
             this.flush();
             ids = [].concat(ids);
             ids.forEach((id) => { this.pending[id] = true; });
@@ -43,8 +50,20 @@ export function createUndoStore() {
                     ids.forEach((id) => delete this.pending[id]);
                 }
             };
-            this.toast = { message, ids, restore };
-            this.timer = setTimeout(() => this.flush(), DELAY);
+            this.toast = { message, ids, restore, action, key };
+            this.timer = setTimeout(() => this.flush(), delay);
+        },
+
+        /** The second button of the toast: the change stays (like the timeout), then its action runs. */
+        runAction() {
+            const action = this.toast?.action;
+            this.flush();
+            action?.run();
+        },
+
+        /** Closes the toast of `key` (the change stays), other toasts are left alone. */
+        dismiss(key) {
+            if (key && this.toast?.key === key) this.flush();
         },
 
         undo() {
