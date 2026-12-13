@@ -3,7 +3,8 @@ import { displayCode, isInStore, normalizeCode } from './barcodes.js';
 import { codesIndex, resolveScan, staleForeignCodes } from './code-resolver.js';
 import { normalizeName, sameName, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
-import { openScanner } from './scanner/scan-dialog.js';
+import { openScanner, pauseScanner, resumeScanner } from './scanner/scan-dialog.js';
+import { canBindCode, choiceOptions, choiceWrites } from './scanner/code-choice.js';
 import { codeCounts, codeRows, codeToAdd, ownCodesAt, ownCodesOf } from './product-codes.js';
 
 // Product codes on the device (RxDB `productcodes`, synced in the background, docs/barcode-scanning-plan.md phase 1):
@@ -16,6 +17,8 @@ let db = null;
 
 /** A keyboard-wedge scan in the Vorrat (no dialog open): pantry-scan-area.js applies the current scan mode. */
 export const PANTRY_SCAN_EVENT = 'pantry-scan';
+/** Views of the lists tab where a keyboard-wedge scan is a shopping scan (shopping-scan-area.js). */
+const SHOPPING_VIEWS = ['list', 'lists'];
 
 export function setCodesDatabase(database) {
     db = database;
@@ -33,10 +36,16 @@ function cache() {
 
 /**
  * A scanned or typed code resolved against the local codes (cached index), products and items (code-resolver.js
- * `resolveScan`): null for a value that is no storable code. Used by the Vorrat scan (pantry-scan-area.js).
+ * `resolveScan`): null for a value that is no storable code. `store`: the current shop (scopes in-store codes). Used by
+ * the Vorrat scan (pantry-scan-area.js) and the shopping scan (shopping-scan-area.js).
  */
-export function scanLookup(raw, { format = null } = {}) {
-    return resolveScan(raw, { index: cache().index, products: data().products, items: data().items, format });
+export function scanLookup(raw, { format = null, store = null } = {}) {
+    return resolveScan(raw, { index: cache().index, products: data().products, items: data().items, format, store: store || null });
+}
+
+/** The live codes (own and the household members') with a normalised code. */
+export function codeRowsOf(normalized) {
+    return (cache().index.get(normalized?.code) ?? []).filter((row) => row.kind === normalized.kind);
 }
 
 /** A product was renamed (products page, edit dialog): the user's own codes of the old name follow. */
@@ -80,8 +89,8 @@ export function productCodesArea() {
     return {
         // Product dialog of #/products and of a scan: { name, original, id, own, scanned }, null when closed.
         productDialog: null,
-        // A scanned code several products have: { display, options }.
-        codeChoice: null,
+        // «Welches Produkt?» (scanner/code-choice.js): a scanned code several products have, see chooseScanProduct.
+        productChoice: null,
         // «Code zuweisen» for an unknown code: { raw, display, format, name }.
         assigning: null,
 
@@ -109,9 +118,10 @@ export function productCodesArea() {
 
         /**
          * Adds a typed, pasted or scanned code to a product name. Returns an error text for the field ('' = added).
-         * A code the user gave another product moves after asking (one per code and shop).
+         * A code the user gave another product moves after asking (one per code and shop); `move` moves it without
+         * asking (the user picked the product for this very code, e.g. «Mit offenem Eintrag verbinden»).
          */
-        async addProductCode(name, raw, store = null, format = null) {
+        async addProductCode(name, raw, store = null, format = null, { move = false } = {}) {
             name = String(name ?? '').trim();
             if (!name) return this.$t('Save the product first.');
             const result = codeToAdd({ raw, name, store, format, codes: data().productcodes, ownerEmail: Alpine.store('sync').user?.email ?? null });
@@ -119,7 +129,7 @@ export function productCodesArea() {
             if (result.error === 'check') return this.$t('The check digit is wrong. Please check the code.');
             if (result.error) return this.$t('This is not a valid code.');
             if (result.already) return this.$t('“:name” has this code already.', { name });
-            if (result.moveFrom && !confirm(this.$t('This code belongs to “:from”. Move it to “:to”?', { from: result.moveFrom, to: name }))) return '';
+            if (result.moveFrom && !move && !confirm(this.$t('This code belongs to “:from”. Move it to “:to”?', { from: result.moveFrom, to: name }))) return '';
             await removeCodes(result.replaces);
             await db.productcodes.insert(result.doc);
 
@@ -176,6 +186,11 @@ export function productCodesArea() {
                 window.dispatchEvent(new CustomEvent(PANTRY_SCAN_EVENT, { detail: { raw: String(raw), format } }));
                 return;
             }
+            // On the lists tab («Alle Listen» or one list) a scan is a shopping scan (shopping-scan-area.js).
+            if (SHOPPING_VIEWS.includes(this.route?.view) && this.shoppingScanned) {
+                this.shoppingScanned({ raw: String(raw), format });
+                return;
+            }
             const result = resolveScan(raw, { index: cache().index, products: data().products, items: data().items, format });
             if (!result) {
                 Alpine.store('notice').show(this.$t('No valid code: :code', { code: String(raw).slice(0, 40) }));
@@ -194,8 +209,7 @@ export function productCodesArea() {
                 return;
             }
             if (result.status === 'ambiguous') {
-                this.codeChoice = { display, options: result.options };
-                this.$nextTick(() => this.$refs.codeChoiceDialog?.showModal());
+                this.chooseScanProduct({ lookup: result }).then((choice) => choice && this.openProduct(choice.name, { scanned: display }));
                 return;
             }
             Alpine.store('notice').show(this.$t('Unknown code :code', { code: display }), {
@@ -203,9 +217,85 @@ export function productCodesArea() {
                 delay: 8000,
             });
         },
-        chooseCodeOption(option) {
-            const display = this.codeChoice?.display ?? null;
-            closeDialogThen(this.$refs.codeChoiceDialog, () => this.openProduct(option.name, { scanned: display }));
+
+        /**
+         * «Welches Produkt?» for an ambiguous scan (`lookup` of scanLookup/resolveScan with status 'ambiguous'): the
+         * products as a radio list with their shops and owners, «Nur noch diese Zuordnung (für dich)» and, for an
+         * in-store code with a current `store`, «Nur bei <Laden> merken». Resolves with { name } once the dialog is
+         * closed (the writes on the user's own codes are done then), or null when it was closed without a choice. The
+         * scan dialog's camera pauses meanwhile.
+         */
+        chooseScanProduct({ lookup, store = null }) {
+            const { normalized } = lookup;
+            const rows = codeRowsOf(normalized);
+            const names = lookup.options.map((option) => option.name);
+            const previous = this.productChoice;
+            previous?.resolve(null);
+
+            return new Promise((resolve) => {
+                pauseScanner();
+                this.productChoice = {
+                    display: normalized.kind === 'gtin' ? displayCode(normalized.code, normalized.format) : normalized.code,
+                    code: { kind: normalized.kind, code: normalized.code, format: normalized.format ?? null },
+                    options: choiceOptions(rows, names, { store }),
+                    store: store || null,
+                    selected: '',
+                    only: false,
+                    bind: false,
+                    chosen: null,
+                    resolve,
+                };
+                this.$nextTick(() => {
+                    const dialog = this.$refs.productChoiceDialog;
+                    if (dialog && !dialog.open) dialog.showModal();
+                });
+            });
+        },
+        /** «Nur bei <Laden> merken» is offered for the selected product (in-store code, a current shop, not bound yet). */
+        choiceCanBind() {
+            const choice = this.productChoice;
+            if (!choice?.selected) return false;
+
+            return canBindCode(choice.code, codeRowsOf(choice.code), choice.selected, choice.store);
+        },
+        /** «Übernehmen»: the writes on the user's own codes, then the dialog closes and the caller gets the product. */
+        async submitProductChoice() {
+            const choice = this.productChoice;
+            if (!choice?.selected) return;
+            const name = choice.selected;
+            const writes = choiceWrites(codeRowsOf(choice.code), {
+                name, only: choice.only, bindStore: choice.bind && this.choiceCanBind() ? choice.store : null,
+            });
+            await removeCodes(writes.remove);
+            for (const { id, store } of writes.patch) {
+                await (await db.productcodes.findOne(id).exec())?.incrementalPatch({ store });
+            }
+            for (const row of writes.insert) {
+                await db.productcodes.insert({
+                    id: uuid7(), kind: choice.code.kind, code: choice.code.code, format: choice.code.format, product_name: row.product_name.slice(0, 255),
+                    store: row.store, match: null, is_own: true, owner_email: Alpine.store('sync').user?.email ?? null,
+                });
+            }
+            choice.chosen = { name };
+            closeDialogThen(this.$refs.productChoiceDialog, () => {
+                resumeScanner();
+                choice.resolve(choice.chosen);
+            });
+        },
+        /** `close` of the dialog: without a choice the caller gets null and the camera goes on. */
+        productChoiceClosed() {
+            const choice = this.productChoice;
+            this.productChoice = null;
+            if (!choice || choice.chosen) return;
+            resumeScanner();
+            choice.resolve(null);
+        },
+        /** Where an option's codes apply and whose they are: «Migros · deine Zuordnung», «Überall · anna@… (Haushalt)». */
+        choiceInfo(option) {
+            const stores = option.stores.map((tag) => (tag ? this.storeLabel(tag) : this.$t('Everywhere')));
+            const owners = [option.own ? this.$t('yours') : null, ...option.owners.map((email) => this.$t(':email (household)', { email }))];
+
+            return [stores.join(', '), owners.filter(Boolean).join(', ')].filter(Boolean).join(' · ');
         },
 
         /**

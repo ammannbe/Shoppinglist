@@ -117,13 +117,17 @@
         {{-- Lists tab: the switcher (<x-view-switcher>) shows «Alle Listen» (#/) or one shopping list (#/list/<id>), remembered
              on this device (shoppinglist.list-view, navigation.js); switching replaces the tab's history entry. «Neue Liste …»
              opens the name popup (<x-name-dialog>). The «…» on the right: in «Alle Listen» only «Listen verwalten»
-             (#/lists/manage), for a shown list its actions. The places of the Vorrat are in #/pantry (partials/pantry.blade.php).
+             (#/lists/manage), for a shown list its actions; left of it the scan button («Einkauf», shopping-scan-area.js). The places of the Vorrat are in #/pantry (partials/pantry.blade.php).
              Shown once the local lists are loaded (no flash of «Alle Listen» before the remembered list). --}}
         <x-view-switcher x-show="['lists', 'list'].includes(route.view) && $store.data.loaded" class="mb-5" label="$t('List')"
             value="viewOf('lists')" views="listViewOptions" choose="chooseView('lists', view)"
             actions="[{ id: 'new', label: $t('New list …'), run: () => startNewList() }]"
             menu="route.view === 'lists' ? allMenu('lists') : list ? listActions(list) : []"
-            menu-label="list ? $t('Actions for :name', { name: list.name }) : $t('More')" shared="sharedLine(list)" />
+            menu-label="list ? $t('Actions for :name', { name: list.name }) : $t('More')" shared="sharedLine(list)">
+            {{-- Scan while shopping «Einkauf» (shopping-scan-area.js): the scan dialog, continuous, ticks the scanned items --}}
+            <button type="button" x-show="shownLists.length" class="icon-button shrink-0 text-stone-600" data-shopping-scan @click="startShoppingScan()"
+                :aria-label="list ? $t('Shopping · :list', { list: list.name }) : $t('Scan while shopping')" :title="$t('Scan')"><x-scan-icon /></button>
+        </x-view-switcher>
 
         {{-- «Alle Listen»: the items of every shopping list, one section per list (<x-list-sections>, same markup as «Alle
              Orte»; list-sections-area.js `allLists`); the list's name selects it in this view. Lists are ordered, renamed,
@@ -679,25 +683,91 @@
         </template>
     </dialog>
 
-    {{-- A scanned code several products have: pick one (the user's own assignment first) --}}
-    <dialog x-ref="codeChoiceDialog" class="dialog" @close="codeChoice = null">
-        <template x-if="codeChoice">
+    {{-- «Welches Produkt?» (plan 4.6, scanner/code-choice.js, product-codes-area.js chooseScanProduct): a scanned code several
+         products have. Radio list with where the codes apply and whose they are; «Nur noch diese Zuordnung (für dich)»
+         deletes the user's other own assignments of the code (never a household member's); an in-store code scanned with a
+         current shop offers «Nur bei <Laden> merken». Used by the shopping scan, the Vorrat scan and keyboard-wedge scans;
+         on top of the scan dialog (camera paused). --}}
+    <dialog x-ref="productChoiceDialog" class="dialog" @close="productChoiceClosed()" data-product-choice-dialog>
+        <template x-if="productChoice">
+            <form @submit.prevent="submitProductChoice()" class="space-y-4">
+                <x-dialog-header close="$refs.productChoiceDialog.close()" x-text="$t('Which product?')" />
+                <p class="flex items-center gap-2 font-mono text-sm text-stone-700"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="productChoice.display"></span></p>
+                <fieldset class="space-y-2">
+                    <legend class="sr-only" x-text="$t('The code :code belongs to several products.', { code: productChoice.display })"></legend>
+                    <template x-for="option in productChoice.options" :key="option.name">
+                        <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2"
+                            :class="productChoice.selected === option.name ? 'border-emerald-700 bg-emerald-50' : 'border-stone-300 bg-white hover:bg-stone-50'" data-choice-option>
+                            <input type="radio" name="product-choice" class="size-5 shrink-0 accent-emerald-700" :value="option.name" x-model="productChoice.selected">
+                            <span class="min-w-0 flex-1">
+                                <span class="block font-medium break-words" x-text="option.name"></span>
+                                <span class="block text-xs text-stone-500" x-text="choiceInfo(option)"></span>
+                            </span>
+                        </label>
+                    </template>
+                </fieldset>
+                <label class="flex min-h-11 items-center gap-3 text-sm">
+                    <input type="checkbox" x-model="productChoice.only" class="size-5 accent-emerald-700" data-choice-only>
+                    <span x-text="$t('Only this assignment (for you)')"></span>
+                </label>
+                <label x-show="choiceCanBind()" class="flex min-h-11 items-center gap-3 text-sm">
+                    <input type="checkbox" x-model="productChoice.bind" class="size-5 accent-emerald-700" data-choice-bind>
+                    <span x-text="$t('Remember only at :shop (in-store code)', { shop: storeLabel(productChoice.store) })"></span>
+                </label>
+                <div class="dialog-footer pt-2">
+                    <button type="button" class="button-secondary" @click="$refs.productChoiceDialog.close()" x-text="$t('Close')"></button>
+                    <button class="button" :disabled="!productChoice.selected" x-text="$t('Apply')"></button>
+                </div>
+            </form>
+        </template>
+    </dialog>
+
+    {{-- Shopping scan (shopping-scan-area.js) on top of the scan dialog (camera paused): «Produkt zuordnen» for an unknown
+         code, the shopping variant of «Neues Produkt» (name, category, «Code merken», «Nur bei <Laden>» for an in-store
+         code with a current shop; no place or amount): «Auf die Liste (erledigt)» ticks the open item of the name or adds
+         it as done. --}}
+    <dialog x-ref="shopProductDialog" class="dialog" @close="shopProductClosed()" data-shop-product-dialog>
+        <template x-if="shopProduct">
+            <form @submit.prevent="submitShopProduct()" class="space-y-4">
+                <x-dialog-header close="closeShopProduct()" x-text="$t('Assign product')" />
+                <p class="flex items-center gap-2 font-mono text-sm text-stone-700"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="shopProduct.code.display"></span></p>
+                <x-scan-product-fields state="shopProduct" changed="shopProductNameChanged()" guessed="shopCategoryGuessed()" prefix="shop-product-suggestions" />
+                <label class="flex min-h-11 items-center gap-3 text-sm">
+                    <input type="checkbox" x-model="shopProduct.remember" class="size-5 accent-emerald-700" data-scan-product-remember>
+                    <span x-text="$t('Remember the code')"></span>
+                </label>
+                <label x-show="shopProduct.store && shopProduct.remember" class="flex min-h-11 items-center gap-3 text-sm">
+                    <input type="checkbox" x-model="shopProduct.bind" class="size-5 accent-emerald-700" data-scan-product-bind>
+                    <span x-text="$t('Remember only at :shop (in-store code)', { shop: storeLabel(shopProduct.store) })"></span>
+                </label>
+                <p x-show="shopProduct.error" role="alert" class="text-sm text-red-700" x-text="shopProduct.error"></p>
+                <div class="dialog-footer pt-2">
+                    <button type="button" class="button-secondary" @click="closeShopProduct()" x-text="$t('Cancel')"></button>
+                    <button class="button" :disabled="!shopProduct.name.trim()" x-text="$t('On the list (done)')"></button>
+                </div>
+            </form>
+        </template>
+    </dialog>
+
+    {{-- «Mit offenem Eintrag verbinden» (shopping scan): the open items of the list, the scanned product's category first;
+         picking one ticks it (or counts a package) and remembers the code for its name. --}}
+    <dialog x-ref="connectDialog" class="dialog" @close="connectClosed()" data-connect-dialog>
+        <template x-if="connecting">
             <div class="space-y-4">
-                <x-dialog-header close="$refs.codeChoiceDialog.close()" x-text="$t('Which product?')" />
-                <p class="text-sm text-stone-600" x-text="$t('The code :code belongs to several products.', { code: codeChoice.display })"></p>
-                <ul class="space-y-2">
-                    <template x-for="option in codeChoice.options" :key="option.id">
-                        <li>
-                            <button type="button" class="button-secondary w-full justify-between gap-3 text-left" @click="chooseCodeOption(option)">
-                                <span class="min-w-0 truncate" x-text="option.name"></span>
-                                <span class="shrink-0 text-xs font-normal text-stone-500"
-                                    x-text="[option.store ? storeLabel(option.store) : null, option.own ? $t('yours') : option.owner_email].filter(Boolean).join(' · ')"></span>
-                            </button>
-                        </li>
+                <x-dialog-header close="closeConnect()" x-text="$t('Connect with an open item')" />
+                <p class="flex items-center gap-2 font-mono text-sm text-stone-700"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="connecting.code.display"></span></p>
+                <ul class="max-h-80 divide-y divide-stone-200 overflow-y-auto rounded-lg border border-stone-200">
+                    <template x-for="item in connecting.options" :key="item.id">
+                        <li><button type="button" class="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left hover:bg-stone-50" @click="connectTo(item)" data-connect-option>
+                            <span class="min-w-0 flex-1 truncate" x-text="item.name"></span>
+                            <span x-show="amount(item)" class="shrink-0 text-sm text-stone-500" x-text="amount(item)"></span>
+                        </button></li>
                     </template>
                 </ul>
+                <p x-show="connecting.store" class="text-sm text-stone-600" x-text="$t('The in-store code is remembered for :shop.', { shop: storeLabel(connecting.store) })"></p>
+                <p x-show="connecting.error" role="alert" class="text-sm text-red-700" x-text="connecting.error"></p>
                 <div class="dialog-footer">
-                    <button type="button" class="button-secondary" @click="$refs.codeChoiceDialog.close()" x-text="$t('Close')"></button>
+                    <button type="button" class="button-secondary" @click="closeConnect()" x-text="$t('Close')"></button>
                 </div>
             </div>
         </template>

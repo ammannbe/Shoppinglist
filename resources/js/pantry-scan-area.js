@@ -18,7 +18,8 @@ import {
 // the current mode as well and shows the result in the undo toast. Decisions are the pure ones of
 // scanner/pantry-scan.js; known codes resolve by product name (code-resolver.js, own codes win). Unknown codes open
 // «Neues Produkt» (Einlagern) or offer «Produkt zuordnen» (Aufbrauchen); the camera pauses meanwhile. Every result is a
-// row of the dialog with «Rückgängig» (the inverse patch, or removing a new item and a restock copy). Local only.
+// row of the dialog with «Rückgängig» (the inverse patch, or removing a new item and a restock copy). A code several
+// products have asks «Welches Produkt?» (phase 4, the app shell's dialog, `chooseProduct`). Local only.
 
 const PLACE_KEY = 'shoppinglist.pantry-place';
 const MODE_LABELS = { stock: 'Put away', use: 'Use up', 'use-restock': 'Use up + restock' };
@@ -61,8 +62,10 @@ async function until(condition, timeout = 1000) {
  * @param {(name: string, category: string) => Promise<void>} options.setCategory app.js setProductCategory
  * @param {(name: string) => string} options.categoryOf
  * @param {(item: object) => string} options.amountText «3 Stk.»
+ * @param {(request: { lookup: object }) => Promise<{ name: string }|null>} [options.chooseProduct] «Welches Produkt?»
+ *        for a code several products have (product-codes-area.js chooseScanProduct)
  */
-export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, products, addCode, setCategory, categoryOf, amountText }) {
+export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, products, addCode, setCategory, categoryOf, amountText, chooseProduct = async () => null }) {
     let queue = Promise.resolve();
 
     return {
@@ -159,11 +162,15 @@ export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItem
             };
             const mode = this.currentScanMode();
             if (lookup.status === 'unknown') return this.unknownScan(code, mode);
+            let { name } = lookup;
             if (lookup.status === 'ambiguous') {
-                return this.openScanProduct({ purpose: mode === 'stock' ? 'stock' : 'use', code, known: true, options: lookup.options.map((option) => option.name) });
+                // «Welches Produkt?» (the app shell's dialog, also used by the shopping scan); closed: nothing happens.
+                const choice = await chooseProduct({ lookup });
+                if (!choice) return;
+                name = choice.name;
             }
 
-            return this.applyScannedName(lookup.name, mode, code);
+            return this.applyScannedName(name, mode, code);
         },
 
         /** The scan of a product name in the current mode. */
@@ -303,13 +310,12 @@ export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItem
          * @param {'stock'|'use'} options.purpose stock: name, category, place, amount; use: only the product
          * @param {{ raw: string, format: string|null, display: string }} options.code
          * @param {boolean} options.known the code resolves already («Code merken» only for another product)
-         * @param {string[]} [options.options] several products have the code: pick one
          * @param {string} [options.name] @param {boolean} [options.fixedName] @param {boolean} [options.separate]
          */
-        openScanProduct({ purpose, code, known, options = [], name = '', fixedName = false, separate = false, amount = 1, unit = '', placeId = null }) {
+        openScanProduct({ purpose, code, known, name = '', fixedName = false, separate = false, amount = 1, unit = '', placeId = null }) {
             pauseScanner();
             this.scanProduct = {
-                purpose, code, known, options, name, fixedName, separate, amount, unit,
+                purpose, code, known, name, fixedName, separate, amount, unit,
                 category: categoryOf(name),
                 categoryTouched: false,
                 placeId: placeId ?? this.scanTarget() ?? '',

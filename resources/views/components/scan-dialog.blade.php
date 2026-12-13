@@ -4,9 +4,9 @@
     scanning (preview + aiming frame; the scan line stops with reduced motion), found (green frame, the code and its
     format), unavailable (reason + how to allow it), paused. Torch, zoom and the camera switch only when the camera
     offers them. Manual entry (check digit) is always there; its field takes keyboard-wedge scans (`data-wedge`).
-    A caller's session (continuous flows, phase 3: the Vorrat scan, pantry-scan-area.js) adds the mode switch and the
-    target select on top and the result rows below the preview (newest first, «Rückgängig» per row, the last result
-    announced by an aria-live region).
+    A caller's session (continuous flows, phase 3: the Vorrat scan, pantry-scan-area.js; phase 4: the shopping scan,
+    shopping-scan-area.js) adds the mode switch, the target select and the shop chip on top, the result rows below the
+    preview (newest first, «Rückgängig» per row, the last result announced by an aria-live region) and a summary line.
 --}}
 <dialog x-data="scanDialog" class="dialog" @close="closed()" data-scan-dialog
     :data-state="state" :data-detector="detectorKind" :data-stats="stats ? JSON.stringify(stats) : null" aria-labelledby="scan-dialog-title">
@@ -33,6 +33,20 @@
                             </template>
                         </select>
                     </label>
+                </template>
+                {{-- Current shop (shopping scan): «Laden: M ▾», a native select on top of the chip; scopes in-store codes --}}
+                <template x-if="session.shop">
+                    <div class="flex">
+                        <label class="chip cursor-pointer" data-scan-shop :title="session.shop.label">
+                            <span class="truncate" x-text="session.shop.text()"></span>
+                            <svg viewBox="0 0 20 20" class="size-4 shrink-0 text-stone-500" fill="currentColor" aria-hidden="true"><path d="M5.5 7.5 10 12l4.5-4.5z"/></svg>
+                            <select class="absolute inset-0 size-full cursor-pointer opacity-0" :aria-label="session.shop.label" @change="session.shop.set($event.target.value)">
+                                <template x-for="option in session.shop.options" :key="option.value">
+                                    <option :value="option.value" :selected="option.value === session.shop.value" x-text="option.label"></option>
+                                </template>
+                            </select>
+                        </label>
+                    </div>
                 </template>
             </div>
         </template>
@@ -129,6 +143,11 @@
             <p x-show="manualError === 'invalid'" role="alert" class="text-sm text-red-700" x-text="$t('This is not a valid code.')"></p>
             <p x-show="state === 'unavailable'" class="text-xs text-stone-500" x-text="$t('USB and Bluetooth scanners work too: they type the code into this field.')"></p>
         </form>
+
+        {{-- Shopping scan: «Offen: n · Erledigt: m» of the target list, live --}}
+        <template x-if="session?.summary">
+            <p class="text-sm text-stone-600" data-scan-summary x-text="session.summary()"></p>
+        </template>
 
         <div class="dialog-footer">
             <button type="button" class="button-secondary" @click="close()" x-text="options.continuous ? $t('Done scanning') : $t('Close')"></button>

@@ -21,7 +21,8 @@
     removeItems: (ids) => removeItems(ids), createList: (name, kind) => insertList(name, kind),
     view: () => (route.view === 'pantry' ? route.id : null),
     scan: { products: () => $store.data.products, addCode: (name, raw, store, format) => addProductCode(name, raw, store, format),
-        setCategory: (name, category) => setProductCategory(name, category), categoryOf: (name) => categoryOf(name), amountText: (item) => amount(item) } })">
+        setCategory: (name, category) => setProductCategory(name, category), categoryOf: (name) => categoryOf(name), amountText: (item) => amount(item),
+        chooseProduct: (request) => chooseScanProduct(request) } })">
     <x-view-switcher x-show="route.view === 'pantry' && $store.data.loaded" class="mb-5" label="$t('Place')"
         value="viewOf('pantry')" views="placeViewOptions" choose="chooseView('pantry', view)"
         actions="[{ id: 'new', label: $t('New place …'), run: () => startNewPlace() }]"
@@ -97,48 +98,23 @@
 
     {{-- Vorrat scan (pantry-scan-area.js) on top of the scan dialog (the camera pauses): «Neues Produkt» for an unknown code
          (Einlagern: name with suggestions, category (guessed), place, amount + unit, «Code merken»), «Produkt zuordnen»
-         (Aufbrauchen: only the product), «Welches Produkt?» options for a code of several products, «Neu erfassen» (a
-         second item of a known product) and the place for a new item when none is chosen. --}}
+         (Aufbrauchen: only the product), «Neu erfassen» (a second item of a known product) and the place for a new item
+         when none is chosen. Name and category are <x-scan-product-fields> (shared with the shopping scan's «Produkt
+         zuordnen»); a code of several products asks «Welches Produkt?» first (the app shell's dialog). --}}
     <dialog x-ref="scanProductDialog" class="dialog" @close="scanProductClosed()" data-scan-product-dialog>
         <template x-if="scanProduct">
             <form @submit.prevent="submitScanProduct()" class="space-y-4">
                 <x-dialog-header close="closeScanProduct()"
-                    x-text="scanProduct.purpose === 'use' ? $t('Assign product') : (scanProduct.fixedName ? $t('Put away “:name”', { name: scanProduct.name }) : (scanProduct.options.length ? $t('Which product?') : $t('New product')))" />
+                    x-text="scanProduct.purpose === 'use' ? $t('Assign product') : (scanProduct.fixedName ? $t('Put away “:name”', { name: scanProduct.name }) : $t('New product'))" />
                 <p class="flex items-center gap-2 font-mono text-sm text-stone-700"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="scanProduct.code.display"></span></p>
                 {{-- Phase 6 hook: Open Food Facts suggestion (opt-in, online only): «Vorschlag: … [Übernehmen]» and «Daten: Open Food Facts (ODbL)» --}}
                 <template x-if="scanProduct.suggestion">
                     <p class="text-sm text-stone-600" data-scan-suggestion x-text="scanProduct.suggestion.name"></p>
                 </template>
-                <div x-show="scanProduct.options.length" class="flex flex-wrap gap-2" role="group" :aria-label="$t('Which product?')">
-                    <template x-for="option in scanProduct.options" :key="option">
-                        <button type="button" class="chip" :aria-pressed="scanProduct.name === option" @click="scanProduct.name = option; scanProductNameChanged()" x-text="option"></button>
-                    </template>
-                </div>
-                <label x-show="!scanProduct.fixedName" class="block">
-                    <span class="label" x-text="$t('Name')"></span>
-                    <span class="relative block" @click.outside="close()"
-                        x-data="suggestField({ source: 'product', get: () => scanProduct.name, set: (value) => { scanProduct.name = value; scanProductNameChanged() } })">
-                        <input x-model="scanProduct.name" data-scan-product-name class="field h-11 w-full" required maxlength="255" autocomplete="off" autocorrect="off" :placeholder="$t('Choose or type a product')"
-                            role="combobox" aria-autocomplete="list" aria-controls="scan-product-suggestions" :aria-expanded="visible"
-                            :aria-activedescendant="active >= 0 ? `scan-product-suggestions-${active}` : null"
-                            @input="input(); scanProductNameChanged()" @focus="input()" @blur="blur()" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
-                            @keydown.enter="enter($event)" @keydown.escape="if (visible) { $event.preventDefault(); close() }">
-                        <x-suggestions id="scan-product-suggestions" />
-                    </span>
-                </label>
+                <x-scan-product-fields state="scanProduct" changed="scanProductNameChanged()" guessed="scanCategoryGuessed()" prefix="scan-product-suggestions"
+                    show-name="!scanProduct.fixedName" show-category="scanProduct.purpose === 'stock' && !scanProduct.fixedName" />
                 <template x-if="scanProduct.purpose === 'stock'">
                     <div class="space-y-4">
-                        <label x-show="!scanProduct.fixedName" class="block">
-                            <span class="label">
-                                <span x-text="$t('Category')"></span>
-                                <span x-show="scanCategoryGuessed()" class="font-normal text-stone-500" x-text="'(' + $t('guessed') + ')'"></span>
-                            </span>
-                            <select x-model="scanProduct.category" class="field h-11 w-full" @change="scanProduct.categoryTouched = true">
-                                <template x-for="key in categoryOrder" :key="key">
-                                    <option :value="key" x-text="categoryLabel(key)" :selected="key === scanProduct.category"></option>
-                                </template>
-                            </select>
-                        </label>
                         <label class="block">
                             <span class="label" x-text="$t('Place')"></span>
                             <select x-model="scanProduct.placeId" class="field h-11 w-full" data-scan-product-place @change="scanProduct.error = ''">

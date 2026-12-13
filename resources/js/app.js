@@ -28,6 +28,7 @@ import { isPantry, pantryLists, rowRecipes, rowStores, shoppingLists } from './p
 import { allLists } from './list-sections-area.js';
 import { nameDialog } from './name-dialog.js';
 import { productCodesArea, pruneForeignCodes, renameProductCodes, retagProductCodes, setCodesDatabase } from './product-codes-area.js';
+import { shoppingScanArea } from './shopping-scan-area.js';
 import { codeOnlyProducts, namesWithCode } from './product-codes.js';
 import { installWedge } from './scanner/wedge.js';
 import { scanDialog } from './scanner/scan-dialog.js';
@@ -234,6 +235,8 @@ Alpine.data('shoppinglist', () => ({
     ...nameDialog(),
     // Product dialog with the codes, scan results of keyboard scanners (product-codes-area.js).
     ...productCodesArea(),
+    // Shopping scan «Einkauf» on the lists tab: scan button, keyboard-wedge scans (shopping-scan-area.js).
+    ...shoppingScanArea(),
     newItemText: '',
     // Shop (tag) for new items, chosen before typing; kept until changed.
     newItemStore: '',
