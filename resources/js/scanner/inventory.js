@@ -35,15 +35,19 @@ const MAX_NAMES = 1000;
 const MAX_UNKNOWN = 200;
 const MAX_COUNT = 9999;
 
-/** A new, empty session. */
-export function newInventory({ scope = ALL_PLACES, target = null, now = Date.now() } = {}) {
-    return { version: VERSION, scope: scope || ALL_PLACES, target: target || null, counts: [], unknown: [], choices: {}, started_at: now };
+/** A new, empty session of the device's account (`owner`: its address, `shoppinglist.owner`; null for a guest). */
+export function newInventory({ scope = ALL_PLACES, target = null, owner = null, now = Date.now() } = {}) {
+    return { version: VERSION, owner: owner || null, scope: scope || ALL_PLACES, target: target || null, counts: [], unknown: [], choices: {}, started_at: now };
 }
 
 const text = (value, max = 255) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
-/** The stored session (JSON) or null when there is none or it cannot be read. Bad entries are dropped. */
-export function parseInventory(json) {
+/**
+ * The stored session (JSON) or null when there is none, it cannot be read or it belongs to another account than
+ * `owner` (the device's account, null for a guest): on a shared device the next account never sees (or applies) the
+ * counted names and codes of the previous one. Bad entries are dropped.
+ */
+export function parseInventory(json, owner = null) {
     let value;
     try {
         value = typeof json === 'string' ? JSON.parse(json) : json;
@@ -51,6 +55,7 @@ export function parseInventory(json) {
         return null;
     }
     if (!value || typeof value !== 'object' || value.version !== VERSION) return null;
+    if ((typeof value.owner === 'string' ? value.owner : null) !== (owner || null)) return null;
     const counts = (Array.isArray(value.counts) ? value.counts : [])
         .map((entry) => ({ name: text(entry?.name), count: Math.min(MAX_COUNT, Math.floor(Number(entry?.count))) }))
         .filter((entry) => entry.name && entry.count > 0)
@@ -70,6 +75,7 @@ export function parseInventory(json) {
 
     return {
         version: VERSION,
+        owner: owner || null,
         scope: text(value.scope, 64) || ALL_PLACES,
         target: text(value.target, 64) || null,
         counts,
@@ -251,4 +257,96 @@ export function restockState(missing) {
     const restocked = ticked.filter((row) => row.restock).length;
 
     return { ticked: ticked.length, restocked, all: ticked.length > 0 && restocked === ticked.length, none: restocked === 0 };
+}
+
+const sameValue = (a, b) => (a ?? null) === (b ?? null);
+
+/**
+ * The fields of `before` to put back on undo: only the ones still holding what the apply wrote (`patch`), so a later
+ * change (another device, the user) is never overwritten by the undo.
+ */
+export function restorePatch(current, patch, before) {
+    const restore = {};
+    for (const [key, value] of Object.entries(before ?? {})) {
+        if (sameValue(current?.[key], patch?.[key])) restore[key] = value;
+    }
+
+    return Object.keys(restore).length ? restore : null;
+}
+
+/**
+ * A list created by the apply goes again on undo/rollback only while it is still unused: own, not shared (members,
+ * households) and without items besides the ones the apply created (`removedIds`, they may not have left the store yet).
+ */
+export function listUnused(list, items, removedIds = []) {
+    if (!list) return false;
+    if (list.is_owner === false || (list.members ?? []).length || (list.households ?? []).length) return false;
+
+    return !(items ?? []).some((item) => item.shopping_list_id === list.id && !removedIds.includes(item.id));
+}
+
+/**
+ * Writes the result of «Inventur abschliessen» (all or nothing) and returns its undo.
+ *
+ * Every update's `before` is read from the item right before it is written (the diff may be older: the item may have
+ * changed meanwhile); an item gone meanwhile is skipped. A shopping list that has to be created for the restock copies
+ * (`listId` '': «+ Neue Einkaufsliste» of the restock dialog) is created first and tracked, so the rollback of an error
+ * and the undo remove it again (only while unused, `ops.removeList` decides). An error takes back what was written
+ * and is thrown again.
+ *
+ * @param {{ updates: object[], adds: object[], restock: object[] }} writes `inventoryWrites`
+ * @param {string|null} listId the restock list ('' = a new one, null without restock)
+ * @param {object} ops
+ * @param {(id: string) => Promise<object|null>} ops.getItem the current item (plain), null when gone
+ * @param {(id: string, patch: object) => Promise<void>} ops.updateItem
+ * @param {(placeId: string, fields: object) => Promise<string>} ops.addItem returns the new id
+ * @param {(ids: string[]) => Promise<void>} ops.removeItems
+ * @param {() => Promise<string>} ops.createList a new shopping list for the restock copies, returns its id
+ * @param {(item: object, listId: string) => Promise<{ listId: string, list: string, copyId: string|null }>} ops.restockCopy
+ * @param {(listId: string, removedIds: string[]) => Promise<void>} ops.removeList removes a created list if unused
+ * @returns {Promise<{ undo: () => Promise<void>, restocked: number, listName: string }>}
+ */
+export async function applyInventory(writes, listId, ops) {
+    const applied = [];
+    const created = [];
+    const createdLists = [];
+    let restocked = 0;
+    let listName = '';
+    const undo = async () => {
+        for (const { id, patch, before } of [...applied].reverse()) {
+            const restore = restorePatch(await ops.getItem(id), patch, before);
+            if (restore) await ops.updateItem(id, restore);
+        }
+        if (created.length) await ops.removeItems([...created]);
+        for (const id of createdLists) await ops.removeList(id, [...created]);
+    };
+    try {
+        for (const update of writes.updates) {
+            const current = await ops.getItem(update.id);
+            if (!current) continue;
+            const before = inversePatch(current, update.patch);
+            applied.push({ id: update.id, patch: update.patch, before });
+            await ops.updateItem(update.id, update.patch);
+        }
+        for (const add of writes.adds) created.push(await ops.addItem(add.placeId, add.fields));
+        let target = listId;
+        if (writes.restock.length && !target) {
+            target = await ops.createList();
+            createdLists.push(target);
+        }
+        for (const item of writes.restock) {
+            const result = await ops.restockCopy({ ...item, done: true }, target);
+            target = result.listId;
+            listName = result.list;
+            if (result.copyId) {
+                created.push(result.copyId);
+                restocked++;
+            }
+        }
+    } catch (error) {
+        await undo().catch((failure) => console.error(failure));
+        throw error;
+    }
+
+    return { undo, restocked, listName };
 }

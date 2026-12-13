@@ -9,14 +9,25 @@
 // (categoryResolver), nothing is created without the user's tap. Once the code is assigned it resolves from the local
 // database, so a code is looked up once per user (plus a session cache per device: one request per code).
 
-import { isInStore, normalizeCode } from './barcodes.js';
+import { isInStoreCode, normalizeCode } from './barcodes.js';
 
 export const OFF_URL = 'https://world.openfoodfacts.org';
 export const OFF_LICENSE_URL = 'https://opendatacommons.org/licenses/odbl/1-0/';
 
-/** Whether a code is looked up: the setting is on, the device is online and it is a GTIN that is no in-store code. */
+/**
+ * Whether a code is looked up: the setting is on, the device is online and it is a GTIN that is no in-store code (an
+ * 8-digit code that is also a valid UPC-E never counts as one, `isInStoreCode`).
+ */
 export function canLookup({ enabled, online, code }) {
-    return Boolean(enabled) && Boolean(online) && code?.kind === 'gtin' && /^\d{14}$/.test(code.code ?? '') && !isInStore(code.code);
+    return Boolean(enabled) && Boolean(online) && code?.kind === 'gtin' && /^\d{14}$/.test(code.code ?? '') && !isInStoreCode(code);
+}
+
+/**
+ * The code sent to the server: the GTIN-14, or for an ambiguous 8-digit code (EAN-8 and UPC-E) its 8 digits, so the
+ * server looks up both readings (CodeLookupController).
+ */
+export function lookupCode(code) {
+    return code?.ambiguous ? code.code.slice(6) : code.code;
 }
 
 /**
@@ -83,7 +94,7 @@ export function createCodeLookup(get) {
 export async function requestSuggestion(state, code, { lookup, enabled, online, current }) {
     const normalized = code?.kind && code?.code ? code : normalizeCode(code?.raw ?? '', code?.format ?? null);
     if (!state || !lookup || !canLookup({ enabled, online, code: normalized })) return null;
-    const suggestion = await lookup.lookup(normalized.code);
+    const suggestion = await lookup.lookup(lookupCode(normalized));
     if (!suggestion || current() !== state) return null;
     state.suggestion = suggestion;
 

@@ -59,11 +59,16 @@ function plain(entries) {
  * @param {(id: string, patch: object) => Promise<void>} options.updateItem
  * @param {(ids: string[]) => Promise<void>} options.removeItems
  * @param {(name: string, kind: string) => Promise<string>} options.createList new own list, returns its id
+ * @param {(id: string) => Promise<object|null>} [options.getItem] the current item from the database (Inventur apply/undo)
+ * @param {(listId: string, removedIds: string[]) => Promise<void>} [options.removeList] removes a list the Inventur
+ *        created for its restock copies while unused (undo, rollback)
  * @param {() => string|null} [options.view] id of the place shown alone (#/pantry/<id>), null = «Alle Orte»
  * @param {object} [options.scan] what the Vorrat scan needs besides (pantry-scan-area.js): products, addCode,
  *        setCategory, categoryOf, amountText
  */
-export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeItems, createList, view = () => null, scan = {} }) {
+export function pantryArea({
+    lists, itemsOf, units, addItem, updateItem, removeItems, createList, getItem = async () => null, removeList = async () => {}, view = () => null, scan = {},
+}) {
     // Resolves the restock list asked for by a scan (askRestockList): the id, '' for a new list, null when closed.
     let restockResolve = null;
 
@@ -73,7 +78,9 @@ export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeI
         // Scan button and keyboard-wedge scans of the Vorrat («Einlagern», «Aufbrauchen», «+ Nachkaufen»).
         ...pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, ...scan }),
         // Inventur («Inventur starten» in the «…» of a place and of «Alle Orte»): inventory-area.js + scanner/inventory.js.
-        ...inventoryArea({ addItem, updateItem, removeItems, amountText: scan.amountText, chooseProduct: scan.chooseProduct }),
+        ...inventoryArea({
+            addItem, updateItem, removeItems, getItem, createList, removeList, amountText: scan.amountText, chooseProduct: scan.chooseProduct,
+        }),
         // Pantry item to restock when the shopping list has to be picked or created (dialog).
         restocking: null,
         // Recognized entries waiting for a place (dialog) and the name of a new one.

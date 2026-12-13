@@ -56,7 +56,8 @@ export function expandUpcE(upcE) {
  * Normalised code of a scanned or typed value: { kind: 'gtin'|'other', code, format }, null when it cannot be
  * stored (a GTIN with a wrong check digit, empty, too long). GTINs (8, 12, 13 or 14 digits, also from a GS1
  * Digital Link `/01/<gtin>` or `(01)<gtin>`) become 14 digits; UPC-E is expanded to UPC-A first. Everything
- * else is an opaque «other» code (trimmed text).
+ * else is an opaque «other» code (trimmed text). An 8-digit code valid both as EAN-8 and as UPC-E also gets the
+ * other reading in `altCodes` (typed: `ambiguous`, stored as EAN-8; camera UPC-E: stored as UPC-A).
  */
 export function normalizeCode(raw, format = null) {
     // eslint-disable-next-line no-control-regex
@@ -71,8 +72,16 @@ export function normalizeCode(raw, format = null) {
         const { length } = value;
         if (length === 8 && (format === 'upc_e' || (format === null && !isValid(value) && expandUpcE(value) !== null))) {
             const upcA = expandUpcE(value);
-
-            return upcA === null ? null : { kind: 'gtin', code: `00${upcA}`, format: 'upc_e' };
+            if (upcA === null) return null;
+            // Read as UPC-E by the camera, but also a valid EAN-8: the same pack typed earlier may be stored as EAN-8.
+            return isValid(value)
+                ? { kind: 'gtin', code: `00${upcA}`, format: 'upc_e', altCodes: [value.padStart(14, '0')] }
+                : { kind: 'gtin', code: `00${upcA}`, format: 'upc_e' };
+        }
+        if (length === 8 && format === null && isValid(value) && expandUpcE(value) !== null) {
+            // Typed or keyboard-wedge: valid as EAN-8 and as UPC-E (~10 % of UPC-E codes). Stored as EAN-8 (as before),
+            // looked up under both readings, never taken for an in-store code (`isInStoreCode`).
+            return { kind: 'gtin', code: value.padStart(14, '0'), format, altCodes: [`00${expandUpcE(value)}`], ambiguous: true };
         }
         if ([8, 12, 13, 14].includes(length)) {
             return isValid(value) ? { kind: 'gtin', code: value.padStart(14, '0'), format } : null;
@@ -104,6 +113,21 @@ export function isInStore(code) {
     if (code.startsWith('000000')) return ['0', '2'].includes(code[6]);
 
     return code[0] === '0' && (code[1] === '2' || code.startsWith('002') || code.startsWith('004'));
+}
+
+/**
+ * Whether a normalised code (normalizeCode) is an in-store code: an 8-digit code that is also a valid UPC-E
+ * (`ambiguous`, typed without the format) is never one, the UPC-E reading names a product of a manufacturer.
+ */
+export function isInStoreCode(normalized) {
+    return normalized?.kind === 'gtin' && !normalized.ambiguous && isInStore(normalized.code);
+}
+
+/** Every reading of a normalised code to look up: the code (the camera's format first), then `altCodes`. */
+export function codeReadings(normalized) {
+    if (!normalized?.code) return [];
+
+    return [normalized.code, ...(normalized.altCodes ?? []).filter((code) => code !== normalized.code)];
 }
 
 /** Label of a code's format for the product dialog: «EAN-13», «QR», … (a typed GTIN by its length). */

@@ -58,9 +58,16 @@ class GtinTest extends TestCase
     {
         $code = Gtin::normalize(self::input($case), $case['format']);
 
-        $this->assertSame(['kind' => $case['kind'], 'code' => $case['code'], 'format' => $case['stored_format'] ?? $case['format']], $code);
+        $this->assertSame([
+            'kind' => $case['kind'], 'code' => $case['code'], 'format' => $case['stored_format'] ?? $case['format'],
+            ...(isset($case['alt_codes']) ? ['alt_codes' => $case['alt_codes']] : []), ...(! empty($case['ambiguous']) ? ['ambiguous' => true] : []),
+        ], $code);
         $this->assertSame($case['display'], $case['kind'] === 'gtin' ? Gtin::display($code['code'], $code['format']) : $code['code']);
-        $this->assertSame($case['in_store'], Gtin::isInStore($code['code']));
+        $this->assertSame($case['in_store'], Gtin::isInStoreCode($code));
+        if (empty($case['ambiguous'])) {
+            $this->assertSame($case['in_store'], Gtin::isInStore($code['code']));
+        }
+        $this->assertSame([$case['code'], ...($case['alt_codes'] ?? [])], Gtin::readings($code));
         $this->assertSame($case['kind'] === 'gtin', Gtin::isGtin14($code['code']));
     }
 

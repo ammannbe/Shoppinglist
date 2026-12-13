@@ -20,6 +20,7 @@
     lists: () => lists, itemsOf: (id) => itemsOf(id), units: () => unitNames,
     addItem: (listId, fields) => insertItemInto(listId, fields), updateItem: (id, patch) => patchItem(id, patch),
     removeItems: (ids) => removeItems(ids), createList: (name, kind) => insertList(name, kind),
+    getItem: (id) => findItem(id), removeList: (id, removed) => removeUnusedList(id, removed),
     view: () => (route.view === 'pantry' ? route.id : null),
     scan: { products: () => $store.data.products, addCode: (name, raw, store, format) => addProductCode(name, raw, store, format),
         setCategory: (name, category) => setProductCategory(name, category), categoryOf: (name) => categoryOf(name), amountText: (item) => amount(item),

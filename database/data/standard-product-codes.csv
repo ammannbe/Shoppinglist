@@ -59,8 +59,6 @@ code,standard_product_name,brand,source
 7624841680134,Balsamico,Coop,openfoodfacts:category
 7610632946305,Bananen,Coop,openfoodfacts:category
 4260067222746,Bananen,FAIR TRADE Intermarché Selection,openfoodfacts:category
-0540100002059,Bananen,Coop Naturaplan,openfoodfacts:category
-0540101001358,Bananen,Bio Max Havelaar,openfoodfacts:category
 54001909,Bananen,,openfoodfacts:category
 8715700208602,Barbecuesauce,BULL'S-EYE,openfoodfacts:category
 0810020931754,Barbecuesauce,Jack Daniel's,openfoodfacts:category
@@ -1180,7 +1178,6 @@ code,standard_product_name,brand,source
 8008698014011,Vollkornbrot,Schär,openfoodfacts:name
 7627535301742,Vollkornbrot,Coop,openfoodfacts:name
 7613404428665,Vollkornbrot,Migros,openfoodfacts:name
-8627593289036,Vollkornbrot,Coop,openfoodfacts:name
 3068111301246,Vollkornmehl,Francine,openfoodfacts:category
 4104420140684,Vollkornmehl,Alnatura,openfoodfacts:category
 8901725121181,Vollkornmehl,Aashirvaad,openfoodfacts:category

@@ -106,3 +106,30 @@ describe('standard codes (public, last tier)', () => {
         expect(resolveScan('4006381333931', { codes: [], standard })).toMatchObject({ status: 'found', name: 'Butter' });
     });
 });
+
+describe('an 8-digit code valid as EAN-8 and as UPC-E (shared fixtures: 01234565)', () => {
+    const EAN8 = '00000001234565';
+    const UPCA = '00012345000065';
+    const row = (id, value, attributes = {}) => code(id, { code: value, product_name: 'Kaugummi', ...attributes });
+
+    it('typed: finds the product stored under the UPC-A reading (scanned by the camera before)', () => {
+        const result = resolveScan('01234565', { codes: [row('a', UPCA)] });
+        expect(result).toMatchObject({ status: 'found', name: 'Kaugummi', code: UPCA });
+        expect(result.normalized).toMatchObject({ code: EAN8, ambiguous: true, altCodes: [UPCA] });
+    });
+
+    it('camera UPC-E: finds the product stored under the EAN-8 reading (typed before), its own reading first', () => {
+        expect(resolveScan('01234565', { codes: [row('a', EAN8)], format: 'upc_e' })).toMatchObject({ status: 'found', name: 'Kaugummi', code: EAN8 });
+        const both = [row('a', EAN8, { product_name: 'Alt' }), row('b', UPCA, { product_name: 'Kamera' })];
+        expect(resolveScan('01234565', { codes: both, format: 'upc_e' })).toMatchObject({ name: 'Kamera', code: UPCA });
+        expect(resolveScan('01234565', { codes: both })).toMatchObject({ name: 'Alt', code: EAN8 });
+        // A real EAN-8 read by the camera is no UPC-E: no other reading.
+        expect(resolveScan('01234565', { codes: [row('b', UPCA)], format: 'ean_8' }).status).toBe('unknown');
+    });
+
+    it('own codes of either reading beat a standard code', () => {
+        const standard = standardCodesIndex([{ id: 's', code: EAN8, product_name: 'Standard', brand: null }]);
+        expect(resolveScan('01234565', { codes: [row('a', UPCA)], standard })).toMatchObject({ name: 'Kaugummi' });
+        expect(resolveScan('01234565', { codes: [], standard, format: 'upc_e' })).toMatchObject({ name: 'Standard', standard: true, code: EAN8 });
+    });
+});

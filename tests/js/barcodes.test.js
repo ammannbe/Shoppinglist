@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-    checkDigit, displayCode, expandUpcE, formatLabel, isGtin14, isInStore, isValid, normalizeCode, searchDigits,
+    checkDigit, codeReadings, displayCode, expandUpcE, formatLabel, isGtin14, isInStore, isInStoreCode, isValid, normalizeCode, searchDigits,
 } from '../../resources/js/barcodes.js';
 
 // Shared with tests/Feature/GtinTest.php (App\Support\Gtin).
@@ -19,9 +19,14 @@ describe('GTIN helpers (shared fixtures)', () => {
 
     it.each(fixtures.valid.map((fixture, index) => [index, fixture]))('normalise valid code %i', (index, fixture) => {
         const code = normalizeCode(input(fixture), fixture.format);
-        expect(code).toEqual({ kind: fixture.kind, code: fixture.code, format: fixture.stored_format ?? fixture.format });
+        expect(code).toEqual({
+            kind: fixture.kind, code: fixture.code, format: fixture.stored_format ?? fixture.format,
+            ...(fixture.alt_codes ? { altCodes: fixture.alt_codes } : {}), ...(fixture.ambiguous ? { ambiguous: true } : {}),
+        });
         expect(fixture.kind === 'gtin' ? displayCode(code.code, code.format) : code.code).toBe(fixture.display);
-        expect(isInStore(code.code)).toBe(fixture.in_store);
+        expect(isInStoreCode(code)).toBe(fixture.in_store);
+        if (!fixture.ambiguous) expect(isInStore(code.code)).toBe(fixture.in_store);
+        expect(codeReadings(code)).toEqual([fixture.code, ...(fixture.alt_codes ?? [])]);
         expect(isGtin14(code.code)).toBe(fixture.kind === 'gtin');
     });
 

@@ -71,19 +71,28 @@ function decide(code, rows, { ownFirst = true } = {}) {
  * @param {object[]} [context.codes]
  * @param {string|null} [context.store] tag of the current shop
  * @param {Map<string, object[]>} [context.standard] standardCodesIndex of the public standard codes (last tier)
+ * @param {string[]} [context.altCodes] other readings of the same scan (an 8-digit code valid as EAN-8 and UPC-E,
+ *        normalizeCode `altCodes`): looked up after `code` (the camera's format first); own and household codes of any
+ *        reading win over the standard codes. The result's `code` is the reading that matched.
  * @returns {{ status: 'found'|'ambiguous'|'unknown', code: string, name: string|null, options: object[], standard?: boolean }}
  */
-export function resolveCode(code, { index = null, codes = [], store = null, standard = null } = {}) {
-    const rows = (index ?? codesIndex(codes)).get(code) ?? [];
+export function resolveCode(code, { index = null, codes = [], store = null, standard = null, altCodes = [] } = {}) {
+    const lookup = index ?? codesIndex(codes);
+    const readings = [code, ...(altCodes ?? []).filter((each) => each && each !== code)];
     const here = (row) => Boolean(store && row.store && sameName(row.store, store));
-    const tiers = [rows.filter(here), rows.filter((row) => !row.store)];
-    for (const tier of tiers) {
-        if (tier.length) return decide(code, tier);
+    for (const reading of readings) {
+        const rows = lookup.get(reading) ?? [];
+        const tiers = [rows.filter(here), rows.filter((row) => !row.store)];
+        for (const tier of tiers) {
+            if (tier.length) return decide(reading, tier);
+        }
+        const elsewhere = rows.filter((row) => row.store && !here(row));
+        if (elsewhere.length) return decide(reading, elsewhere, { ownFirst: false });
     }
-    const elsewhere = rows.filter((row) => row.store && !here(row));
-    if (elsewhere.length) return decide(code, elsewhere, { ownFirst: false });
-    const standardRows = standard?.get(code) ?? [];
-    if (standardRows.length) return { ...decide(code, standardRows, { ownFirst: false }), standard: true };
+    for (const reading of readings) {
+        const standardRows = standard?.get(reading) ?? [];
+        if (standardRows.length) return { ...decide(reading, standardRows, { ownFirst: false }), standard: true };
+    }
 
     return { status: 'unknown', code, name: null, options: [] };
 }
@@ -98,7 +107,7 @@ export function resolveCode(code, { index = null, codes = [], store = null, stan
 export function resolveScan(raw, { codes = [], index = null, standard = null, products = [], items = [], store = null, format = null } = {}) {
     const normalized = normalizeCode(raw, format);
     if (!normalized) return null;
-    const result = resolveCode(normalized.code, { index, codes, store, standard: normalized.kind === 'gtin' ? standard : null });
+    const result = resolveCode(normalized.code, { index, codes, store, standard: normalized.kind === 'gtin' ? standard : null, altCodes: normalized.altCodes ?? [] });
     const product = result.name
         ? (products.find((each) => !each.is_public && sameName(each.name, result.name)) ?? products.find((each) => sameName(each.name, result.name)) ?? null)
         : null;

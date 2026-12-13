@@ -56,6 +56,8 @@ return [
         'timeout' => 5,
         // Requests per minute to OFF for the whole server (all users share its IP; OFF allows 15 product reads/min).
         'per_minute' => 10,
+        // Of these, per user (lookups that reach OFF; cached answers only count against the route's throttle).
+        'per_user_per_minute' => 3,
     ],
 
     // Optional OpenID Connect login (see config/login.php).

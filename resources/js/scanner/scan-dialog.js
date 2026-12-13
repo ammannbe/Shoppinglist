@@ -639,6 +639,15 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
 
         /** Pauses detection (another dialog on top, phases 3–5) or releases the camera (page hidden). */
         pause({ release = false } = {}) {
+            // Page hidden while a dialog on top paused the detection: the camera goes too (camera only while the page
+            // is visible), the caller's pause stays (`resume()` starts the camera again, no track runs any more).
+            if (release && this.state === 'paused') {
+                if (stream) {
+                    session++;
+                    this.stopCamera();
+                }
+                return;
+            }
             if (!['scanning', 'loading'].includes(this.state)) return;
             this.pausedBy = release ? 'hidden' : 'caller';
             session++;
@@ -660,12 +669,15 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
             if (this.pausedBy === 'caller') filter.hold(Date.now());
             else filter.reset();
             this.pausedBy = null;
-            if (stream && track?.readyState === 'live') {
+            // A live camera that is shown in the preview continues; a pause while it was still loading (stream there,
+            // detector not yet, so never attached to the video) or a released one starts again (the old stream stops).
+            if (stream && track?.readyState === 'live' && detection && this.$refs.video?.srcObject === stream) {
                 const token = ++session;
                 this.state = 'scanning';
                 this.schedule(token);
                 return;
             }
+            if (stream) this.stopCamera();
             this.start();
         },
         retry() {

@@ -8,13 +8,16 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * Standard product codes (public, read only) from database/data/standard-product-codes.csv (code,
  * standard_product_name, brand, source; derived from Open Food Facts, ODbL, built offline by
  * scripts/standard-product-codes.py): adds missing ones, updates changed ones, removes the ones no longer listed
  * (soft deleted with a new version, so devices get the deletion). Rows whose code is no valid GTIN, an in-store
- * code or whose name is no standard product are skipped. Idempotent; run by a migration whenever the CSV changes.
+ * code, a reserved GS1 prefix 05 (coupons) or whose name is no standard product are skipped. Idempotent; run by a migration whenever the CSV changes.
+ * A missing, unreadable or empty file, or one without a single valid row, fails without touching the table (a renamed
+ * CSV must never soft-delete every standard code).
  */
 #[Signature('shoppinglist:standard-codes {--dry-run : Only report what would change} {--file= : Another CSV (default database/data/standard-product-codes.csv)}')]
 #[Description('Sync the public standard product codes with database/data/standard-product-codes.csv')]
@@ -25,7 +28,18 @@ class SyncStandardCodes extends Command
     public function handle(): int
     {
         $dry = (bool) $this->option('dry-run');
-        ['codes' => $codes, 'skipped' => $skipped] = self::codes($this->option('file') ?: null);
+        try {
+            ['codes' => $codes, 'skipped' => $skipped] = self::codes($this->option('file') ?: null);
+        } catch (RuntimeException $exception) {
+            $this->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+        if ($codes === []) {
+            $this->error("No valid row in the CSV ({$skipped} skipped): nothing changed.");
+
+            return self::FAILURE;
+        }
         $counts = ['added' => 0, 'updated' => 0, 'restored' => 0, 'removed' => 0, 'unchanged' => 0, 'skipped (invalid row)' => $skipped];
 
         DB::transaction(function () use ($codes, $dry, &$counts) {
@@ -77,16 +91,23 @@ class SyncStandardCodes extends Command
     /**
      * Valid rows of the CSV by normalised code (the first row of a code wins).
      *
+     *
      * @return array{codes: array<string, array{product_name: string, brand: string|null, source: string}>, skipped: int}
+     *
+     * @throws RuntimeException when the file is missing, unreadable or has no rows
      */
     public static function codes(?string $path = null): array
     {
         $path ??= database_path(self::FILE);
-        if (! is_file($path)) {
-            return ['codes' => [], 'skipped' => 0];
+        $lines = is_file($path) && is_readable($path) ? @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : false;
+        if ($lines === false) {
+            throw new RuntimeException("Standard codes CSV not found or not readable: {$path}");
         }
-        $rows = array_map('str_getcsv', file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES));
+        $rows = array_map('str_getcsv', $lines);
         array_shift($rows);
+        if ($rows === []) {
+            throw new RuntimeException("Standard codes CSV has no rows: {$path}");
+        }
         $standard = SyncStandardProducts::names();
         $codes = [];
         $skipped = 0;
@@ -94,7 +115,9 @@ class SyncStandardCodes extends Command
         foreach ($rows as $row) {
             $normalized = Gtin::normalize($row[0] ?? '');
             $name = $standard[SyncStandardProducts::key((string) ($row[1] ?? ''))] ?? null;
-            if ($normalized === null || $normalized['kind'] !== 'gtin' || Gtin::isInStore($normalized['code']) || $name === null) {
+            // GS1 prefix 05 (coupons, UPC-A number system 5) is never a product: skipped like scripts/standard-product-codes.py.
+            if ($normalized === null || $normalized['kind'] !== 'gtin' || Gtin::isInStore($normalized['code'])
+                || str_starts_with($normalized['code'], '005') || $name === null) {
                 $skipped++;
 
                 continue;
