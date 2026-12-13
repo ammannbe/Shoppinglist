@@ -39,6 +39,8 @@ class PreferenceController extends Controller
         'scan_wedge' => true,
         // Beep of the camera scanner when a code was read (settings «Barcode-Scanner»).
         'scan_sound' => true,
+        // Unknown barcodes are looked up at Open Food Facts through our server (opt-in, only the GTIN is sent).
+        'code_lookup' => false,
     ];
 
     /** Wish chips of the week planner (labels translated on the client, sent to the AI as text). */
@@ -60,6 +62,7 @@ class PreferenceController extends Controller
             'row_actions' => ['sometimes', Rule::in(['swipe', 'longpress'])],
             'scan_wedge' => ['sometimes', 'boolean'],
             'scan_sound' => ['sometimes', 'boolean'],
+            'code_lookup' => ['sometimes', 'boolean'],
             'list_sort' => ['sometimes', Rule::in(self::SORTS)],
             'hidden_stores' => ['sometimes', 'array', 'max:50'],
             'hidden_stores.*' => ['string', 'max:255'],

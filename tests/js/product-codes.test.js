@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codeCounts, codeRows, codeToAdd, namesWithCode, ownCodesAt, ownCodesOf } from '../../resources/js/product-codes.js';
+import { codeCounts, codeRows, codeToAdd, namesWithCode, ownCodesAt, ownCodesOf, standardCodeRows } from '../../resources/js/product-codes.js';
 
 const MILK = '07610200000002';
 const code = (id, attributes = {}) => ({ id, kind: 'gtin', code: MILK, format: 'ean_13', product_name: 'Milch', store: null, is_own: true, owner_email: 'me@example.com', ...attributes });
@@ -63,5 +63,25 @@ describe('codes without product', () => {
         const { codeOnlyProducts } = await import('../../resources/js/product-codes.js');
         const codes = [code('a'), code('b', { product_name: 'Hafermilch', is_own: false }), code('c', { product_name: 'hafermilch' }), code('d', { product_name: 'Tofu', _deleted: true })];
         expect(codeOnlyProducts(codes, [{ name: 'milch' }])).toEqual([{ id: 'code:hafermilch', name: 'Hafermilch', is_public: true, code_only: true }]);
+    });
+});
+
+describe('standard codes in the product dialog', () => {
+    it('are read only rows «Standard» with the brand', () => {
+        const rows = standardCodeRows([
+            { id: 's2', code: '04006381333931', product_name: 'milch', brand: null },
+            { id: 's1', code: MILK, product_name: 'Milch', brand: 'Valflora' },
+            { id: 's3', code: '07610200000019', product_name: 'Butter', brand: 'Floralp' },
+            { id: 's4', code: '07610200000026', product_name: 'Milch', _deleted: true },
+        ], 'Milch');
+        expect(rows).toEqual([
+            { id: 's2', own: false, standard: true, brand: null, kind: 'gtin', code: '04006381333931', display: '4006381333931', format: 'EAN-13', store: null, inStore: false, owner_email: null },
+            { id: 's1', own: false, standard: true, brand: 'Valflora', kind: 'gtin', code: MILK, display: '7610200000002', format: 'EAN-13', store: null, inStore: false, owner_email: null },
+        ]);
+    });
+
+    it('are found by the search of #/products like the own codes', () => {
+        const names = namesWithCode([{ id: 's1', kind: 'gtin', code: MILK, product_name: 'Milch' }], '76102000');
+        expect(names.has('milch')).toBe(true);
     });
 });

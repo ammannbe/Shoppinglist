@@ -191,3 +191,18 @@ export function rowText(action, { t, amountText, placeName = () => '', restocked
 export function changesData(action) {
     return ['increment', 'decrement', 'reopen', 'add', 'use-up'].includes(action?.kind);
 }
+
+/**
+ * Shop of an in-store code (GTIN-13 prefixes 02/04/20–29, EAN-8 starting with 0 or 2; only unique within one retailer)
+ * in the «Neues Produkt» dialog of the Vorrat and the Inventur (phase 6, plan 3.6): there is no current shop there, so
+ * the dialog asks («Gilt: Nur bei <Laden> | Überall»), preset with the shop last chosen in a scan dialog
+ * (`shoppinglist.scan-store`) if it still exists; '' = everywhere. Other codes: always ''.
+ *
+ * @param {{ kind: string, code: string }|null} normalized @param {boolean} inStore isInStore(normalized.code)
+ * @param {string|null} storedTag @param {string[]} knownTags tags of the choosable shops
+ */
+export function inStoreShop(normalized, inStore, storedTag, knownTags) {
+    if (normalized?.kind !== 'gtin' || !inStore || !storedTag) return '';
+
+    return (knownTags ?? []).includes(storedTag) ? storedTag : '';
+}

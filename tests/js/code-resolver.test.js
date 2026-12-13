@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codesIndex, resolveCode, resolveScan, staleForeignCodes } from '../../resources/js/code-resolver.js';
+import { codesIndex, resolveCode, resolveScan, staleForeignCodes, standardCodesIndex } from '../../resources/js/code-resolver.js';
 
 const MILK = '07610200000002';
 const code = (id, attributes = {}) => ({ id, kind: 'gtin', code: MILK, product_name: 'Milch', store: null, is_own: true, owner_email: 'me@example.com', ...attributes });
@@ -73,5 +73,36 @@ describe('codes of former household members', () => {
         expect(staleForeignCodes(codes, [])).toEqual(['anna', 'gone']);
         // Older servers without the field: nothing is dropped.
         expect(staleForeignCodes(codes, undefined)).toEqual([]);
+    });
+});
+
+describe('standard codes (public, last tier)', () => {
+    const standard = standardCodesIndex([
+        { id: 's1', code: MILK, product_name: 'Milch', brand: 'Valflora', source: 'openfoodfacts:category' },
+        { id: 's2', code: '04006381333931', product_name: 'Butter', brand: null },
+        { id: 's3', code: '07610200000019', product_name: 'Rahm', _deleted: true },
+    ]);
+
+    it('resolve a code nobody of the household has, marked as standard with the brand', () => {
+        const result = resolveCode(MILK, { codes: [], standard });
+        expect(result).toMatchObject({ status: 'found', name: 'Milch', standard: true });
+        expect(result.options).toEqual([{ name: 'Milch', own: false, store: null, owner_email: null, id: 's1', standard: true, brand: 'Valflora' }]);
+        expect(resolveCode('07610200000019', { codes: [], standard }).status).toBe('unknown');
+    });
+
+    it('come after own, household and shop codes: an own assignment overrides them', () => {
+        expect(resolveCode(MILK, { codes: [code('a', { product_name: 'Vollmilch' })], standard })).toMatchObject({ name: 'Vollmilch' });
+        expect(resolveCode(MILK, { codes: [code('a', { product_name: 'Hafermilch', is_own: false })], standard })).toMatchObject({ name: 'Hafermilch' });
+        expect(resolveCode(MILK, { codes: [code('a', { product_name: 'M-Drink', store: 'M' })], standard, store: 'C' })).toMatchObject({ name: 'M-Drink' });
+        expect(resolveCode(MILK, { codes: [code('a', { product_name: 'Vollmilch' })], standard }).standard).toBeUndefined();
+    });
+
+    it('are used by a whole scan (GTINs only), with the product and items of the name', () => {
+        const result = resolveScan('7610200000002', {
+            codes: [], standard, products: [{ id: 'p', name: 'Milch', is_public: true }], items: [{ id: 'i', name: 'milch', done: false }],
+        });
+        expect(result).toMatchObject({ status: 'found', name: 'Milch', standard: true, product: { id: 'p' } });
+        expect(result.items.map((item) => item.id)).toEqual(['i']);
+        expect(resolveScan('4006381333931', { codes: [], standard })).toMatchObject({ status: 'found', name: 'Butter' });
     });
 });

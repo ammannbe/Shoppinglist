@@ -23,7 +23,7 @@
     view: () => (route.view === 'pantry' ? route.id : null),
     scan: { products: () => $store.data.products, addCode: (name, raw, store, format) => addProductCode(name, raw, store, format),
         setCategory: (name, category) => setProductCategory(name, category), categoryOf: (name) => categoryOf(name), amountText: (item) => amount(item),
-        chooseProduct: (request) => chooseScanProduct(request) } })">
+        chooseProduct: (request) => chooseScanProduct(request), storeTags: () => codeStoreOptions().map((option) => option.tag) } })">
     <x-view-switcher x-show="route.view === 'pantry' && $store.data.loaded" class="mb-5" label="$t('Place')"
         value="viewOf('pantry')" views="placeViewOptions" choose="chooseView('pantry', view)"
         actions="[{ id: 'new', label: $t('New place …'), run: () => startNewPlace() }]"
@@ -109,10 +109,8 @@
                 <x-dialog-header close="closeScanProduct()"
                     x-text="scanProduct.purpose !== 'stock' ? $t('Assign product') : (scanProduct.fixedName ? $t('Put away “:name”', { name: scanProduct.name }) : $t('New product'))" />
                 <p class="flex items-center gap-2 font-mono text-sm text-stone-700"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="scanProduct.code.display"></span></p>
-                {{-- Phase 6 hook: Open Food Facts suggestion (opt-in, online only): «Vorschlag: … [Übernehmen]» and «Daten: Open Food Facts (ODbL)» --}}
-                <template x-if="scanProduct.suggestion">
-                    <p class="text-sm text-stone-600" data-scan-suggestion x-text="scanProduct.suggestion.name"></p>
-                </template>
+                {{-- Open Food Facts suggestion (phase 6, opt-in, online): «Vorschlag: … [Übernehmen]», «Daten: Open Food Facts (ODbL)» --}}
+                <x-code-suggestion state="scanProduct" changed="scanProductNameChanged()" />
                 <x-scan-product-fields state="scanProduct" changed="scanProductNameChanged()" guessed="scanCategoryGuessed()" prefix="scan-product-suggestions"
                     show-name="!scanProduct.fixedName" show-category="scanProduct.purpose !== 'use' && !scanProduct.fixedName" />
                 <template x-if="scanProduct.purpose === 'stock'">
@@ -150,6 +148,22 @@
                     <input type="checkbox" x-model="scanProduct.remember" class="size-5 accent-emerald-700" data-scan-product-remember>
                     <span x-text="$t('Remember the code')"></span>
                 </label>
+                {{-- In-store code (phase 6, plan 3.6): only unique within one shop, so the shop it applies to is asked
+                     (preset: the shop last chosen in a scan dialog); «Überall» stays possible --}}
+                <template x-if="scanProduct.inStore && scanProduct.remember && scanCanRemember()">
+                    <div class="space-y-1">
+                        <label class="flex items-center gap-2 text-sm text-stone-600">
+                            <span class="shrink-0" x-text="$t('Applies')"></span>
+                            <select x-model="scanProduct.store" class="field h-11 min-w-0 flex-1 text-sm" data-scan-product-store>
+                                <option value="" x-text="$t('Everywhere')"></option>
+                                <template x-for="option in codeStoreOptions()" :key="option.tag">
+                                    <option :value="option.tag" :selected="option.tag === scanProduct.store" x-text="$t('Only at :shop', { shop: option.label })"></option>
+                                </template>
+                            </select>
+                        </label>
+                        <p x-show="!scanProduct.store" class="text-sm text-amber-800" x-text="$t('In-store code: it is only unique within one shop, choose the shop.')"></p>
+                    </div>
+                </template>
                 <p x-show="scanProduct.error" role="alert" class="text-sm text-red-700" x-text="scanProduct.error"></p>
                 <div class="dialog-footer pt-2">
                     <button type="button" class="button-secondary" @click="closeScanProduct()" x-text="$t('Cancel')"></button>

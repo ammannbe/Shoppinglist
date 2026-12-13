@@ -37,6 +37,16 @@ describe('scanner settings', () => {
         expect(createPrefsStore(api).scan_sound).toBe(false);
     });
 
+    it('keeps the Open Food Facts lookup off until the user turns it on', async () => {
+        const prefs = createPrefsStore(api);
+        expect(prefs.code_lookup).toBe(false);
+        await prefs.set('code_lookup', true);
+        expect(api.put).toHaveBeenCalledWith('/preferences', { code_lookup: true });
+        expect(createPrefsStore(api).code_lookup).toBe(true);
+        await prefs.connect({ preferences: { code_lookup: false, country: 'CH' } });
+        expect(prefs.code_lookup).toBe(false);
+    });
+
     it('takes false values of the account (not only truthy ones)', async () => {
         const prefs = createPrefsStore(api);
         await prefs.connect({ preferences: { scan_sound: false, scan_wedge: false, country: 'CH' } });

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\AccountManagerWebhookEvent;
+use App\Models\CodeLookup;
 use App\Models\Offer;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -24,7 +25,7 @@ Schedule::command('offers:fetch')->weeklyOn(4, '05:30')->timezone('Europe/Zurich
 // HOUSEHOLDS_DRIVER=account-manager: fallback for lost webhooks, and the state of proposed local households.
 Schedule::command('households:sync')->dailyAt('04:15')->withoutOverlapping();
 Schedule::command('households:import --check')->hourly()->withoutOverlapping();
-Schedule::command('model:prune', ['--model' => [AccountManagerWebhookEvent::class]])->daily();
+Schedule::command('model:prune', ['--model' => [AccountManagerWebhookEvent::class, CodeLookup::class]])->daily();
 
 // ENTITLEMENTS_DRIVER / AUTH_ADMIN_SOURCE=account-manager: fallback for lost entitlements.changed webhooks.
 Schedule::command('entitlements:sync')->dailyAt('04:30')->withoutOverlapping();

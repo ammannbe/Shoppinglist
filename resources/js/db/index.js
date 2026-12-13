@@ -8,7 +8,11 @@ import * as schemas from './schemas.js';
 addRxPlugin(RxDBMigrationSchemaPlugin);
 
 // productcodes: barcodes of products (new collection, old app versions do not know it and keep working).
-export const SYNCED_COLLECTIONS = ['lists', 'items', 'products', 'units', 'stores', 'mealplans', 'mealentries', 'productcodes'];
+// standardcodes: public standard product codes (phase 6, new collection, pull only).
+export const SYNCED_COLLECTIONS = ['lists', 'items', 'products', 'units', 'stores', 'mealplans', 'mealentries', 'productcodes', 'standardcodes'];
+
+// Read only on the device: pulled, never pushed (the server would answer every push with its document anyway).
+export const PULL_ONLY_COLLECTIONS = ['standardcodes'];
 
 // Replication run per collection (default 1). After a deploy the old app version keeps syncing
 // until the update is accepted: it pulls server fields it does not know yet and its checkpoint
@@ -76,7 +80,7 @@ export function startReplication(db, api, { retryTime = 5000 } = {}) {
             // The server has no push channel: re-check on demand (online, app visible, interval).
             stream$: resync$.pipe(map(() => 'RESYNC')),
         },
-        push: {
+        push: PULL_ONLY_COLLECTIONS.includes(collection) ? undefined : {
             batchSize: 50,
             handler: (rows) => api.post(`/sync/${collection}/push`, rows),
         },

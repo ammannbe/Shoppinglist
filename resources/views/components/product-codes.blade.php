@@ -1,7 +1,8 @@
 @props(['name'])
 {{--
     Codes (barcodes) of a product name (`name`: JS expression, the stored name), product-codes-area.js: own ones
-    can be bound to a shop and removed, the household members' are read only («von …»). Adding by typing, pasting,
+    can be bound to a shop and removed, the household members' are read only («von …»), the public standard codes too
+    («Standard · <brand>», phase 6, derived from Open Food Facts; assigning the code to another product overrides it). Adding by typing, pasting,
     a keyboard scanner (the field is marked `data-wedge`, scanner/wedge.js sends `code-scanned`) or the camera
     («Code scannen», scanner/scan-dialog.js, single shot). No <form>: the item edit dialog around it is one; Enter adds.
 --}}
@@ -10,11 +11,11 @@
     scan() { scanCode((result) => { this.codeText = result.raw; this.codeFormat = result.format; this.addCode(); }, { title: $t('Scan code for “:name”', { name: {{ $name }} }) }); } }">
     <ul x-show="codesOf({{ $name }}).length" class="divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
         <template x-for="row in codesOf({{ $name }})" :key="row.id">
-            <li class="flex min-h-11 items-center gap-2 py-1 pl-3" data-code-row>
+            <li class="flex min-h-11 items-center gap-2 py-1 pl-3" data-code-row :data-code-standard="row.standard ? '' : null">
                 <span class="min-w-0 flex-1">
                     <span class="block truncate font-mono text-sm tabular-nums" x-text="row.display"></span>
                     <span class="block truncate text-xs text-stone-500"
-                        x-text="[row.format ?? (row.kind === 'other' ? $t('Other code') : null), row.own ? null : $t('from :email', { email: row.owner_email ?? '?' }), !row.own && row.store ? $t('Only at :shop', { shop: storeLabel(row.store) }) : null].filter(Boolean).join(' · ')"></span>
+                        x-text="[row.format ?? (row.kind === 'other' ? $t('Other code') : null), row.standard ? $t('Standard') : null, row.standard ? row.brand : null, row.own || row.standard ? null : $t('from :email', { email: row.owner_email ?? '?' }), !row.own && row.store ? $t('Only at :shop', { shop: storeLabel(row.store) }) : null].filter(Boolean).join(' · ')"></span>
                 </span>
                 <template x-if="row.own">
                     <select class="field h-11 w-28 shrink-0 px-2 text-sm sm:w-36" :aria-label="$t('Where the code applies')" @change="setProductCodeStore(row.id, $event.target.value)">

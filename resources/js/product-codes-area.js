@@ -1,11 +1,13 @@
 import Alpine from 'alpinejs';
+import { createApi } from './api.js';
+import { createCodeLookup, requestSuggestion, takeSuggestion } from './code-lookup.js';
 import { displayCode, isInStore, normalizeCode } from './barcodes.js';
-import { codesIndex, resolveScan, staleForeignCodes } from './code-resolver.js';
+import { codesIndex, resolveScan, staleForeignCodes, standardCodesIndex } from './code-resolver.js';
 import { normalizeName, sameName, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import { openScanner, pauseScanner, resumeScanner } from './scanner/scan-dialog.js';
 import { canBindCode, choiceOptions, choiceWrites } from './scanner/code-choice.js';
-import { codeCounts, codeRows, codeToAdd, ownCodesAt, ownCodesOf } from './product-codes.js';
+import { codeCounts, codeRows, codeToAdd, ownCodesAt, ownCodesOf, standardCodeRows } from './product-codes.js';
 
 // Product codes on the device (RxDB `productcodes`, synced in the background, docs/barcode-scanning-plan.md phase 1):
 // the product dialog of #/products (name + codes), the codes in the item edit dialog, the scan result of a
@@ -19,6 +21,24 @@ let db = null;
 export const PANTRY_SCAN_EVENT = 'pantry-scan';
 /** Views of the lists tab where a keyboard-wedge scan is a shopping scan (shopping-scan-area.js). */
 const SHOPPING_VIEWS = ['list', 'lists'];
+
+// Open Food Facts suggestions (code-lookup.js): one request per code and page session.
+const codeLookups = createCodeLookup((path) => createApi().get(path));
+
+/**
+ * Starts the Open Food Facts suggestion for an unknown code of a dialog (opt-in setting, online, logged in); the
+ * answer lands in `state.suggestion` while `current()` still returns that state.
+ */
+export function suggestCode(state, code, current) {
+    const sync = Alpine.store('sync');
+
+    return requestSuggestion(state, code, {
+        lookup: codeLookups,
+        enabled: Alpine.store('prefs')?.code_lookup === true,
+        online: Boolean(sync?.online && sync?.user && navigator.onLine !== false),
+        current,
+    }).catch(() => null);
+}
 
 export function setCodesDatabase(database) {
     db = database;
@@ -34,16 +54,28 @@ function cache() {
     return cached;
 }
 
+// Public standard codes (phase 6, pull only): the resolver's last tier, «Standard» rows in the product dialog.
+let standardCached = { rows: null, index: null, counts: null };
+function standardCache() {
+    const rows = data().standardcodes ?? [];
+    if (standardCached.rows !== rows) standardCached = { rows, index: standardCodesIndex(rows), counts: codeCounts(rows) };
+
+    return standardCached;
+}
+
 /**
  * A scanned or typed code resolved against the local codes (cached index), products and items (code-resolver.js
  * `resolveScan`): null for a value that is no storable code. `store`: the current shop (scopes in-store codes). Used by
  * the Vorrat scan (pantry-scan-area.js) and the shopping scan (shopping-scan-area.js).
  */
 export function scanLookup(raw, { format = null, store = null } = {}) {
-    return resolveScan(raw, { index: cache().index, products: data().products, items: data().items, format, store: store || null });
+    return resolveScan(raw, { index: cache().index, standard: standardCache().index, products: data().products, items: data().items, format, store: store || null });
 }
 
-/** Whether a product name has any code (own or a household member's): the Inventur ticks only such missing items. */
+/**
+ * Whether a product name has any code (own or a household member's): the Inventur ticks only such missing items.
+ * Standard codes do not count (a standard product has a few brands' codes, the user's package may have another).
+ */
 export function nameHasCode(name) {
     return (cache().counts.get(normalizeName(name)) ?? 0) > 0;
 }
@@ -99,12 +131,25 @@ export function productCodesArea() {
         // «Code zuweisen» for an unknown code: { raw, display, format, name }.
         assigning: null,
 
-        /** Codes of a product name for the dialogs (own first; the household members' read only). */
+        /** «Übernehmen» of an Open Food Facts suggestion (`<x-code-suggestion>`): fills the dialog's name field. */
+        takeCodeSuggestion(state) {
+            return takeSuggestion(state);
+        },
+
+        /**
+         * Codes of a product name for the dialogs (own first; the household members' read only), then the public
+         * standard codes of the name («Standard» with the brand, read only) that no own or household code has.
+         */
         codesOf(name) {
-            return codeRows(data().productcodes, name);
+            const rows = codeRows(data().productcodes, name);
+            const taken = new Set(rows.map((row) => row.code));
+
+            return [...rows, ...standardCodeRows(data().standardcodes, name).filter((row) => !taken.has(row.code))];
         },
         codeCountOf(name) {
-            return cache().counts.get(normalizeName(name)) ?? 0;
+            const key = normalizeName(name);
+
+            return (cache().counts.get(key) ?? 0) + (standardCache().counts.get(key) ?? 0);
         },
         /** A typed in-store code (weighed goods, shop labels): the field hints to choose the shop. */
         codeIsInStore(text) {
@@ -313,7 +358,8 @@ export function productCodesArea() {
         /** «Code zuweisen» with a code scanned again by the camera (the keyboard scanner may have misread it). */
         rescanAssign(result) {
             if (!this.assigning || !result) return;
-            Object.assign(this.assigning, { raw: result.raw, format: result.format, display: result.display, error: '' });
+            Object.assign(this.assigning, { raw: result.raw, format: result.format, display: result.display, error: '', suggestion: null });
+            suggestCode(this.assigning, { raw: result.raw, format: result.format }, () => this.assigning);
         },
 
         /** «Code zuweisen»: pick or type the product an unknown code belongs to. */
@@ -323,8 +369,9 @@ export function productCodesArea() {
             this.assigning = {
                 raw: String(raw), format, error: '',
                 display: normalized.kind === 'gtin' ? displayCode(normalized.code, normalized.format) : normalized.code,
-                name: '', store: '',
+                name: '', store: '', suggestion: null,
             };
+            suggestCode(this.assigning, normalized, () => this.assigning);
             this.$nextTick(() => {
                 this.$refs.assignDialog?.showModal();
                 requestAnimationFrame(() => this.$refs.assignDialog?.querySelector('input')?.focus());

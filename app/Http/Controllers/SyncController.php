@@ -14,6 +14,7 @@ use App\Sync\MealPlanResource;
 use App\Sync\ProductCodeResource;
 use App\Sync\ProductResource;
 use App\Sync\RetryLaterException;
+use App\Sync\StandardCodeResource;
 use App\Sync\StoreResource;
 use App\Sync\SyncResource;
 use App\Sync\UnitResource;
@@ -36,6 +37,8 @@ class SyncController extends Controller
         'mealplans' => MealPlanResource::class,
         'mealentries' => MealEntryResource::class,
         'productcodes' => ProductCodeResource::class,
+        // Public, read only (pull only on the client; pushes get the server documents back).
+        'standardcodes' => StandardCodeResource::class,
     ];
 
     /** Product codes: rows per push and pushes per minute and user (a device pushes 50 rows at a time). */
@@ -70,6 +73,7 @@ class SyncController extends Controller
         $rows = $request->validate(match ($collection) {
             'mealentries' => $this->mealEntryRules(),
             'productcodes' => $this->productCodeRules(),
+            'standardcodes' => $this->standardCodeRules(),
             default => $this->catalogRules(),
         });
 
@@ -153,6 +157,30 @@ class SyncController extends Controller
             $doc.'product_name' => [$live, 'nullable', 'string', 'max:255'],
             $doc.'store' => ['nullable', 'string', 'max:255'],
             $doc.'match' => ['nullable', Rule::in(ProductCode::MATCHES)],
+        ];
+    }
+
+    /**
+     * Standard product codes (StandardCodeResource): read only, every row is answered with the server document; the
+     * fields are validated like any synced field anyway.
+     *
+     * @return array<string, mixed>
+     */
+    private function standardCodeRules(): array
+    {
+        $doc = '*.newDocumentState.';
+
+        return [
+            '*' => ['array'],
+            '*.assumedMasterState' => ['nullable', 'array'],
+            '*.newDocumentState' => ['required', 'array'],
+            $doc.'id' => ['required', 'uuid'],
+            $doc.'_deleted' => ['boolean'],
+            $doc.'version' => ['nullable', 'integer', 'min:1'],
+            $doc.'code' => ['nullable', 'string', 'max:14'],
+            $doc.'product_name' => ['nullable', 'string', 'max:255'],
+            $doc.'brand' => ['nullable', 'string', 'max:255'],
+            $doc.'source' => ['nullable', 'string', 'max:64'],
         ];
     }
 

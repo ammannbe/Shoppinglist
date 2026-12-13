@@ -33,3 +33,6 @@ Thumbs.db
 # Generated service worker
 /public/sw.js
 /public/workbox-*.js
+
+# Python bytecode of scripts/ (standard-product-codes.py and its tests)
+__pycache__/

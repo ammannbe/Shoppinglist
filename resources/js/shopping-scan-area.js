@@ -2,7 +2,7 @@ import Alpine from 'alpinejs';
 import { displayCode, isInStore } from './barcodes.js';
 import { sameName, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
-import { codeRowsOf, scanLookup } from './product-codes-area.js';
+import { codeRowsOf, scanLookup, suggestCode } from './product-codes-area.js';
 import { canBindCode } from './scanner/code-choice.js';
 import { openScanner, pauseScanner, resumeScanner, scannerOpen } from './scanner/scan-dialog.js';
 import {
@@ -316,7 +316,10 @@ export function shoppingScanArea() {
                 bind: Boolean(code.inStore && store),
                 error: '',
                 submitted: false,
+                // Open Food Facts suggestion (phase 6): code-lookup.js, <x-code-suggestion>.
+                suggestion: null,
             };
+            suggestCode(this.shopProduct, code.normalized ?? code, () => this.shopProduct);
             this.$nextTick(() => {
                 this.$refs.shopProductDialog?.showModal();
                 requestAnimationFrame(() => this.$refs.shopProductDialog?.querySelector('[data-scan-product-name]')?.focus());

@@ -1194,5 +1194,13 @@
     "→ used up + restock": "→ aufgebraucht + nachkaufen",
     "→ used up": "→ aufgebraucht",
     "Restock :name": ":name nachkaufen",
-    "Unknown codes": "Unbekannte Codes"
+    "Unknown codes": "Unbekannte Codes",
+    "Suggestion:": "Vorschlag:",
+    "Take over": "Übernehmen",
+    "Taken over": "Übernommen",
+    "Data:": "Daten:",
+    "Look up unknown codes at Open Food Facts": "Unbekannte Codes bei Open Food Facts nachschlagen",
+    "Suggests a name for a code the app does not know yet. Only the code is sent, from our server.": "Schlägt für einen Code, den die App noch nicht kennt, einen Namen vor. Es wird nur der Code von unserem Server gesendet.",
+    "The codes of the standard products also come from Open Food Facts.": "Die Codes der Standardprodukte stammen ebenfalls von Open Food Facts.",
+    "This code cannot be looked up.": "Dieser Code kann nicht nachgeschlagen werden."
 }

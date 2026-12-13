@@ -11,6 +11,15 @@ describe('product codes', () => {
     });
 });
 
+describe('standard codes', () => {
+    it('are a new pull-only collection mirroring StandardCodeResource', () => {
+        expect(schemas.standardcodes.version).toBe(0);
+        expect(Object.keys(schemas.standardcodes.properties)).toEqual(['id', 'code', 'product_name', 'brand', 'source', 'version', 'updated_at']);
+        expect(schemas.standardcodes.indexes).toEqual(['code']);
+        expect(schemas.standardcodes.required).toEqual(['id', 'code', 'product_name']);
+    });
+});
+
 describe('local migrations', () => {
     it('exist for every schema version', () => {
         for (const [collection, strategies] of Object.entries(schemas.migrations)) {

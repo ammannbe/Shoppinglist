@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    addedAmount, changesData, decideStock, decideUse, dialogAmount, inversePatch, measureStep, rowText, scanMode, scanPlace, stepUp,
+    addedAmount, changesData, decideStock, decideUse, dialogAmount, inStoreShop, inversePatch, measureStep, rowText, scanMode, scanPlace, stepUp,
     stockFromDialog, unitKind,
 } from '../../resources/js/scanner/pantry-scan.js';
 
@@ -176,5 +176,19 @@ describe('places, undo and rows', () => {
         [decideUse({ name: 'Milch', items: [], placeId: 'fridge' }), null, 'Milch is not in the pantry'],
     ])('row text %#', (action, restocked, text) => {
         expect(rowText(action, { t, amountText, placeName, restocked })).toBe(text);
+    });
+});
+
+describe('in-store codes in «Neues Produkt» (phase 6)', () => {
+    const inStore = { kind: 'gtin', code: '02112345012506' };
+    it('are preset with the shop last chosen in a scan dialog, if it still exists', () => {
+        expect(inStoreShop(inStore, true, 'M', ['M', 'C'])).toBe('M');
+        expect(inStoreShop(inStore, true, 'Gone', ['M', 'C'])).toBe('');
+        expect(inStoreShop(inStore, true, null, ['M'])).toBe('');
+    });
+    it('other codes are never bound to a shop', () => {
+        expect(inStoreShop({ kind: 'gtin', code: '07610200000002' }, false, 'M', ['M'])).toBe('');
+        expect(inStoreShop({ kind: 'other', code: 'ABC' }, false, 'M', ['M'])).toBe('');
+        expect(inStoreShop(null, false, 'M', ['M'])).toBe('');
     });
 });
