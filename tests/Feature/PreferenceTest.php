@@ -105,6 +105,22 @@ class PreferenceTest extends TestCase
         $this->assertSame($options, $user->fresh()->preferences['planner']);
     }
 
+    public function test_the_scanner_settings_default_to_on_and_can_be_turned_off(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->getJson('/me')
+            ->assertJsonPath('preferences.scan_wedge', true)
+            ->assertJsonPath('preferences.scan_sound', true);
+
+        $this->actingAs($user)->putJson('/preferences', ['scan_sound' => false])->assertNoContent();
+        $this->actingAs($user->fresh())->getJson('/me')
+            ->assertJsonPath('preferences.scan_sound', false)
+            ->assertJsonPath('preferences.scan_wedge', true);
+
+        $this->actingAs($user)->putJson('/preferences', ['scan_sound' => 'loud'])->assertUnprocessable();
+    }
+
     public function test_invalid_values_and_guests_are_rejected(): void
     {
         $user = User::factory()->create();

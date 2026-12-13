@@ -29,8 +29,10 @@ export default defineConfig({
             workbox: {
                 globDirectory: 'public',
                 // Every precached file must exist on the server, one 404 aborts the whole installation.
+                // `wasm`: the barcode scanner's ZXing reader (scanner/detector.js) must work offline; its lazy JS chunk is
+                // matched by `js`.
                 globPatterns: [
-                    'build/**/*.{js,css,woff,woff2,svg,png,webp}',
+                    'build/**/*.{js,css,woff,woff2,svg,png,webp,wasm}',
                     'favicon.ico',
                     'favicon-96x96.png',
                     'apple-touch-icon.png',

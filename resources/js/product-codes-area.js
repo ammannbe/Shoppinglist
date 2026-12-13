@@ -3,6 +3,7 @@ import { displayCode, isInStore, normalizeCode } from './barcodes.js';
 import { codesIndex, resolveScan, staleForeignCodes } from './code-resolver.js';
 import { normalizeName, sameName, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
+import { openScanner } from './scanner/scan-dialog.js';
 import { codeCounts, codeRows, codeToAdd, ownCodesAt, ownCodesOf } from './product-codes.js';
 
 // Product codes on the device (RxDB `productcodes`, synced in the background, docs/barcode-scanning-plan.md phase 1):
@@ -189,6 +190,19 @@ export function productCodesArea() {
         chooseCodeOption(option) {
             const display = this.codeChoice?.display ?? null;
             closeDialogThen(this.$refs.codeChoiceDialog, () => this.openProduct(option.name, { scanned: display }));
+        },
+
+        /**
+         * «Code scannen» (camera, single shot): `onResult` gets the code ({ raw, format, kind, code, display, label })
+         * after the scan dialog closed. Product dialogs add it, the #/products search searches it.
+         */
+        scanCode(onResult, { title = null } = {}) {
+            openScanner({ mode: 'single', continuous: false, title: title ?? this.$t('Scan code'), onResult });
+        },
+        /** «Code zuweisen» with a code scanned again by the camera (the keyboard scanner may have misread it). */
+        rescanAssign(result) {
+            if (!this.assigning || !result) return;
+            Object.assign(this.assigning, { raw: result.raw, format: result.format, display: result.display, error: '' });
         },
 
         /** «Code zuweisen»: pick or type the product an unknown code belongs to. */

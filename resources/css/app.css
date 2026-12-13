@@ -243,3 +243,18 @@ input[type='number']::-webkit-outer-spin-button {
         @apply translate-x-6;
     }
 }
+
+/* Scan dialog (<x-scan-dialog>): the red line moves through the aiming frame; still with reduced motion. */
+@keyframes scan-line {
+    from { top: 12%; }
+    to { top: 88%; }
+}
+.scan-line {
+    animation: scan-line 1.6s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+    .scan-line {
+        animation: none;
+        top: 50%;
+    }
+}

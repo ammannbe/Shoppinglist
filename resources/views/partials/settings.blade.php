@@ -113,14 +113,27 @@
         </div>
     </fieldset>
 
-    {{-- Keyboard-wedge barcode scanners (scanner/wedge.js), on by default; off as an escape hatch --}}
-    <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-stone-200 bg-white p-4 hover:bg-stone-50">
-        <input type="checkbox" class="mt-1 size-4 accent-emerald-700" :checked="$store.prefs.scan_wedge !== false" @change="$store.prefs.set('scan_wedge', $event.target.checked)">
-        <span>
-            <span class="block" x-text="$t('Barcode scanner')"></span>
-            <span class="block text-sm text-stone-500" x-text="$t('USB and Bluetooth scanners type the code like a keyboard: a scan opens the product, in a code field it adds the code.')"></span>
-        </span>
-    </label>
+    {{-- «Barcode-Scanner»: keyboard-wedge scanners (scanner/wedge.js, on by default; off as an escape hatch) and the
+         beep of the camera scanner (scanner/scan-dialog.js, `scan_sound`, on by default) --}}
+    <fieldset data-settings-scanner>
+        <legend class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Barcode scanner')"></legend>
+        <div class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
+            <label class="flex cursor-pointer items-start gap-3 p-4 hover:bg-stone-50">
+                <input type="checkbox" class="mt-1 size-4 accent-emerald-700" :checked="$store.prefs.scan_wedge !== false" @change="$store.prefs.set('scan_wedge', $event.target.checked)">
+                <span>
+                    <span class="block" x-text="$t('USB and Bluetooth scanners')"></span>
+                    <span class="block text-sm text-stone-500" x-text="$t('USB and Bluetooth scanners type the code like a keyboard: a scan opens the product, in a code field it adds the code.')"></span>
+                </span>
+            </label>
+            <label class="flex cursor-pointer items-start gap-3 p-4 hover:bg-stone-50">
+                <input type="checkbox" class="mt-1 size-4 accent-emerald-700" :checked="$store.prefs.scan_sound !== false" @change="$store.prefs.set('scan_sound', $event.target.checked)" data-scan-sound>
+                <span>
+                    <span class="block" x-text="$t('Beep when scanning')"></span>
+                    <span class="block text-sm text-stone-500" x-text="$t('A short beep when the camera has read a code. Phones that can vibrate also vibrate briefly.')"></span>
+                </span>
+            </label>
+        </div>
+    </fieldset>
 
     {{-- News (ANNOUNCEMENTS_DRIVER=account-manager): the list, push and email; push and email need consent. Same block
          in Shoppinglist and Chorelist, only the push control differs (Shoppinglist: this device's subscription,
