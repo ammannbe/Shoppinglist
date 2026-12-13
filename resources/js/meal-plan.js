@@ -110,6 +110,23 @@ export function groupEntries(entries, { today, start = weekStart(today), count =
 }
 
 /**
+ * Days of the week window split for the Menüplan: in the current week (today within the window) the days
+ * before today are folded away («Vergangene Tage (n)», n = their entries) and the view starts at today; a
+ * browsed week shows all its days.
+ *
+ * @param {{ date: string, meals: Record<string, object[]> }[]} days `groupEntries(...).days`
+ * @param {string} today Y-m-d
+ * @returns {{ past: object[], shown: object[], pastEntries: number }}
+ */
+export function foldPastDays(days, today) {
+    if (!days.some((day) => day.date === today)) return { past: [], shown: days, pastEntries: 0 };
+    const past = days.filter((day) => day.date < today);
+    const pastEntries = past.reduce((sum, day) => sum + Object.values(day.meals).reduce((count, meal) => count + meal.length, 0), 0);
+
+    return { past, shown: days.filter((day) => day.date >= today), pastEntries };
+}
+
+/**
  * Persons default of a new entry: the largest household the plan is shared with (plan document
  * `household_size`, pending mirrored members do not count; else the sizes of /me `households` it is
  * shared with), otherwise the last used value, otherwise 1.
@@ -350,4 +367,14 @@ export function activePlan(plans, storedId) {
 /** Position after the last one (null positions count as 0). */
 export function nextEntryPosition(entries) {
     return entries.reduce((max, entry) => Math.max(max, entry.position ?? 0), 0) + 1;
+}
+
+/**
+ * Where «Hinzufügen» of «Vorgemerkt» leads: the planner for users with the assistant while online, otherwise
+ * (no assistant, or offline: the planner's searches need the connection) the add dialog of the Menüplan.
+ *
+ * @returns {'planner'|'dialog'}
+ */
+export function addTarget(plannerAvailable, online) {
+    return plannerAvailable && online ? 'planner' : 'dialog';
 }

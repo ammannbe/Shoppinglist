@@ -15,12 +15,15 @@ week plan»):
 - «Nur meine Rezepte | Auch neue KI-Ideen» became the switch «Auch neue Ideen (KI)» (`ideas`).
 - Servings check: only «Rezept gerechnet für [n] Portionen»; the wanted servings are the persons of the planner, the
   plan sheet (stepper) or the week plan entry (no «Du brauchst …»).
-- Dialogs of the planner, the Menüplan and the Vorrat are vertically centered (`.dialog-centered`).
+- Every dialog is vertically centered (base `.dialog`; the former `.dialog-centered` of the planner, the Menüplan and the Vorrat is gone).
 - Results under a heading («Vorschläge», «Suchresultate»); below them «Suche löschen» and «Weitere suchen» (was «Weitere
   Rezepte vorschlagen» above). No «Ablehnen»; the details dialog has «Abbrechen» next to «Auf Liste …».
 - Offline the search buttons are greyed out; a tap shows «Dafür braucht es eine Internetverbindung.» above the button.
-- The tab «Rezepte» is called «Menüplan» (route `#/recipes`); its «Hinzufügen» opens the planner; no «Erledigt» in an
-  entry. The tab bar renders from flags cached on the device until `/me` answers.
+- The tab «Rezepte» is called «Menüplan» (route `#/recipes`); its «Hinzufügen» opens the planner (offline: the add
+  dialog); no «Erledigt» in an entry. The tab bar renders from flags cached on the device until `/me` answers; it is a
+  floating bar at the bottom (icon + label, hidden while the on-screen keyboard is open).
+- Offers paging: the page counter advances only on suggestion searches; editing the search text, name searches, persons
+  and the Vorrat chip keep it; «Suche löschen», the Aktionen chip, the wishes and the ideas switch reset it.
 
 ## 1. Decisions (Benjamin, 2026-12-12)
 
@@ -105,7 +108,8 @@ So «own recipes» is no separate block any more.
 
 - Suggestions always use the open items of all places (toggle «Vorrat berücksichtigen», default on); the client sends
   them from RxDB like `pantryPayload()` today.
-- Photo recognition of the pantry («Looking at the photos») moves to the Vorrat page as «Aus Foto erfassen» into a place;
+- Photo recognition of the pantry («Looking at the photos») moves to the Vorrat page as «Aus Foto erfassen» into a place
+  (a camera icon next to «+» of every place's quick entry, saving into that place);
   the planner no longer has a pantry state (`planner_states.pantry`, `selectedPantry`, `savePantry` flow removed).
 
 ## 5. Planner page and options (step 3)

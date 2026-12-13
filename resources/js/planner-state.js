@@ -10,7 +10,7 @@ import { servingsInfo } from './servings.js';
  * device. The options are preferences (`preferences.planner`), recipes chosen in the plan sheet are
  * entries of the recipe week plan (RxDB), neither is part of the state.
  */
-export const SYNCED_KEYS = ['suggestions', 'rejected', 'query', 'found'];
+export const SYNCED_KEYS = ['suggestions', 'rejected', 'query', 'found', 'offers_page'];
 
 /** Rejected suggestions remembered per planner run (the server takes 100 names and ids). */
 export const REJECTED_LIMIT = 100;
@@ -110,6 +110,7 @@ export function migrateState(state) {
     if ('rejected' in state) migrated.rejected = Array.isArray(state.rejected) ? state.rejected.slice(-REJECTED_LIMIT) : [];
     if (typeof state.query === 'string') migrated.query = state.query.slice(0, 100);
     if (Array.isArray(state.found)) migrated.found = state.found.filter((recipe) => recipe?.key);
+    if ('offers_page' in state) migrated.offers_page = offersPage(state.offers_page);
 
     return migrated;
 }
@@ -280,13 +281,71 @@ export function withPersons(recipes, persons) {
  * What a search sends besides offers and options: the planned and shown recipes (`exclude`) and
  * the rejected ones (`rejected`), so every search finds further recipes.
  */
-export function suggestionRequest({ planned = [], suggestions = [], rejected = [] }) {
+export function suggestionRequest({ planned = [], suggestions = [], rejected = [], offers_page: page = 0 }) {
     const shown = [...planned, ...suggestions];
 
     return {
         exclude: shown.length ? suggestionExclude(shown) : undefined,
         rejected: rejected.length ? suggestionExclude(rejected) : undefined,
+        offers_page: offersPage(page),
     };
+}
+
+/** Largest page counter sent (the server takes up to 10 000 and wraps around itself). */
+const OFFERS_PAGE_MAX = 10000;
+
+/** A stored or sent page counter: a whole number from 0, anything else 0. */
+export function offersPage(value) {
+    const page = Number(value);
+
+    return Number.isInteger(page) && page >= 0 ? Math.min(page, OFFERS_PAGE_MAX) : 0;
+}
+
+/**
+ * Page of the user's offers for the next «Weitere suchen» (POST /planner/suggestions `offers_page`): the one
+ * after the page the server used (it wraps past the last one, `offers_wrapped`); without paging (offers off,
+ * older server) the one after the page sent.
+ *
+ * @param {{ offers_page?: number|null }} result answer of the suggestions
+ * @param {number} sent page sent with the request
+ */
+export function nextOffersPage(result, sent) {
+    const used = Number.isInteger(result?.offers_page) ? result.offers_page : offersPage(sent);
+
+    return offersPage(used + 1);
+}
+
+/**
+ * Planner options whose change starts the offers afresh (page 0): the Aktionen chip, the wishes (chips and
+ * free text) and the switch «Auch neue Ideen (KI)». Persons, number of suggestions and the Vorrat chip keep
+ * the page (decided by Benjamin), so does editing or clearing the search text.
+ */
+export const OFFERS_PAGE_RESET_OPTIONS = ['use_offers', 'wishes', 'wish_text', 'ideas'];
+
+/**
+ * The offers page after an event of the planner page (pure, the rules of the paging):
+ * - `suggestions` (a suggestion search, empty field): `result` is its answer, the counter advances;
+ * - `clear` («Suche löschen»): back to 0;
+ * - `options` (the user changed options, `changed` = their keys, `changedOptions`): back to 0 only for
+ *   `OFFERS_PAGE_RESET_OPTIONS`;
+ * - anything else (name search, typing or clearing the search text, options taken from the account): unchanged.
+ *
+ * @param {number} page current counter
+ * @param {{ type: string, result?: object, changed?: string[] }} event
+ */
+export function offersPageAfter(page, event) {
+    if (event?.type === 'suggestions') return nextOffersPage(event.result, page);
+    if (event?.type === 'clear') return 0;
+    if (event?.type === 'options' && (event.changed ?? []).some((key) => OFFERS_PAGE_RESET_OPTIONS.includes(key))) return 0;
+
+    return offersPage(page);
+}
+
+/** Keys whose values differ between two option objects (compared as JSON, e.g. the wishes array). */
+export function changedOptions(before, after) {
+    const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+
+    return [...keys].filter((key) => JSON.stringify(before?.[key]) !== JSON.stringify(after?.[key]));
 }
 
 /**

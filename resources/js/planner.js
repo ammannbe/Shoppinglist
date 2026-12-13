@@ -4,7 +4,7 @@ import { closeDialogThen } from './layers.js';
 import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import {
     legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerOptions, plannerSelection, recipePayload,
-    remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, suggestionRequest, SYNCED_KEYS, syncedState, WISHES,
+    remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, offersPageAfter, changedOptions, suggestionRequest, SYNCED_KEYS, syncedState, WISHES,
     wishesText, withoutPlanned, withPersons,
 } from './planner-state.js';
 import { addDays, localDate, MEAL_LABELS, MEALS, normalizePersons, plannedOfPlan, recipeSnapshot } from './meal-plan.js';
@@ -12,6 +12,7 @@ import {
     currentPlan, ensurePlan, entries as planEntries, openRecipeEntry, planHouseholdSize, updateRecipeEntries, writeRecipeEntry,
 } from './meal-plan-store.js';
 import { currentPantryItems } from './pantry-area.js';
+import { offlineTips } from './offline-tip.js';
 import { requests } from './requests.js';
 import { servingsCheck } from './servings-check.js';
 import { defaultWanted, servingsInfo } from './servings.js';
@@ -39,8 +40,6 @@ const LIST_KEY = 'shoppinglist.planner-list';
 const LEGACY_KEYS = ['shoppinglist.planner-step', 'shoppinglist.planner-shops', 'shoppinglist.planner-intro'];
 const PUSH_DELAY = 1000;
 const OPTIONS_DELAY = 600;
-// The offline tooltip of the search buttons disappears after this time (or with the next tap elsewhere).
-const OFFLINE_TIP_TIME = 4000;
 const api = createApi();
 
 /** Logout or another account: the planner state of this device is removed with the local data. */
@@ -114,6 +113,10 @@ function initialState() {
         // Name search: the typed text and the recipes of the recipe app found for it.
         query: '',
         found: [],
+        // Page of the user's offers the next suggestions use (0-based): the n-th consecutive search of the
+        // shown results uses the n-th window of the ranked offers (OfferSelection::page); 0 again with
+        // «Suche löschen» and when the options or the search text change.
+        offers_page: 0,
     };
 }
 
@@ -139,7 +142,6 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
     let pushing = false;
     let pulling = false;
     let sheetTimer = null;
-    let offlineTipTimer = null;
 
     return {
         ...initialState(),
@@ -154,14 +156,16 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
         // The name the results in `found` belong to (null: no name search shown).
         searched: stored.query && stored.found?.length ? stored.query : null,
         warning: null,
+        // «Alle Aktionen einmal durchsucht …»: the last suggestions used the first page of the offers again.
+        offersNotice: null,
         // The user's saved recipes (GET /planned-recipes, cached): imported ideas.
         savedRecipes: readJson(PLANNED_KEY, []),
         // Suggestion shown in the recipe dialog (all details and actions).
         detail: null,
         // Plan sheet («Auf Liste …»): { recipe, persons, items, loading, error, target, mode, listName, mergeCount, date, meal, offline }.
         sheet: null,
-        // Search button whose offline tooltip is shown ('search' | 'more'), null: none (<x-offline-tip>).
-        offlineTip: null,
+        // Offline tooltip of the search button (<x-offline-tip key="search">, offline-tip.js).
+        ...offlineTips(),
         ...requests(),
         ...servingsCheck(),
 
@@ -180,10 +184,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             // The persons are the wanted servings of the shown recipes (no field per recipe).
             this.$watch('persons', () => this.applyPersons());
             // The offline tooltip goes with the next tap elsewhere.
-            document.addEventListener('pointerdown', (event) => {
-                if (this.offlineTip && !event.target.closest?.('[data-offline-anchor]')) this.hideOfflineTip();
-            });
-            window.addEventListener('online', () => this.hideOfflineTip());
+            this.watchOfflineTip();
             // The account's options arrived (/me after login or on another device): taken unless changed here.
             Alpine.effect(() => {
                 const prefs = Alpine.store('prefs').planner;
@@ -265,7 +266,11 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
         optionsChanged() {
             const json = JSON.stringify(this.options);
             if (json === optionsJson) return;
+            const before = optionsJson ? JSON.parse(optionsJson) : null;
             optionsJson = json;
+            // Aktionen, wishes or ideas changed by the user: the next search starts with the best offers again
+            // (persons, count and the Vorrat keep the page, offersPageAfter). No previous options: nothing to compare.
+            if (before) this.setOffersPage(offersPageAfter(this.offers_page, { type: 'options', changed: changedOptions(before, this.options) }));
             clearTimeout(optionsTimer);
             optionsTimer = setTimeout(() => {
                 optionsTimer = null;
@@ -464,28 +469,23 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
                 if (!element) return;
                 const { top, bottom } = element.getBoundingClientRect();
                 const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
-                if (top >= header && Math.min(bottom, top + 160) <= window.innerHeight) return;
+                // The floating tab bar covers the bottom of the window.
+                const bar = document.querySelector('[data-tab-bar]');
+                const visibleBottom = bar && bar.getClientRects().length ? bar.getBoundingClientRect().top : window.innerHeight;
+                if (top >= header && Math.min(bottom, top + 160) <= visibleBottom) return;
                 const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
                 element.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
             });
         },
 
-        isOnline() {
-            return navigator.onLine && Alpine.store('sync').online !== false;
+        /** Sets the offers page; back to the best offers (0) also hides the «searched once» notice. */
+        setOffersPage(page) {
+            if (page === this.offers_page) return;
+            this.offers_page = page;
+            if (page === 0) this.offersNotice = null;
         },
 
-        /** Offline tap on a search button (greyed out, aria-disabled): the tooltip above it for a few seconds. */
-        showOfflineTip(key) {
-            this.offlineTip = key;
-            clearTimeout(offlineTipTimer);
-            offlineTipTimer = setTimeout(() => this.hideOfflineTip(), OFFLINE_TIP_TIME);
-        },
-
-        hideOfflineTip() {
-            clearTimeout(offlineTipTimer);
-            this.offlineTip = null;
-        },
-
+        /** Clears the search text and the name search; the offers page stays (only «Suche löschen» resets it). */
         clearQuery() {
             this.query = '';
             this.found = [];
@@ -506,6 +506,8 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             await this.run(key, this.$t('Looking for recipes …'), async () => {
                 const shown = this.suggestions.length > 0;
                 const persons = normalizePersons(this.persons) ?? 4;
+                const request = suggestionRequest(this);
+                this.offersNotice = null;
                 const result = await api.post('/planner/suggestions', {
                     use_offers: Boolean(this.use_offers),
                     pantry: this.pantryPayload(),
@@ -513,8 +515,11 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
                     count: Number(this.count) || 3,
                     ideas: this.chooseSource ? Boolean(this.ideas) : true,
                     wishes: wishesText(this.wishes, this.wish_text, (label) => this.$t(label)),
-                    ...suggestionRequest(this),
+                    ...request,
                 });
+                // The next «Weitere suchen» uses the next offers; past the last page the server starts at the top.
+                this.offers_page = offersPageAfter(request.offers_page, { type: 'suggestions', result });
+                if (result.offers_wrapped) this.offersNotice = this.$t('All offers searched once, starting from the top again.');
                 // Own recipes of a batch (Blech, Form …) start with one batch, not the persons; ideas are
                 // written for the persons (`ingredients_servings`, the plan sheet scales from them).
                 const added = newSuggestions(result.suggestions, this).map((suggestion) => ({
@@ -558,16 +563,23 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
         },
 
         /**
-         * «Suche löschen»: removes the suggestions, the name search and the rejected recipes (after a
-         * confirmation), the next search starts afresh.
+         * «Suche löschen»: removes the suggestions, the name search, the rejected recipes and the search text,
+         * the next search starts afresh (best offers first). No confirmation: an undo toast like «Aufgebrauchte
+         * entfernen» puts everything back.
          */
         clearFound() {
-            if (!confirm(this.$t('Remove the found recipes?'))) return;
+            const before = {
+                suggestions: this.suggestions, rejected: this.rejected, query: this.query, found: this.found,
+                searched: this.searched, offers_page: this.offers_page, warning: this.warning,
+            };
             this.suggestions = [];
             this.rejected = [];
             this.warning = null;
             this.clearQuery();
-            if (this.errorKey === 'more') this.error = null;
+            this.offers_page = offersPageAfter(this.offers_page, { type: 'clear' });
+            this.offersNotice = null;
+            if (this.errorKey === 'more' || this.errorKey === 'search') this.error = null;
+            Alpine.store('undo').schedule([], this.$t('Search deleted'), async () => {}, () => Object.assign(this, before));
         },
 
         // ---- saved recipes (server, planned_recipes): ideas imported into the recipe app

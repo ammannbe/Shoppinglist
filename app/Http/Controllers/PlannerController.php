@@ -75,12 +75,12 @@ class PlannerController extends Controller
     {
         $data = $request->validated();
         $user = $request->user();
-        [$offers, $searchOffers] = self::offersOf($data, $user);
+        [$offers, $paging] = self::offersOf($data, $user, (int) ($data['offers_page'] ?? 0));
         $pantry = $data['pantry'] ?? [];
 
-        return $this->answer(function () use ($data, $offers, $searchOffers, $pantry, $user) {
+        return $this->answer(function () use ($data, $offers, $paging, $pantry, $user) {
             $month = Seasons::month();
-            [$candidates, $urls, $warning, $foods] = $this->candidates($user, $searchOffers, $pantry, $month);
+            [$candidates, $urls, $warning, $foods] = $this->candidates($user, $offers, $pantry, $month);
             $seasonal = Seasons::names($month, $foods);
             // Shown, planned or rejected recipes are not offered again.
             $excludedIds = [...$data['exclude']['recipe_ids'] ?? [], ...$data['rejected']['recipe_ids'] ?? []];
@@ -125,7 +125,12 @@ class PlannerController extends Controller
 
             // Not saved: the user saves the ones to keep (POST /planned-recipes), the ones a list is built from are saved then.
             // `recipe_app`: the device updates its connection state (it may have ended meanwhile).
-            return ['suggestions' => $suggestions, 'warning' => $warning, 'recipe_app' => RecipesClient::state($user)];
+            // `offers_page`: the page of the user's offers used (null: none paged), the device asks for the
+            // next one with «Weitere suchen»; `offers_wrapped`: all pages were used, this one is the first again.
+            return [
+                'suggestions' => $suggestions, 'warning' => $warning, 'recipe_app' => RecipesClient::state($user),
+                'offers_page' => $paging['page'] ?? null, 'offers_pages' => $paging['pages'] ?? null, 'offers_wrapped' => $paging['wrapped'] ?? false,
+            ];
         });
     }
 
@@ -511,24 +516,25 @@ class PlannerController extends Controller
     }
 
     /**
-     * Offers of a planner request: the ones sent (cached old clients, unchanged), otherwise the
-     * user's offers resolved by the server (`use_offers`, default true): the best AI_LIMIT for
-     * the AI and up to SEARCH_LIMIT for the recipe search.
+     * Offers of a planner request: the ones sent (cached old clients, unchanged, not paged), otherwise
+     * the user's offers resolved by the server (`use_offers`, default true): the window `$page` of
+     * OfferSelection::PAGE_SIZE ranked offers, for the AI and the recipe search alike, with its paging
+     * (OfferSelection::page; null when not paged).
      *
      * @param  array<string, mixed>  $data
-     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     * @return array{0: list<array<string, mixed>>, 1: ?array{page: int, pages: int, wrapped: bool}}
      */
-    private static function offersOf(array $data, $user): array
+    private static function offersOf(array $data, $user, int $page = 0): array
     {
         if (array_key_exists('offers', $data)) {
-            return [$data['offers'] ?? [], $data['offers'] ?? []];
+            return [$data['offers'] ?? [], null];
         }
         if (! ($data['use_offers'] ?? true)) {
-            return [[], []];
+            return [[], null];
         }
-        $selection = OfferSelection::for($user);
+        $window = OfferSelection::for($user)->page($page);
 
-        return [$selection->forAi(), $selection->forSearch()];
+        return [$window['offers'], Arr::except($window, 'offers')];
     }
 
     /**

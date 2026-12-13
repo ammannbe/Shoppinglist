@@ -10,6 +10,8 @@ import { createDatabase, removeDatabase, startReplication } from './db/index.js'
 import { byPosition, compareBy, csvFirstColumn, csvValue, formatAmount, mergedAmount, nextPosition, normalizeName, parseItemInput, sameName, uuid7, withRecipeApp } from './helpers.js';
 import { hasPendingLocale, htmlLang, initialLocale, LOCALES, storeLocale, translate } from './i18n.js';
 import { registerServiceWorker } from './pwa.js';
+import { isTextEntry, keyboardOpen } from './tab-bar.js';
+import { serverReachable, updateNoticeVisible } from './update-notice.js';
 import { currentSubscription, pushPermission, pushSupported, subscribePush, unsubscribePush } from './push.js';
 import { shrinkIcon, shrinkImage } from './image.js';
 import { closeDialogThen, closeLayersOnBack } from './layers.js';
@@ -104,15 +106,37 @@ Alpine.store('install', createInstallStore());
 Alpine.store('announcements', createAnnouncementsStore({ api }));
 // Web Push on this device (announcements only).
 Alpine.store('push', { supported: pushSupported(), permission: pushPermission(), subscribed: false, busy: false });
-// New app version ready (service worker waiting).
+// New app version ready (service worker waiting): a small notice above the tab bar, never in the way
+// (update-notice.js): hidden while the server is unreachable, «Später» hides it for this session (~12 h).
 Alpine.store('update', {
     apply: null,
+    // «Später» in this session (ms), not stored: a new app start shows it again.
+    dismissedAt: null,
+    // Current time for the snooze, moved on by a timer and on foreground.
+    now: Date.now(),
+    get visible() {
+        const sync = Alpine.store('sync');
+
+        return updateNoticeVisible({ ready: Boolean(this.apply), online: sync.online, status: sync.status, dismissedAt: this.dismissedAt, now: this.now });
+    },
+    later() {
+        this.dismissedAt = Date.now();
+        this.now = this.dismissedAt;
+    },
     async reload() {
+        // Applying reloads the app: only with the server reachable (offline it would start the old cache or fail).
+        const sync = Alpine.store('sync');
+        if (!serverReachable(sync.online && navigator.onLine, sync.status)) {
+            Alpine.store('notice').show(translate(Alpine.store('i18n').locale, 'This needs an internet connection.'));
+            return;
+        }
         // Deletions waiting for undo must not get lost.
         Alpine.store('undo').flush();
         await this.apply?.();
     },
 });
+setInterval(() => { Alpine.store('update').now = Date.now(); }, 10 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { Alpine.store('update').now = Date.now(); });
 
 // Short notice at the bottom, hides itself.
 Alpine.store('notice', {
@@ -217,8 +241,11 @@ Alpine.data('shoppinglist', () => ({
     // Entries history.go() goes back (navigate), and the hash to open after that (openFromLists).
     navPops: 0,
     navAfter: null,
+    // On-screen keyboard open (focused text field on a touch device): the tab bar hides (watchKeyboard).
+    keyboardOpen: false,
 
     init() {
+        this.watchKeyboard();
         const layers = closeLayersOnBack({ menuOpen: () => this.menu !== null, closeMenu: () => { this.menu = null; } });
         this.$watch('menu', (menu) => (menu ? layers.opened() : layers.closed()));
         const parse = (event) => {
@@ -514,7 +541,8 @@ Alpine.data('shoppinglist', () => ({
     /** Actions of a list (rows of #/, the «…» of a place in #/pantry and of the list page; list-actions.js). */
     listActions(list) {
         const actions = {
-            edit: () => ({ label: this.$t('Edit'), icon: 'edit', run: () => this.openRename(list, 'lists') }),
+            // The rename dialog (name, kind): «Umbenennen» like the Menüplan's plans.
+            edit: () => ({ label: this.$t('Rename'), icon: 'edit', run: () => this.openRename(list, 'lists') }),
             share: () => ({ label: this.$t('Share'), icon: 'share', online: true, run: () => this.openShare(list.id) }),
             leave: () => ({ label: this.$t('Leave list'), icon: 'leave', danger: true, online: true, run: () => this.leaveList(list.id) }),
             delete: () => ({ label: this.$t('Delete'), icon: 'delete', danger: true, run: () => this.deleteList(list.id) }),
@@ -605,15 +633,6 @@ Alpine.data('shoppinglist', () => ({
         return tabOf(this.route.view, assistant, account);
     },
 
-    /**
-     * Shared dialogs of the app (edit, share, rename, move, category) opened on the planner, the Menüplan or the
-     * Vorrat are vertically centered like the dialogs of those pages (`.dialog-centered`); lists and settings
-     * keep the plain `.dialog`.
-     */
-    get centeredDialogs() {
-        return ['planner', 'recipes', 'pantry'].includes(this.route.view);
-    },
-
     /** Assistant/account for the tab bar: /me, or before it answers the flags cached on the device (tabState). */
     get tabAccess() {
         const sync = Alpine.store('sync');
@@ -628,6 +647,32 @@ Alpine.data('shoppinglist', () => ({
 
     get showTabs() {
         return this.tab !== null;
+    },
+
+    /** The floating tab bar at the bottom: on tab pages, hidden while the on-screen keyboard is open. */
+    get showTabBar() {
+        return this.showTabs && !this.keyboardOpen;
+    },
+
+    /**
+     * Watches the focus and the visual viewport: a focused text field on a touch device (or a visual viewport
+     * clearly lower than the window) means the on-screen keyboard is open (tab-bar.js `keyboardOpen`).
+     */
+    watchKeyboard() {
+        const coarse = window.matchMedia?.('(pointer: coarse)');
+        const update = () => {
+            this.keyboardOpen = keyboardOpen({
+                textFocused: isTextEntry(document.activeElement),
+                coarse: Boolean(coarse?.matches),
+                viewportHeight: window.visualViewport?.height ?? null,
+                windowHeight: window.innerHeight,
+            });
+        };
+        document.addEventListener('focusin', update);
+        // After focusout the focus may move to the next field: decide once it has moved.
+        document.addEventListener('focusout', () => setTimeout(update, 0));
+        window.visualViewport?.addEventListener('resize', update);
+        window.addEventListener('resize', update);
     },
 
     get tabs() {

@@ -524,7 +524,7 @@ class MealPlanTest extends TestCase
 
         $this->artisan('meal-plans:migrate-planned')->assertSuccessful();
         $plan = MealPlan::sole();
-        $this->assertSame([$user->id, 'Wochenplan', MealPlan::firstIdFor($user)], [$plan->owner_id, $plan->name, $plan->id]);
+        $this->assertSame([$user->id, MealPlan::DEFAULT_NAME, MealPlan::firstIdFor($user)], [$plan->owner_id, $plan->name, $plan->id]);
         $saved = MealEntry::where('recipe_key', $planned->id)->sole();
         $this->assertSame(['saved', null, 4, 'Rösti', 'recipe-12', 12, 4], [$saved->state, $saved->date, $saved->persons, $saved->title, $saved->recipe['suggestion_key'], $saved->recipe['recipe_id'], $saved->recipe['base_servings']]);
         $done = MealEntry::where('recipe_key', $used->id)->sole();

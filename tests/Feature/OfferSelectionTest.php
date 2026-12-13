@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Offers\OfferSelection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -154,14 +155,102 @@ class OfferSelectionTest extends TestCase
         $ranked = OfferSelection::ranked(Offer::all())->pluck('name')->all();
         $this->assertSame(['Halb', 'Text 30', 'Billig 20', 'Teuer 20', 'Ohne Rabatt', 'Zwei für eins'], $ranked);
 
-        foreach (range(1, OfferSelection::AI_LIMIT + 10) as $index) {
+        foreach (range(1, OfferSelection::PAGE_SIZE + 10) as $index) {
             $this->offer("Extra {$index}", 'D', ['price' => 2.0]);
         }
         $selection = OfferSelection::for(User::factory()->create());
-        $this->assertCount(OfferSelection::AI_LIMIT, $selection->forAi());
-        $this->assertCount(166, $selection->forSearch());
+        $this->assertCount(OfferSelection::PAGE_SIZE, $selection->forAi());
+        $this->assertCount(16, $selection->page(1)['offers']);
         $this->assertSame('Halb', $selection->forAi()[0]['name']);
         $this->assertSame(['name', 'brand', 'price', 'regular_price', 'discount', 'valid_from', 'valid_until', 'store'], array_keys($selection->forAi()[0]));
+    }
+
+    public function test_offers_are_paged_and_start_at_the_top_again(): void
+    {
+        foreach (range(1, 2 * OfferSelection::PAGE_SIZE + 20) as $index) {
+            // Higher index, higher discount: offer 320 is the best deal.
+            $this->offer(sprintf('Angebot %03d', $index), 'C', ['price' => 1.0, 'regular_price' => 1.0 + $index / 100]);
+        }
+        $selection = OfferSelection::for(User::factory()->create());
+
+        $first = $selection->page(0);
+        $this->assertSame(['page' => 0, 'pages' => 3, 'wrapped' => false], Arr::except($first, 'offers'));
+        $this->assertSame('Angebot 320', $first['offers'][0]['name']);
+        $this->assertSame('Angebot 171', $first['offers'][149]['name']);
+        $this->assertSame('Angebot 170', $selection->page(1)['offers'][0]['name']);
+        $third = $selection->page(2);
+        $this->assertCount(20, $third['offers']);
+        $this->assertSame('Angebot 001', $third['offers'][19]['name']);
+        // Past the last page: the first again, the user is told once per round.
+        $this->assertSame(['page' => 0, 'pages' => 3, 'wrapped' => true], Arr::except($selection->page(3), 'offers'));
+        $this->assertSame($first['offers'], $selection->page(3)['offers']);
+        $this->assertSame(['page' => 1, 'pages' => 3, 'wrapped' => false], Arr::except($selection->page(4), 'offers'));
+        $this->assertFalse($selection->page(-1)['wrapped']);
+
+        // One page only: every search uses all offers, nothing to tell.
+        $few = User::factory()->create(['preferences' => ['offer_shops_off' => ['C']]]);
+        $this->offer('Einzeln', 'D');
+        $this->assertSame(['page' => 0, 'pages' => 1, 'wrapped' => false], Arr::except(OfferSelection::for($few)->page(1), 'offers'));
+    }
+
+    public function test_further_searches_use_the_next_offers_for_the_ai_and_the_recipe_app(): void
+    {
+        foreach (range(1, OfferSelection::PAGE_SIZE + 10) as $index) {
+            $this->offer(sprintf('Angebot %03d', $index), 'C', ['price' => 1.0, 'regular_price' => 1.0 + $index / 100]);
+        }
+        config(['services.recipes.url' => 'https://recipes.test', 'services.recipes.client_id' => '1', 'services.recipes.client_secret' => 'secret']);
+        $user = User::factory()->create();
+        $user->forceFill(['recipes_connection' => [
+            'access_token' => 'token', 'refresh_token' => 'refresh', 'expires_at' => now()->addHour()->timestamp,
+            'account' => ['name' => 'Beni', 'email' => 'beni@example.ch'],
+        ]])->save();
+        Http::fake([
+            'recipes.test/api/foods' => Http::response(['data' => [['id' => 1, 'name' => 'Hackfleisch']]]),
+            'recipes.test/api/vocabulary' => Http::response(['data' => ['categories' => [], 'units' => [], 'complexities' => []]]),
+            'recipes.test/api/recipes/search' => Http::response(['data' => []]),
+            'openai.test/*' => function (Request $request) {
+                $input = json_decode($request['input'][0]['content'][0]['text'], true);
+
+                return Http::response(isset($input['products'])
+                    ? $this->ai(['matches' => [['product' => $input['products'][0], 'food_id' => 1]]])
+                    : $this->ai(['picks' => [], 'ideas' => []]));
+            },
+        ]);
+        $request = ['pantry' => [], 'servings' => 2, 'count' => 1, 'ideas' => true];
+
+        // Older clients send no page: the best offers, as before.
+        $this->actingAs($user)->postJson('/planner/suggestions', $request)
+            ->assertOk()->assertJson(['offers_page' => 0, 'offers_pages' => 2, 'offers_wrapped' => false]);
+        $this->actingAs($user)->postJson('/planner/suggestions', [...$request, 'offers_page' => 1])
+            ->assertOk()->assertJson(['offers_page' => 1, 'offers_pages' => 2, 'offers_wrapped' => false]);
+        $this->actingAs($user)->postJson('/planner/suggestions', [...$request, 'offers_page' => 2])
+            ->assertOk()->assertJson(['offers_page' => 0, 'offers_wrapped' => true]);
+        $this->actingAs($user)->postJson('/planner/suggestions', [...$request, 'offers_page' => -1])->assertJsonValidationErrors('offers_page');
+
+        $inputs = collect(Http::recorded())
+            ->filter(fn ($pair) => str_contains($pair[0]->url(), 'openai.test'))
+            ->map(fn ($pair) => json_decode($pair[0]['input'][0]['content'][0]['text'], true))
+            ->values();
+        // Per search: the food matching of the recipe app candidates, then the suggestions; both the same window.
+        $windows = $inputs->map(fn (array $input) => $input['products'] ?? array_column($input['offers'], 'name'))->all();
+        $this->assertCount(6, $windows);
+        $this->assertSame(['Angebot 160', 150], [$windows[0][0], count($windows[0])]);
+        $this->assertSame($windows[0], $windows[1]);
+        $this->assertSame(['Angebot 010', 10], [$windows[2][0], count($windows[2])]);
+        $this->assertSame($windows[2], $windows[3]);
+        $this->assertSame($windows[0], $windows[5]);
+    }
+
+    public function test_offers_sent_by_old_clients_or_switched_off_are_not_paged(): void
+    {
+        $this->offer('Rindshackfleisch', 'M');
+        Http::fake(['openai.test/*' => Http::response($this->ai(['picks' => [], 'ideas' => []]))]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/planner/suggestions', ['offers' => [['name' => 'Gesendet']], 'offers_page' => 3, 'pantry' => [], 'servings' => 2, 'count' => 1, 'ideas' => true])
+            ->assertOk()->assertJson(['offers_page' => null, 'offers_wrapped' => false]);
+        $this->actingAs($user)->postJson('/planner/suggestions', ['use_offers' => false, 'offers_page' => 3, 'pantry' => [], 'servings' => 2, 'count' => 1, 'ideas' => true])
+            ->assertOk()->assertJson(['offers_page' => null, 'offers_wrapped' => false]);
     }
 
     public function test_excluded_offers_are_validated_and_pruned(): void

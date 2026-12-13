@@ -20,11 +20,11 @@ use Illuminate\Support\Collection;
  */
 class OfferSelection
 {
-    /** Offers given to the AI per request: the best deals first (OfferSelection::ranked). */
-    public const AI_LIMIT = 150;
-
-    /** Offers the recipe app candidates are searched by (same limit as the client-sent offers). */
-    public const SEARCH_LIMIT = 300;
+    /**
+     * Offers per planner search (`page`): the AI and the recipe app candidates get the same window of
+     * the ranked offers (OfferSelection::ranked), the n-th «Weitere suchen» the n-th window.
+     */
+    public const PAGE_SIZE = 150;
 
     /** Excluded offer ids kept per user (the newest). */
     public const EXCLUDED_LIMIT = 500;
@@ -153,23 +153,35 @@ class OfferSelection
     }
 
     /**
-     * Offers for the AI (at most AI_LIMIT, the best deals) in the shape the planner clients send.
+     * Offers for the AI: the first page (the best PAGE_SIZE deals) in the shape the planner clients send.
      *
      * @return list<array<string, mixed>>
      */
     public function forAi(): array
     {
-        return self::payloads(self::ranked($this->offers())->take(self::AI_LIMIT));
+        return $this->page(0)['offers'];
     }
 
     /**
-     * Offers for the recipe search (at most SEARCH_LIMIT, same order).
+     * One window of PAGE_SIZE ranked offers for a planner search (AI and recipe app candidates). Pages
+     * past the last start at the top again (page modulo the number of pages); `wrapped` tells the user
+     * so when there are several pages (with one page every search uses all offers, as before).
      *
-     * @return list<array<string, mixed>>
+     * @return array{offers: list<array<string, mixed>>, page: int, pages: int, wrapped: bool}
      */
-    public function forSearch(): array
+    public function page(int $page): array
     {
-        return self::payloads(self::ranked($this->offers())->take(self::SEARCH_LIMIT));
+        $ranked = self::ranked($this->offers());
+        $pages = max(1, (int) ceil($ranked->count() / self::PAGE_SIZE));
+        $page = max(0, $page);
+        $used = $page % $pages;
+
+        return [
+            'offers' => self::payloads($ranked->slice($used * self::PAGE_SIZE, self::PAGE_SIZE)),
+            'page' => $used,
+            'pages' => $pages,
+            'wrapped' => $pages > 1 && $page >= $pages && $used === 0,
+        ];
     }
 
     /**

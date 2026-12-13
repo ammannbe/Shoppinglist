@@ -17,6 +17,9 @@ class PlannerSuggestionsRequest extends FormRequest
             'count' => ['required', 'integer', 'min:1', 'max:10'],
             'ideas' => ['required', 'boolean'],
             'wishes' => ['nullable', 'string', 'max:500'],
+            // n-th consecutive search of the shown results: the n-th window of the user's offers
+            // (OfferSelection::page, past the last one it starts at the top). Missing (older clients): 0.
+            'offers_page' => ['sometimes', 'integer', 'min:0', 'max:10000'],
             // "Suggest more": recipes already shown, not suggested again.
             'exclude' => ['sometimes', 'array'],
             'exclude.recipe_ids' => ['sometimes', 'array', 'max:100'],

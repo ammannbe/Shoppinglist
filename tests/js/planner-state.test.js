@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
     legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, OPTION_DEFAULTS, plannerOptions, plannerSelection, recipePayload,
     rejectSuggestion, REJECTED_LIMIT, remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, suggestionExclude, WISHES, withPersons,
-    suggestionRequest, SYNCED_KEYS, syncedState, wishesText, withoutPlanned,
+    changedOptions, nextOffersPage, OFFERS_PAGE_RESET_OPTIONS, offersPage, offersPageAfter, suggestionRequest, SYNCED_KEYS, syncedState, wishesText, withoutPlanned,
 } from '../../resources/js/planner-state.js';
 import { addDays } from '../../resources/js/meal-plan.js';
 
 describe('syncedState', () => {
     it('keeps only the suggestions, the rejected ones and the name search, as plain values', () => {
-        const state = { suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Lasagne', found: [], busy: 'Loading', error: 'x', persons: 4, sheet: { recipe: {} } };
+        const state = { suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Lasagne', found: [], offers_page: 2, busy: 'Loading', error: 'x', persons: 4, sheet: { recipe: {} }, offersNotice: 'x' };
 
-        expect(SYNCED_KEYS).toEqual(['suggestions', 'rejected', 'query', 'found']);
-        expect(syncedState(state)).toEqual({ suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Lasagne', found: [] });
+        expect(SYNCED_KEYS).toEqual(['suggestions', 'rejected', 'query', 'found', 'offers_page']);
+        expect(syncedState(state)).toEqual({ suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Lasagne', found: [], offers_page: 2 });
     });
 
     it('drops data URLs', () => {
@@ -39,9 +39,11 @@ describe('migrateState', () => {
     });
 
     it('keeps the current shape and tolerates anything else', () => {
-        const current = { suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Risotto', found: [{ key: 'recipe-7', name: 'Risotto' }] };
+        const current = { suggestions: [{ key: 'idea-1', name: 'Omelette' }], rejected: [], query: 'Risotto', found: [{ key: 'recipe-7', name: 'Risotto' }], offers_page: 3 };
 
         expect(migrateState(current)).toEqual(current);
+        expect(migrateState({ offers_page: -2 })).toEqual({ offers_page: 0 });
+        expect(migrateState({ offers_page: 'x' })).toEqual({ offers_page: 0 });
         expect(migrateState({ query: 'x'.repeat(150), found: 'broken' })).toEqual({ query: 'x'.repeat(100) });
         expect(migrateState(null)).toEqual({});
         expect(migrateState([])).toEqual({});
@@ -270,14 +272,70 @@ describe('suggestionRequest', () => {
             planned: [{ key: 'recipe-7', recipe_id: 7, name: 'Chili' }],
             suggestions: [{ key: 'idea-1', name: 'Omelette' }],
             rejected: [{ key: 'recipe-5', recipe_id: 5, name: 'Lasagne' }, { key: 'idea-2', name: 'Tacos', recipe_id: null }],
+            offers_page: 2,
         })).toEqual({
             exclude: { recipe_ids: [7], names: ['Chili', 'Omelette'] },
             rejected: { recipe_ids: [5], names: ['Lasagne', 'Tacos'] },
+            offers_page: 2,
         });
     });
 
-    it('sends nothing for a fresh search', () => {
-        expect(suggestionRequest({ planned: [], suggestions: [], rejected: [] })).toEqual({ exclude: undefined, rejected: undefined });
+    it('sends nothing but the first page for a fresh search', () => {
+        expect(suggestionRequest({ planned: [], suggestions: [], rejected: [] })).toEqual({ exclude: undefined, rejected: undefined, offers_page: 0 });
+    });
+});
+
+describe('offers paging', () => {
+    it('counts the consecutive searches: the page after the one the server used', () => {
+        expect(nextOffersPage({ offers_page: 0 }, 0)).toBe(1);
+        expect(nextOffersPage({ offers_page: 1 }, 1)).toBe(2);
+        // The server wrapped around (page 3 of 3 pages is the first again).
+        expect(nextOffersPage({ offers_page: 0, offers_wrapped: true }, 3)).toBe(1);
+        // No paging (offers off, older server): count on from the page sent.
+        expect(nextOffersPage({ offers_page: null }, 2)).toBe(3);
+        expect(nextOffersPage({}, 0)).toBe(1);
+    });
+
+    it('sends three consecutive searches with the pages 0, 1, 2', () => {
+        const state = { planned: [], suggestions: [], rejected: [], offers_page: 0 };
+        const sent = [];
+        for (let search = 0; search < 3; search++) {
+            const request = suggestionRequest(state);
+            sent.push(request.offers_page);
+            state.offers_page = nextOffersPage({ offers_page: request.offers_page % 5 }, request.offers_page);
+        }
+
+        expect(sent).toEqual([0, 1, 2]);
+    });
+
+    it('advances only on suggestion searches and resets only on «Suche löschen», Aktionen, wishes and ideas', () => {
+        // Suggestion searches (empty field) count on.
+        let page = offersPageAfter(0, { type: 'suggestions', result: { offers_page: 0 } });
+        page = offersPageAfter(page, { type: 'suggestions', result: { offers_page: 1 } });
+        expect(page).toBe(2);
+        // Name searches, typing and clearing the search text never touch it.
+        for (const type of ['name-search', 'query-edited', 'query-cleared']) expect(offersPageAfter(page, { type })).toBe(2);
+        // Persons, count and the Vorrat chip keep it; so do options without a change.
+        for (const key of ['persons', 'count', 'use_pantry', 'household_size']) expect(offersPageAfter(page, { type: 'options', changed: [key] })).toBe(2);
+        expect(offersPageAfter(page, { type: 'options', changed: [] })).toBe(2);
+        // Aktionen chip, wishes (chips and free text) and the ideas switch reset it.
+        expect(OFFERS_PAGE_RESET_OPTIONS).toEqual(['use_offers', 'wishes', 'wish_text', 'ideas']);
+        for (const key of OFFERS_PAGE_RESET_OPTIONS) expect(offersPageAfter(page, { type: 'options', changed: ['persons', key] })).toBe(0);
+        // «Suche löschen».
+        expect(offersPageAfter(page, { type: 'clear' })).toBe(0);
+    });
+
+    it('names the options a change touched', () => {
+        const before = { persons: 4, count: 3, ideas: true, wishes: ['quick'], wish_text: '', use_offers: true, use_pantry: true };
+        expect(changedOptions(before, { ...before })).toEqual([]);
+        expect(changedOptions(before, { ...before, persons: 2, use_pantry: false })).toEqual(['persons', 'use_pantry']);
+        expect(changedOptions(before, { ...before, wishes: ['quick', 'vegetarian'] })).toEqual(['wishes']);
+        expect(offersPageAfter(3, { type: 'options', changed: changedOptions(before, { ...before, persons: 6 }) })).toBe(3);
+        expect(offersPageAfter(3, { type: 'options', changed: changedOptions(before, { ...before, ideas: false }) })).toBe(0);
+    });
+
+    it('takes only whole numbers from 0', () => {
+        expect([offersPage(3), offersPage(-1), offersPage(1.5), offersPage('2'), offersPage(null), offersPage(1e9)]).toEqual([3, 0, 0, 2, 0, 10000]);
     });
 });
 
