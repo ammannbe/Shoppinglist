@@ -35,6 +35,8 @@ class PreferenceController extends Controller
         // wishes (WISHES keys) + wish_text, use_offers/use_pantry («Berücksichtigen»), household_size (the size
         // the persons were set with: a plan shared with another household size starts with that size again).
         'planner' => [],
+        // Keyboard-wedge barcode scanners (USB/Bluetooth): fast key bursts ending in Enter are read as scans.
+        'scan_wedge' => true,
     ];
 
     /** Wish chips of the week planner (labels translated on the client, sent to the AI as text). */
@@ -54,6 +56,7 @@ class PreferenceController extends Controller
     {
         $validated = $request->validate([
             'row_actions' => ['sometimes', Rule::in(['swipe', 'longpress'])],
+            'scan_wedge' => ['sometimes', 'boolean'],
             'list_sort' => ['sometimes', Rule::in(self::SORTS)],
             'hidden_stores' => ['sometimes', 'array', 'max:50'],
             'hidden_stores.*' => ['string', 'max:255'],

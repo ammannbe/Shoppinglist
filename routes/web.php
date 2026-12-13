@@ -28,6 +28,8 @@ use App\Http\Controllers\SyncController;
 use App\Http\Middleware\EnsureAiFeature;
 use App\Models\Household;
 use App\Models\MealPlan;
+use App\Models\ProductCodeShare;
+use App\Models\User;
 use App\Recipes\RecipesClient;
 use App\Support\Seasons;
 use App\Support\ShopRegions;
@@ -76,6 +78,8 @@ Route::middleware('auth')->group(function () {
         // Recipe week plan: id of the first plan, created on the device on first use (MealPlan::firstIdFor).
         'meal_plans' => ['first_id' => MealPlan::firstIdFor($request->user())],
         'household_invitations' => $request->user()->householdInvitations()->count(),
+        // Whose product codes the user sees (household members): the device drops codes of others, e.g. deleted accounts.
+        'code_owners' => User::whereIn('id', ProductCodeShare::coMemberIds($request->user()->id))->orderBy('email')->pluck('email')->all(),
         // Shops with regional offers and their regions (for the settings and the offers).
         'regions' => ShopRegions::ALL,
         // Foods in season this month (for the product suggestions and the week planner).

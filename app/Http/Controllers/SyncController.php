@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\MealEntry;
+use App\Models\ProductCode;
 use App\Models\ShoppingList;
+use App\Support\Gtin;
 use App\Support\ProductCategories;
 use App\Sync\ItemResource;
 use App\Sync\ListResource;
 use App\Sync\MealEntryResource;
 use App\Sync\MealPlanResource;
+use App\Sync\ProductCodeResource;
 use App\Sync\ProductResource;
 use App\Sync\RetryLaterException;
 use App\Sync\StoreResource;
@@ -16,6 +19,7 @@ use App\Sync\SyncResource;
 use App\Sync\UnitResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 
 class SyncController extends Controller
@@ -31,7 +35,13 @@ class SyncController extends Controller
         'stores' => StoreResource::class,
         'mealplans' => MealPlanResource::class,
         'mealentries' => MealEntryResource::class,
+        'productcodes' => ProductCodeResource::class,
     ];
+
+    /** Product codes: rows per push and pushes per minute and user (a device pushes 50 rows at a time). */
+    public const CODE_PUSH_ROWS = 100;
+
+    public const CODE_PUSHES_PER_MINUTE = 120;
 
     public function pull(Request $request, string $collection): JsonResponse
     {
@@ -51,7 +61,35 @@ class SyncController extends Controller
     public function push(Request $request, string $collection): JsonResponse
     {
         $resource = $this->resource($collection);
-        $rows = $request->validate($collection === 'mealentries' ? $this->mealEntryRules() : [
+        if ($collection === 'productcodes') {
+            abort_if(count($request->json()->all()) > self::CODE_PUSH_ROWS, 413);
+            $key = 'sync-codes:'.$request->user()->id;
+            abort_if(RateLimiter::tooManyAttempts($key, self::CODE_PUSHES_PER_MINUTE), 429);
+            RateLimiter::hit($key, 60);
+        }
+        $rows = $request->validate(match ($collection) {
+            'mealentries' => $this->mealEntryRules(),
+            'productcodes' => $this->productCodeRules(),
+            default => $this->catalogRules(),
+        });
+
+        abort_if(count($rows) > 500, 413);
+
+        try {
+            return response()->json($resource->push($request->user(), array_values($rows)));
+        } catch (RetryLaterException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
+    }
+
+    /**
+     * Lists, items, products, units and shops.
+     *
+     * @return array<string, mixed>
+     */
+    private function catalogRules(): array
+    {
+        return [
             '*' => ['array'],
             '*.assumedMasterState' => ['nullable', 'array'],
             '*.newDocumentState' => ['required', 'array'],
@@ -83,15 +121,39 @@ class SyncController extends Controller
             '*.newDocumentState.image' => ['nullable', 'uuid'],
             // Products: category key, clients from before the categories send none.
             '*.newDocumentState.category' => ['nullable', Rule::in(ProductCategories::keys())],
-        ]);
+        ];
+    }
 
-        abort_if(count($rows) > 500, 413);
+    /**
+     * Product codes (ProductCodeResource): a gtin is normalised on the device (App\Support\Gtin,
+     * resources/js/barcodes.js) and must be 14 digits with a correct check digit.
+     *
+     * @return array<string, mixed>
+     */
+    private function productCodeRules(): array
+    {
+        $doc = '*.newDocumentState.';
+        $live = 'required_unless:*.newDocumentState._deleted,true';
 
-        try {
-            return response()->json($resource->push($request->user(), array_values($rows)));
-        } catch (RetryLaterException $e) {
-            return response()->json(['message' => $e->getMessage()], 409);
-        }
+        return [
+            '*' => ['array'],
+            '*.assumedMasterState' => ['nullable', 'array'],
+            '*.newDocumentState' => ['required', 'array'],
+            $doc.'id' => ['required', 'uuid'],
+            $doc.'_deleted' => ['boolean'],
+            $doc.'version' => ['nullable', 'integer', 'min:1'],
+            $doc.'kind' => [$live, 'nullable', Rule::in(Gtin::KINDS)],
+            $doc.'code' => [$live, 'nullable', 'string', 'max:'.Gtin::OTHER_MAX, function (string $attribute, mixed $value, \Closure $fail) {
+                $kind = request()->input(str_replace('.code', '.kind', $attribute));
+                if ($kind === 'gtin' && ! Gtin::isGtin14((string) $value)) {
+                    $fail(__('The code is not a valid GTIN.'));
+                }
+            }],
+            $doc.'format' => ['nullable', 'string', 'max:20', 'regex:/^[a-z0-9_]+$/'],
+            $doc.'product_name' => [$live, 'nullable', 'string', 'max:255'],
+            $doc.'store' => ['nullable', 'string', 'max:255'],
+            $doc.'match' => ['nullable', Rule::in(ProductCode::MATCHES)],
+        ];
     }
 
     /**

@@ -174,6 +174,32 @@ export const mealentries = {
     indexes: ['meal_plan_id'],
 };
 
+// Barcodes of products (app/Sync/ProductCodeResource.php, docs/barcode-scanning-plan.md): a code points to a product
+// NAME, own ones and the household members' (read only, `is_own` false). RxDB names allow no underscore.
+export const productcodes = {
+    version: 0,
+    primaryKey: 'id',
+    type: 'object',
+    properties: {
+        id: uuid,
+        // gtin (14 digits, barcodes.js normalizeCode) | other (raw text)
+        kind: { type: 'string', maxLength: 8 },
+        code: { type: 'string', maxLength: 255 },
+        // Detector format as read (ean_13, upc_e, qr_code …), null: typed or a keyboard scanner.
+        format: { type: ['string', 'null'], default: null },
+        product_name: { type: 'string', maxLength: 255 },
+        // Shop tag (like items.stores), null: everywhere.
+        store: { type: ['string', 'null'], default: null },
+        // Phase 6: prefix7 (weighed goods), null: the full code.
+        match: { type: ['string', 'null'], default: null },
+        is_own: { type: 'boolean', default: true },
+        owner_email: { type: ['string', 'null'], default: null },
+        ...syncFields,
+    },
+    required: ['id', 'kind', 'code', 'product_name'],
+    indexes: ['code'],
+};
+
 // Schema migrations of the local documents, keyed by collection and schema version.
 export const migrations = {
     lists: {

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import * as schemas from '../../resources/js/db/schemas.js';
 
+describe('product codes', () => {
+    it('are a new collection mirroring ProductCodeResource', () => {
+        expect(schemas.productcodes.version).toBe(0);
+        expect(Object.keys(schemas.productcodes.properties)).toEqual([
+            'id', 'kind', 'code', 'format', 'product_name', 'store', 'match', 'is_own', 'owner_email', 'version', 'updated_at',
+        ]);
+        expect(schemas.productcodes.indexes).toEqual(['code']);
+    });
+});
+
 describe('local migrations', () => {
     it('exist for every schema version', () => {
         for (const [collection, strategies] of Object.entries(schemas.migrations)) {
