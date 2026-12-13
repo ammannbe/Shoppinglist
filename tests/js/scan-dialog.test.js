@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     cameraConstraints, cameraErrorReason, cameraUnavailable, createHitFilter, createRateGate, decodeSize, FOUND_DELAY,
-    manualCodeState, manualValue, nextCamera, REPEAT_DELAY, SCAN_INTERVAL, scanDialog, stopStream, trackFeatures,
-    unavailableTexts, visibleCrop,
+    manualCodeState, manualValue, nextCamera, pauseScanner, REPEAT_DELAY, resumeScanner, SCAN_INTERVAL, scanDialog,
+    scannerOpen, stopStream, trackFeatures, unavailableTexts, visibleCrop,
 } from '../../resources/js/scanner/scan-dialog.js';
 
 const ean = (code = '04006381333931') => ({ kind: 'gtin', code, format: 'ean_13', display: code.slice(1), raw: code.slice(1) });
@@ -132,6 +132,17 @@ describe('rate limit and hits', () => {
         // Held in front of the camera, the delay keeps running from the last read.
         expect(filter.push(qr('a'), 700 + REPEAT_DELAY - 1)).toBeNull();
         expect(filter.push(qr('a'), 700 + (REPEAT_DELAY - 1) * 2 + 1)).not.toBeNull();
+    });
+
+    it('holds the last hit after a dialog on top: the same code stays ignored for the repeat delay from then on', () => {
+        const filter = createHitFilter({ confirm: 1 });
+        expect(filter.push(qr('a'), 0)).not.toBeNull();
+        filter.hold(10000);
+        expect(filter.push(qr('a'), 10000 + REPEAT_DELAY - 1)).toBeNull();
+        expect(filter.push(qr('b'), 10001)).not.toBeNull();
+        const fresh = createHitFilter({ confirm: 1 });
+        fresh.hold(5);
+        expect(fresh.push(qr('a'), 6)).not.toBeNull();
     });
 });
 
@@ -343,5 +354,32 @@ describe('scan dialog component', () => {
         await settle();
         expect(dialog.state).toBe('scanning');
         expect(tracks.filter((track) => track.readyState === 'live')).toHaveLength(1);
+    });
+
+    it('session: kept while open, dropped on close (onClose runs); a dialog on top pauses and resumes the detection', async () => {
+        const dialog = setup();
+        const onClose = vi.fn();
+        const session = { mode: 'stock', rows: [] };
+        expect(scannerOpen()).toBe(false);
+        dialog.open({ continuous: true, onResult: vi.fn(), session, onClose });
+        await settle();
+        expect(dialog.session).toBe(session);
+        expect(scannerOpen()).toBe(true);
+        pauseScanner();
+        expect(dialog.state).toBe('paused');
+        expect(dialog.pausedBy).toBe('caller');
+        expect(tracks[0].readyState).toBe('live');
+        resumeScanner();
+        expect(dialog.state).toBe('scanning');
+        // The page hidden is not undone by resumeScanner (only the visibility brings it back).
+        dialog.pause({ release: true });
+        resumeScanner();
+        expect(dialog.state).toBe('paused');
+        dialog.close();
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(dialog.session).toBeNull();
+        expect(scannerOpen()).toBe(false);
+        pauseScanner();
+        expect(dialog.state).toBe('closed');
     });
 });

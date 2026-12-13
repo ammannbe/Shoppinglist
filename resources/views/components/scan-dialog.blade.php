@@ -4,11 +4,38 @@
     scanning (preview + aiming frame; the scan line stops with reduced motion), found (green frame, the code and its
     format), unavailable (reason + how to allow it), paused. Torch, zoom and the camera switch only when the camera
     offers them. Manual entry (check digit) is always there; its field takes keyboard-wedge scans (`data-wedge`).
+    A caller's session (continuous flows, phase 3: the Vorrat scan, pantry-scan-area.js) adds the mode switch and the
+    target select on top and the result rows below the preview (newest first, «Rückgängig» per row, the last result
+    announced by an aria-live region).
 --}}
 <dialog x-data="scanDialog" class="dialog" @close="closed()" data-scan-dialog
     :data-state="state" :data-detector="detectorKind" :data-stats="stats ? JSON.stringify(stats) : null" aria-labelledby="scan-dialog-title">
     <div class="space-y-4">
         <x-dialog-header close="close()" id="scan-dialog-title" x-text="options.title || $t('Scan code')" />
+
+        {{-- Session on top: mode switch (segmented, 44 px) and the target (e.g. the place for new items) --}}
+        <template x-if="session">
+            <div class="space-y-3" data-scan-session>
+                <div x-show="session.modes?.length" class="grid grid-cols-3 overflow-hidden rounded-lg border border-stone-300" role="group" :aria-label="session.modeLabel">
+                    <template x-for="mode in session.modes" :key="mode.value">
+                        <button type="button" class="min-h-11 border-l border-stone-300 px-1.5 py-1 text-sm leading-tight first:border-l-0"
+                            :class="session.mode === mode.value ? 'bg-emerald-700 font-medium text-white' : 'bg-white text-stone-700 hover:bg-stone-50'"
+                            :aria-pressed="session.mode === mode.value" :data-scan-mode="mode.value" @click="session.setMode(mode.value)" x-text="mode.label"></button>
+                    </template>
+                </div>
+                <template x-if="session.targets">
+                    <label class="flex items-center gap-2">
+                        <span class="shrink-0 text-sm text-stone-600" x-text="session.targets.label"></span>
+                        <select class="field h-11 min-w-0 flex-1" data-scan-target @change="session.targets.set($event.target.value)">
+                            <option value="" disabled :selected="!session.targets.value" x-text="session.targets.placeholder"></option>
+                            <template x-for="option in session.targets.options" :key="option.value">
+                                <option :value="option.value" :selected="option.value === session.targets.value" x-text="option.label"></option>
+                            </template>
+                        </select>
+                    </label>
+                </template>
+            </div>
+        </template>
 
         {{-- Preview: 4:3 box, the video covers it; the frame marks the decoded region (scan-dialog.js FRAME) --}}
         <div class="relative aspect-[4/3] overflow-hidden rounded-lg bg-stone-900 text-stone-100" data-scan-preview>
@@ -58,12 +85,36 @@
         </div>
 
         {{-- Result of a hit: the code (short form) and its format --}}
-        <p x-show="result" aria-live="polite" class="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-scan-result>
+        <p x-show="result && !session" aria-live="polite" class="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-scan-result>
             <span aria-hidden="true">✓</span>
             <span class="min-w-0 break-all font-mono" x-text="result?.display ?? ''"></span>
             <span class="shrink-0 text-xs text-emerald-800" x-text="result ? [result.label ?? (result.kind === 'other' ? $t('Other code') : null), result.link ? $t('GS1 Digital Link') : null].filter(Boolean).join(' · ') : ''"></span>
         </p>
-        <p x-show="state === 'scanning' && !result" class="text-sm text-stone-500" x-text="$t('Hold the code inside the frame.')"></p>
+        <p x-show="state === 'scanning' && !result && !session?.rows?.length" class="text-sm text-stone-500" x-text="$t('Hold the code inside the frame.')"></p>
+
+        {{-- Session results: newest first; every change can be undone; further actions as chips --}}
+        <template x-if="session">
+            <div>
+                <p class="sr-only" aria-live="polite" x-text="session.announcement"></p>
+                <ul x-show="session.rows.length" class="max-h-60 space-y-1.5 overflow-y-auto" data-scan-rows :aria-label="$t('Scanned')">
+                    <template x-for="(row, index) in session.rows" :key="row.id">
+                        <li class="rounded-lg px-3 py-1 text-sm" :class="index === 0 && !row.undone ? 'bg-emerald-50 text-emerald-950' : 'bg-stone-50 text-stone-800'"
+                            :data-scan-row="row.kind" :data-undone="row.undone ? 'true' : null">
+                            <div class="flex items-center gap-2">
+                                <span class="w-4 shrink-0 text-center font-medium" aria-hidden="true" x-text="row.icon"></span>
+                                <span class="min-w-0 flex-1 py-2 break-words" :class="row.undone && 'text-stone-400 line-through'" x-text="row.text"></span>
+                                <button type="button" x-show="row.undo && !row.undone" class="-mr-1 min-h-11 shrink-0 px-1 font-medium text-emerald-800" @click="session.undo(row)" x-text="$t('Undo')"></button>
+                            </div>
+                            <div x-show="row.actions.length && !row.undone" class="flex flex-wrap gap-2 pb-2 pl-6">
+                                <template x-for="action in row.actions" :key="action.label">
+                                    <button type="button" class="chip" @click="session.run(row, action)" x-text="action.label"></button>
+                                </template>
+                            </div>
+                        </li>
+                    </template>
+                </ul>
+            </div>
+        </template>
 
         {{-- Manual entry: always there (also without a camera), takes keyboard-wedge scans --}}
         <form class="space-y-1" @submit.prevent="submitManual()">

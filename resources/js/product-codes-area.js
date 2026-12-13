@@ -14,6 +14,9 @@ import { codeCounts, codeRows, codeToAdd, ownCodesAt, ownCodesOf } from './produ
 
 let db = null;
 
+/** A keyboard-wedge scan in the Vorrat (no dialog open): pantry-scan-area.js applies the current scan mode. */
+export const PANTRY_SCAN_EVENT = 'pantry-scan';
+
 export function setCodesDatabase(database) {
     db = database;
 }
@@ -26,6 +29,14 @@ function cache() {
     if (cached.codes !== codes) cached = { codes, index: codesIndex(codes), counts: codeCounts(codes) };
 
     return cached;
+}
+
+/**
+ * A scanned or typed code resolved against the local codes (cached index), products and items (code-resolver.js
+ * `resolveScan`): null for a value that is no storable code. Used by the Vorrat scan (pantry-scan-area.js).
+ */
+export function scanLookup(raw, { format = null } = {}) {
+    return resolveScan(raw, { index: cache().index, products: data().products, items: data().items, format });
 }
 
 /** A product was renamed (products page, edit dialog): the user's own codes of the old name follow. */
@@ -160,6 +171,11 @@ export function productCodesArea() {
          * unknown code offers «Zuweisen», several products a choice. On #/products the code goes into the search.
          */
         handleScan(raw, { format = null } = {}) {
+            // In the Vorrat (all places or one) a scan applies the Vorrat scan mode there (pantry-scan-area.js).
+            if (this.route?.view === 'pantry') {
+                window.dispatchEvent(new CustomEvent(PANTRY_SCAN_EVENT, { detail: { raw: String(raw), format } }));
+                return;
+            }
             const result = resolveScan(raw, { index: cache().index, products: data().products, items: data().items, format });
             if (!result) {
                 Alpine.store('notice').show(this.$t('No valid code: :code', { code: String(raw).slice(0, 40) }));

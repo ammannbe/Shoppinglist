@@ -4,6 +4,8 @@ import { sameName } from './helpers.js';
 import { prepareForAi } from './image.js';
 import { offlineTips } from './offline-tip.js';
 import { listSectionsState } from './list-sections-area.js';
+import { pantryScanArea } from './pantry-scan-area.js';
+import { pauseScanner, resumeScanner } from './scanner/scan-dialog.js';
 import { ALL } from './navigation.js';
 import {
     openPantryItems, pantryItemsToSave, pantryLists, placeTarget, restockItem, restockTarget, shoppingLists,
@@ -18,7 +20,8 @@ import {
 // a place shown alone) with its dialog, and «Aus Foto erfassen» (AI assistant only, the camera icon next to «+» of
 // every place's quick entry): photos of the fridge or pantry are read by POST /planner/pantry and the
 // recognized items saved into that place. Reads and writes the local database only (works offline), except
-// the photos.
+// the photos. The scan button next to the switcher (camera scan dialog, continuous) and keyboard-wedge scans in the
+// Vorrat store or use up products by their codes: pantry-scan-area.js (mixin) + scanner/pantry-scan.js.
 
 // Shopping list a pantry item was last restocked to (device only): used without asking.
 const RESTOCK_LIST_KEY = 'shoppinglist.restock-list';
@@ -55,11 +58,18 @@ function plain(entries) {
  * @param {(ids: string[]) => Promise<void>} options.removeItems
  * @param {(name: string, kind: string) => Promise<string>} options.createList new own list, returns its id
  * @param {() => string|null} [options.view] id of the place shown alone (#/pantry/<id>), null = «Alle Orte»
+ * @param {object} [options.scan] what the Vorrat scan needs besides (pantry-scan-area.js): products, addCode,
+ *        setCategory, categoryOf, amountText
  */
-export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeItems, createList, view = () => null }) {
+export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeItems, createList, view = () => null, scan = {} }) {
+    // Resolves the restock list asked for by a scan (askRestockList): the id, '' for a new list, null when closed.
+    let restockResolve = null;
+
     return {
         // Sections, quick entry per place, used up items and the search (only in «Alle Orte»), shared with «Alle Listen».
         ...listSectionsState({ itemsOf, units, addItem, updateItem, removeItems, searchable: () => !view() }),
+        // Scan button and keyboard-wedge scans of the Vorrat («Einlagern», «Aufbrauchen», «+ Nachkaufen»).
+        ...pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, ...scan }),
         // Pantry item to restock when the shopping list has to be picked or created (dialog).
         restocking: null,
         // Recognized entries waiting for a place (dialog) and the name of a new one.
@@ -74,6 +84,7 @@ export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeI
 
         init() {
             window.addEventListener(RESTOCK_EVENT, (event) => this.restock(event.detail.item));
+            this.initPantryScan();
             this.watchOfflineTip();
         },
 
@@ -140,17 +151,66 @@ export function pantryArea({ lists, itemsOf, units, addItem, updateItem, removeI
             return shoppingLists(lists());
         },
 
+        /** A list of the restock dialog: the scan waiting for it gets it, otherwise the item is restocked there. */
+        restockPick(target) {
+            if (restockResolve) {
+                const resolve = restockResolve;
+                restockResolve = null;
+                this.$refs.restockDialog.close();
+                resolve(target);
+                return;
+            }
+            this.restockTo(this.restocking, target);
+        },
+        /** The restock dialog closed: a scan waiting for a list gets none. */
+        restockClosed() {
+            this.restocking = null;
+            if (!restockResolve) return;
+            const resolve = restockResolve;
+            restockResolve = null;
+            resolve(null);
+        },
+
         /**
-         * Copies the item (name, amount, unit, photo) onto the shopping list ('' = a new one) unless it
-         * is open there already, and marks it used up in the pantry; undo removes the copy.
+         * The shopping list a scanned item is restocked to: the last used or only one, otherwise asked in the restock
+         * dialog (the camera pauses); '' = a new list (chosen there, never created silently), null = closed.
+         */
+        restockListFor(item) {
+            const target = restockTarget(shoppingLists(lists()), localStorage.getItem(RESTOCK_LIST_KEY));
+            if (target.action === 'add') return Promise.resolve(target.list.id);
+            pauseScanner();
+
+            return new Promise((resolve) => {
+                restockResolve = (listId) => {
+                    resumeScanner();
+                    resolve(listId);
+                };
+                this.restocking = item;
+                this.$nextTick(() => this.$refs.restockDialog.showModal());
+            });
+        },
+
+        /**
+         * Copies the item (name, amount, unit, photo) onto the shopping list ('' = a new one) unless it is open there
+         * already; remembers the list. Returns { listId, list (name), open, copyId }.
+         */
+        async restockCopy(item, target) {
+            const listId = target || await createList(this.$t('Shopping list'), 'shopping');
+            localStorage.setItem(RESTOCK_LIST_KEY, listId);
+            const list = lists().find((each) => each.id === listId)?.name ?? this.$t('Shopping list');
+            const open = itemsOf(listId).some((each) => !each.done && sameName(each.name, item.name));
+            const copyId = open ? null : await addItem(listId, restockItem(item));
+
+            return { listId, list, open, copyId };
+        },
+
+        /**
+         * Copies the item onto the shopping list ('' = a new one) unless it is open there already (restockCopy), and
+         * marks it used up in the pantry; undo removes the copy.
          */
         async restockTo(item, target) {
             if (this.restocking) this.$refs.restockDialog.close();
-            const listId = target || await createList(this.$t('Shopping list'), 'shopping');
-            localStorage.setItem(RESTOCK_LIST_KEY, listId);
-            const listName = lists().find((list) => list.id === listId)?.name ?? this.$t('Shopping list');
-            const open = itemsOf(listId).some((each) => !each.done && sameName(each.name, item.name));
-            const copyId = open ? null : await addItem(listId, restockItem(item));
+            const { list: listName, open, copyId } = await this.restockCopy(item, target);
             const message = open
                 ? this.$t('“:name” is already on “:list”', { name: item.name, list: listName })
                 : this.$t('“:name” added to “:list”', { name: item.name, list: listName });
