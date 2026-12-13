@@ -3,7 +3,12 @@
 // - single shot (phase 2, `continuous: false`): the first good hit is shown briefly, the dialog closes and
 //   `onResult(result)` gets the code ({ raw, format, kind, code, display, label }, detector.js `scanResult`);
 // - continuous (phases 3–5: Einlagern, Einkauf, Inventur): every hit calls `onResult` and the dialog stays open;
-//   the same code is ignored for `REPEAT_DELAY`, a different one is taken at once.
+//   the same code is ignored for `REPEAT_DELAY`, a different one is taken at once. A caller's `session` (reactive
+//   object, phase 3: the Vorrat scan of pantry-scan-area.js) adds a mode switch (`modes`, `mode`, `setMode`), a target
+//   select (`targets`: { label, placeholder, value, options, set }) on top and the result rows (`rows`: { id, kind,
+//   icon, text, undo, undone, actions: [{ label, run }] }, `undo(row)`, `run(row, action)`, the last one announced by
+//   `announcement`) below the preview; `onClose` runs when the dialog closed. `pauseScanner()`/`resumeScanner()` stop
+//   and restart the detection for a dialog on top («Neues Produkt», the restock list).
 // The camera runs only while the dialog is open and the page visible: closing (✕, back, Esc), `visibilitychange`
 // hidden and `pagehide` stop every track; a session counter drops late results of a closed session (no leak between
 // opens). Detection runs at most every `SCAN_INTERVAL` ms with one detection in flight, on the part of the frame
@@ -226,6 +231,12 @@ export function createHitFilter({ confirm = CONFIRM_LINEAR, repeatDelay = REPEAT
             streak = 0;
             last = null;
         },
+        /** The last hit counts as seen `now` again (ignored for another `repeatDelay`); the streak starts over. */
+        hold(now) {
+            candidate = null;
+            streak = 0;
+            if (last) last.at = now;
+        },
     };
 }
 
@@ -294,6 +305,21 @@ export function openScanner(options = {}) {
     instance?.open(options);
 }
 
+/** Pauses the detection while another dialog is on top (no-op when the scan dialog is closed). */
+export function pauseScanner() {
+    instance?.pause();
+}
+
+/** Detection again after `pauseScanner()` (no-op unless paused by it). */
+export function resumeScanner() {
+    if (instance?.pausedBy === 'caller') instance.resume();
+}
+
+/** Whether the scan dialog is open (a Vorrat scan then shows its result as a row there, not as a toast). */
+export function scannerOpen() {
+    return Boolean(instance && instance.state !== 'closed');
+}
+
 /** Alpine component of `<x-scan-dialog>` (registered as `scanDialog`). */
 export function scanDialog({ detectorLoader = getDetector, media = () => navigator.mediaDevices } = {}) {
     // Not reactive (Alpine proxies break MediaStream and the detector's private fields).
@@ -310,6 +336,7 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
     let cameraId = null;
     let cameras = [];
     let callback = null;
+    let closeCallback = null;
 
     return {
         // closed | loading | starting | scanning | paused | found | unavailable
@@ -318,6 +345,9 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
         loadingWhat: 'camera',
         reason: null,
         options: { mode: 'single', title: '', continuous: false },
+        // The caller's mode switch, target and result rows (continuous flows), null otherwise.
+        session: null,
+        pausedBy: null,
         result: null,
         results: [],
         torch: false,
@@ -356,10 +386,13 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
         },
 
         /** Opens the dialog and starts the camera (called from a click: the audio context may start here). */
-        open({ mode = 'single', title = '', continuous = false, onResult = null } = {}) {
+        open({ mode = 'single', title = '', continuous = false, onResult = null, session = null, onClose = null } = {}) {
             this.teardown();
             callback = typeof onResult === 'function' ? onResult : null;
+            closeCallback = typeof onClose === 'function' ? onClose : null;
             this.options = { mode, title, continuous: Boolean(continuous) };
+            this.session = session;
+            this.pausedBy = null;
             Object.assign(this, { result: null, results: [], manual: '', manualError: '', reason: null, stats: null });
             if (this.$store.prefs.scan_sound !== false && !audio) {
                 const Context = window.AudioContext ?? window.webkitAudioContext;
@@ -380,6 +413,11 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
         closed() {
             this.teardown();
             this.state = 'closed';
+            this.session = null;
+            this.pausedBy = null;
+            const done = closeCallback;
+            closeCallback = null;
+            done?.();
         },
 
         /** Stops the camera and the loop; late results of this session are dropped. */
@@ -595,7 +633,11 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
         },
         resume() {
             if (this.state !== 'paused') return;
-            filter.reset();
+            // After a dialog on top the package that caused it is usually still in view: its code stays ignored
+            // (`REPEAT_DELAY` from now on, renewed while it is seen), so a code just assigned is not counted again.
+            if (this.pausedBy === 'caller') filter.hold(Date.now());
+            else filter.reset();
+            this.pausedBy = null;
             if (stream && track?.readyState === 'live') {
                 const token = ++session;
                 this.state = 'scanning';
