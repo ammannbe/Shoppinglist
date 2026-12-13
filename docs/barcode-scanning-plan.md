@@ -1,6 +1,6 @@
 # Shoppinglist: barcode/QR scanning, plan
 
-Status: v2 (2026-12-13), **Phase 1 implemented** (2026-12-13, branch `feature/barcode-scanning`, see `AGENTS.md` «Barcode scanning»; deviations listed there: household visibility by sync rows with tombstones instead of a replication identifier reset, «Codes ohne Produkt» in `#/products`, `/me` `code_owners`); phases 2–6 open. Benjamin decided questions 1–5 (see «Decisions» below), open: the Open Food Facts mapping details. Request (Benjamin):
+Status: v2 (2026-12-13), **Phase 1 implemented** (2026-12-13, branch `feature/barcode-scanning`, see `AGENTS.md` «Barcode scanning»; deviations listed there: household visibility by sync rows with tombstones instead of a replication identifier reset, «Codes ohne Produkt» in `#/products`, `/me` `code_owners`); **Phase 2 implemented** (2026-12-13, same branch: camera scanner, single shot; `barcode-detector` 3.2.6 and `playwright-core` 1.66.0 pinned; deviations: the e2e check uses a canvas `captureStream()` fake camera instead of a y4m clip, the scan button is a viewfinder glyph `<x-scan-icon>`, the beep is the only scanner setting so far (`preferences.scan_sound`, vibration follows the device), the frame is 80 % × 55 % instead of 70 % × 35 % (QR codes fit); device checks on real phones still open); phases 3–6 open. Benjamin decided questions 1–5 (see «Decisions» below), open: the Open Food Facts mapping details. Request (Benjamin):
 «Die App mit einem Barcode/QR-Code Scan ergänzen. Produkte erhalten 1..n Codes, diese können dann abgescannt werden
 (bspw. für neue Produkte in den Vorrat, Inventur, beim Einkauf etc. pp.). Ggf. müsste das noch mit dem Laden gekoppelt
 werden, falls die Codes sich überschneiden könnten.»
@@ -603,7 +603,7 @@ with the privacy text), hint «Bluetooth-/USB-Scanner funktionieren wie eine Tas
 | # | Content | Effort | Ships alone? |
 |---|---|---|---|
 | 1 | `product_codes` table, `ProductCodeResource`, RxDB `productcodes`, household visibility, `barcodes.js`/`Gtin`, resolver, codes in the product/item dialogs by typing, find by code in `#/products`, keyboard-wedge scanners, renaming hooks. `store`/`match` columns included (no later schema bump) | M (4–5 d) | Yes: useful with a Bluetooth scanner and for preparing codes |
-| 2 | Camera scanner: `barcode-detector` ponyfill + native, wasm precache, scan dialog (single-shot), torch/zoom/camera switch, permission states, «Code scannen» in product dialogs and searches, device checks | M (4–5 d) | Yes (needs the package OK) |
+| 2 | Camera scanner: `barcode-detector` ponyfill + native, wasm precache, scan dialog (single-shot), torch/zoom/camera switch, permission states, «Code scannen» in product dialogs and searches, device checks | M (4–5 d) | Yes (needs the package OK) — **implemented 2026-12-13** except the real-device checks |
 | 3 | Vorrat: continuous scan, «Einlagern»/«Aufbrauchen», «Neues Produkt», undo, entry points | M (3–4 d) | Yes |
 | 4 | Shopping: «Einkauf», counters, not on the list, «Mit offenem Eintrag verbinden», ambiguity dialog, current shop chip | M (3–4 d) | Yes |
 | 5 | Inventur: session, diff, apply with undo, «kein Code» handling | L (5–7 d) | Yes, after 3 |

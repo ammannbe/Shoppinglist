@@ -37,6 +37,8 @@ class PreferenceController extends Controller
         'planner' => [],
         // Keyboard-wedge barcode scanners (USB/Bluetooth): fast key bursts ending in Enter are read as scans.
         'scan_wedge' => true,
+        // Beep of the camera scanner when a code was read (settings «Barcode-Scanner»).
+        'scan_sound' => true,
     ];
 
     /** Wish chips of the week planner (labels translated on the client, sent to the AI as text). */
@@ -57,6 +59,7 @@ class PreferenceController extends Controller
         $validated = $request->validate([
             'row_actions' => ['sometimes', Rule::in(['swipe', 'longpress'])],
             'scan_wedge' => ['sometimes', 'boolean'],
+            'scan_sound' => ['sometimes', 'boolean'],
             'list_sort' => ['sometimes', Rule::in(self::SORTS)],
             'hidden_stores' => ['sometimes', 'array', 'max:50'],
             'hidden_stores.*' => ['string', 'max:255'],

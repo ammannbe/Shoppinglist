@@ -286,11 +286,17 @@
                 <input x-model="newStore.code" class="field w-28" maxlength="10" :placeholder="$t('Code (optional)')" :aria-label="$t('Code (optional)')">
                 <button class="button-secondary" x-text="$t('Add')"></button>
             </form>
-            <input x-model="catalogSearch" @input="catalogLimit = 200" type="search" class="field w-full" autocomplete="off"
-                {{-- Products: a keyboard scanner's code searches by code (scanner/wedge.js) --}}
-                :data-wedge="route.view === 'products' ? '' : null" @code-scanned="handleScan($event.detail.raw)"
-                :placeholder="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]"
-                :aria-label="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]">
+            <div class="relative">
+                <input x-model="catalogSearch" @input="catalogLimit = 200" type="search" class="field w-full" :class="route.view === 'products' && 'pr-12'" autocomplete="off"
+                    {{-- Products: a keyboard scanner's code searches by code (scanner/wedge.js) --}}
+                    :data-wedge="route.view === 'products' ? '' : null" @code-scanned="handleScan($event.detail.raw)"
+                    :placeholder="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]"
+                    :aria-label="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]">
+                {{-- «Code scannen»: the camera scanner searches by code (handleScan: the code goes into the search) --}}
+                <button x-show="route.view === 'products'" type="button" class="icon-button absolute top-1/2 right-1 m-0 -translate-y-1/2 text-stone-600" data-scan-search
+                    @click="scanCode((result) => handleScan(result.raw, { format: result.format }), { title: $t('Search by code') })"
+                    :aria-label="$t('Scan code')" :title="$t('Scan code')"><x-scan-icon /></button>
+            </div>
 
             <p x-show="!catalog.length" class="py-6 text-center text-stone-500" x-text="{ units: $t('No units found.'), stores: $t('No shops found.'), products: $t('No products found.') }[route.view]"></p>
 
@@ -600,6 +606,9 @@
     {{-- Name popup: «Neue Liste …», «Neuer Ort …», «Neuer Menüplan …» (resources/js/name-dialog.js) --}}
     <x-name-dialog />
 
+    {{-- Camera scanner (resources/js/scanner/scan-dialog.js, `openScanner`) --}}
+    <x-scan-dialog />
+
     {{-- Rename list (overview), product, unit or shop (with code) --}}
     <dialog x-ref="renameDialog" class="dialog" @close="renamingDoc = null">
         <template x-if="renamingDoc">
@@ -699,7 +708,12 @@
         <template x-if="assigning">
             <form @submit.prevent="saveAssign()" class="space-y-4">
                 <x-dialog-header close="$refs.assignDialog.close()" x-text="$t('Assign code')" />
-                <p class="flex items-center gap-2 font-mono text-sm"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="assigning.display"></span></p>
+                <div class="flex items-center gap-2">
+                    <p class="flex min-w-0 flex-1 items-center gap-2 font-mono text-sm"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="assigning.display"></span></p>
+                    {{-- Scan the code again with the camera (e.g. a keyboard scanner misread it) --}}
+                    <button type="button" class="icon-button text-stone-600" data-scan-assign @click="scanCode((result) => rescanAssign(result))"
+                        :aria-label="$t('Scan the code again')" :title="$t('Scan the code again')"><x-scan-icon /></button>
+                </div>
                 <label class="block">
                     <span class="label" x-text="$t('Product')"></span>
                     <span class="relative block" @click.outside="close()" x-data="suggestField({ source: 'product', get: () => assigning.name, set: (value) => assigning.name = value })">
