@@ -35,7 +35,7 @@
                 <span x-show="route.view === 'planner' && !showTabs" class="block truncate" x-text="$t('Week planner')"></span>
                 <span x-show="route.view === 'offers'" class="block truncate" x-text="$t('All offers')"></span>
                 <span x-show="route.view === 'offer-settings'" class="block truncate" x-text="$t('Offers')"></span>
-                <span x-show="route.view === 'recipes' && !showTabs" class="block truncate" x-text="$t('Recipes')"></span>
+                <span x-show="route.view === 'recipes' && !showTabs" class="block truncate" x-text="$t('Meal plan')"></span>
                 <span x-show="route.view === 'products'" class="block truncate" x-text="$t('Products')"></span>
                 <span x-show="route.view === 'units'" class="block truncate" x-text="$t('Units')"></span>
                 <span x-show="route.view === 'stores'" class="block truncate" x-text="$t('Shops')"></span>
@@ -98,8 +98,8 @@
             </a>
         </div>
 
-        {{-- Overview tabs (resources/js/navigation.js): lists and Vorrat always, week planner and recipes with the assistant;
-             switching goes via the lists in the history --}}
+        {{-- Overview tabs (resources/js/navigation.js): lists and Vorrat always, Menüplan for verified accounts, the week planner
+             with the assistant; before /me answers the flags cached on the device (no jumping); switching goes via the lists --}}
         <nav x-show="showTabs" class="mx-auto flex max-w-xl gap-1 px-3 pb-2" :aria-label="$t('Overview')">
             <template x-for="entry in tabs" :key="entry.tab">
                 <a :href="entry.href" @click.prevent="openTab(entry.href)" class="tab min-w-0 truncate px-2 min-[400px]:px-3" :class="tab === entry.tab && 'tab-active'" :aria-current="tab === entry.tab && 'page'" x-text="$t(entry.label)"></a>
@@ -403,7 +403,7 @@
     </div>
 
     {{-- Edit item --}}
-    <dialog x-ref="editDialog" class="dialog" @close="editing = null">
+    <dialog x-ref="editDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'" @close="editing = null">
         <template x-if="editing">
             <form @submit.prevent="saveItem()" class="space-y-4">
                 <label class="block">
@@ -479,7 +479,7 @@
                     <template x-for="(recipe, index) in editing.recipes" :key="index">
                         <span>
                             <span x-show="index > 0">, </span>
-                            {{-- Saved recipe: Recipes tab with its dialog, otherwise the recipe app (own recipes) or the name --}}
+                            {{-- Saved recipe: Menüplan tab with its dialog, otherwise the recipe app (own recipes) or the name --}}
                             <a x-show="recipeHref(recipe)" :href="recipeHref(recipe)" @click.prevent="openRecipe(recipe)" class="font-medium text-violet-700 underline" x-text="recipe.name"></a>
                             <a x-show="!recipeHref(recipe) && recipe.url" :href="recipe.url" target="_blank" rel="noopener" class="font-medium text-violet-700 underline" x-text="recipe.name"></a>
                             <span x-show="!recipeHref(recipe) && !recipe.url" x-text="recipe.name"></span>
@@ -519,7 +519,7 @@
     </dialog>
 
     {{-- Share list (owner only, needs a connection) --}}
-    <dialog x-ref="shareDialog" class="dialog">
+    <dialog x-ref="shareDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'">
         <template x-if="shareList">
             <div class="space-y-4">
                 <h2 class="text-lg font-semibold" x-text="$t('Share')"></h2>
@@ -569,7 +569,7 @@
     </dialog>
 
     {{-- Rename list (overview), product, unit or shop (with code) --}}
-    <dialog x-ref="renameDialog" class="dialog" @close="renamingDoc = null">
+    <dialog x-ref="renameDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'" @close="renamingDoc = null">
         <template x-if="renamingDoc">
             <form @submit.prevent="saveRename()" class="space-y-4">
                 <label class="block">
@@ -641,7 +641,7 @@
     </dialog>
 
     {{-- Move an item to another list --}}
-    <dialog x-ref="moveDialog" class="dialog" @close="moving = null">
+    <dialog x-ref="moveDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'" @close="moving = null">
         <template x-if="moving">
             <div class="space-y-4">
                 <h2 class="font-semibold" x-text="$t('Move “:name” to', { name: moving.name })"></h2>
@@ -658,7 +658,7 @@
     </dialog>
 
     {{-- Category of a product (products view) --}}
-    <dialog x-ref="categoryDialog" class="dialog" @close="pickingCategory = null">
+    <dialog x-ref="categoryDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'" @close="pickingCategory = null">
         <template x-if="pickingCategory">
             <div class="space-y-4">
                 <h2 class="font-semibold" x-text="$t('Category for all “:name”', { name: pickingCategory.name })"></h2>

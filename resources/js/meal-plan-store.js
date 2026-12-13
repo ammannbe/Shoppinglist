@@ -6,7 +6,7 @@ import {
 
 // Recipe week plan on the device (RxDB `mealplans` + `mealentries`, synced in the background): the active
 // plan (device only, `shoppinglist.menu-plan`), creating the first plan on first use, and the writes the
-// Recipes tab and the planner share. Everything works offline. app.js hands over the database
+// Menüplan tab and the planner share. Everything works offline. app.js hands over the database
 // (setMealPlanDatabase) and keeps Alpine.store('data').mealplans / .mealentries up to date.
 
 // Last chosen plan (device only).

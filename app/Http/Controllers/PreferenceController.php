@@ -31,14 +31,17 @@ class PreferenceController extends Controller
         'offer_shops_off' => [],
         // Single offers (ids) the week planner leaves out; expired and deleted ones are pruned on saving.
         'offers_excluded' => [],
-        // Options of the week planner page, overridden in place: persons, count, ideas («Auch neue KI-Ideen»),
+        // Options of the week planner page, overridden in place: persons, count, ideas («Auch neue Ideen (KI)»),
         // wishes (WISHES keys) + wish_text, use_offers/use_pantry («Berücksichtigen»), household_size (the size
         // the persons were set with: a plan shared with another household size starts with that size again).
         'planner' => [],
     ];
 
     /** Wish chips of the week planner (labels translated on the client, sent to the AI as text). */
-    public const WISHES = ['vegetarian', 'vegan', 'quick', 'no_fish', 'no_pork', 'child_friendly', 'light'];
+    public const WISHES = ['vegetarian', 'quick', 'no_fish', 'child_friendly'];
+
+    /** Former wish chips: still accepted from cached older clients, the current client drops them. */
+    public const RETIRED_WISHES = ['vegan', 'no_pork', 'light'];
 
     public const COUNTRIES = ['CH', 'DE', 'AT'];
 
@@ -67,8 +70,8 @@ class PreferenceController extends Controller
             'planner.persons' => ['sometimes', 'integer', 'min:1', 'max:20'],
             'planner.count' => ['sometimes', 'integer', 'min:1', 'max:10'],
             'planner.ideas' => ['sometimes', 'boolean'],
-            'planner.wishes' => ['sometimes', 'array', 'max:'.count(self::WISHES)],
-            'planner.wishes.*' => ['string', 'distinct', Rule::in(self::WISHES)],
+            'planner.wishes' => ['sometimes', 'array', 'max:'.(count(self::WISHES) + count(self::RETIRED_WISHES))],
+            'planner.wishes.*' => ['string', 'distinct', Rule::in([...self::WISHES, ...self::RETIRED_WISHES])],
             'planner.wish_text' => ['sometimes', 'nullable', 'string', 'max:500'],
             'planner.use_offers' => ['sometimes', 'boolean'],
             'planner.use_pantry' => ['sometimes', 'boolean'],

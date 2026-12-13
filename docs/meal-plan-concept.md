@@ -3,6 +3,9 @@
 Status: draft v3 (2026-12-12), for review. Phase 1 (Vorrat area, option A) is implemented on `feature/pantry-area`, the rest is not. Based on `AGENTS.md` (sections "Week planner",
 "Pantry lists", "Households", "Sync architecture"); code details marked *(verify)* were not read yet.
 
+Naming (2026-12-13): the weekly menu became the recipe week plan of the tab «Menüplan» (formerly «Rezepte», route
+`#/recipes`), see `AGENTS.md` «Recipe week plan»; the tab names below are the ones of this draft.
+
 ## 1. Goal
 
 A weekly menu (the calendar week Monday–Sunday): per day pick what to cook for breakfast, lunch and dinner. It is a first-level part of the

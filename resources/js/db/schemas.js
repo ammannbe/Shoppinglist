@@ -48,7 +48,7 @@ export const items = {
         stores: { type: 'array', items: { type: 'string' }, default: [] },
         note: { type: ['string', 'null'] },
         // Recipes the item was planned for (week planner): { name, url|null, key|null }, key: the
-        // saved recipe (planned_recipes id, Recipes tab), missing in older entries.
+        // saved recipe (planned_recipes id, Menüplan tab), missing in older entries.
         recipes: {
             type: 'array',
             default: [],
@@ -120,7 +120,7 @@ export const stores = {
     required: ['id', 'name'],
 };
 
-// Recipe week plans («Rezepte-Wochenplan», Recipes tab): like lists, shared by email and with households
+// Recipe week plans («Rezepte-Wochenplan», Menüplan tab): like lists, shared by email and with households
 // (app/Sync/MealPlanResource.php).
 export const mealplans = {
     version: 0,

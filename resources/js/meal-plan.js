@@ -1,4 +1,4 @@
-// Recipe week plan («Rezepte-Wochenplan», Recipes tab and the planner's planned recipes): pure helpers
+// Recipe week plan («Rezepte-Wochenplan», Menüplan tab and the planner's planned recipes): pure helpers
 // without Alpine or RxDB (tests/js/meal-plan.test.js). Entries (RxDB `mealentries`): state `saved`
 // (vorgemerkt), `scheduled` (date + meal) or `done`; kind `recipe` (with a snapshot) or `text`.
 // The history («Verlauf») is derived: done, or scheduled with a date before the Monday of the current
@@ -84,7 +84,7 @@ export function inHistory(entry, today) {
 const byPosition = (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || String(a.id).localeCompare(String(b.id));
 
 /**
- * Entries of a plan in the groups of the Recipes tab: `saved` («Vorgemerkt»), `days` of the window (the
+ * Entries of a plan in the groups of the Menüplan tab: `saved` («Vorgemerkt»), `days` of the window (the
  * week from `start`, default the current week Monday–Sunday) with an entry list per meal (scheduled and
  * done ones with that day and meal), `history` («Verlauf», newest first; entries without a day by their
  * last change).

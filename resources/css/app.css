@@ -19,6 +19,19 @@ html.row-held body {
     display: none !important;
 }
 
+/* Variant of `.dialog` for the planner, the Menüplan and the Vorrat: a modal in the middle of the viewport with
+   visible space above and below; tall content scrolls inside. Unlayered on purpose: these dialogs are direct
+   children of `space-y-*` sections, whose utility sets `margin-block` on them and beat the component's `m-auto`
+   (the dialog stuck to the top like a sheet; only the last dialog of a section was centered). Lists, settings
+   and Chorelist keep the plain `.dialog`. */
+.dialog-centered {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+    max-height: calc(100dvh - 5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
 /* Links to server pages are unavailable offline. */
 .is-offline a[data-online] {
     opacity: 0.5;
@@ -116,5 +129,25 @@ html.row-held body {
     /* Scrolls inside when the window is too low (suggestion lists then scroll with the content). */
     .dialog {
         @apply m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100%-2rem))] overflow-y-auto overscroll-contain rounded-xl p-5 shadow-xl backdrop:bg-stone-900/40;
+    }
+
+    /* Light switch (role="switch", aria-checked gives the state), e.g. the planner's «Auch neue Ideen (KI)». */
+    .switch {
+        @apply relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full bg-stone-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700;
+    }
+    .switch::before {
+        /* 44 px hit area around the 28 px track */
+        content: '';
+        position: absolute;
+        inset: -0.5rem -0.25rem;
+    }
+    .switch[aria-checked='true'] {
+        @apply bg-emerald-700;
+    }
+    .switch-knob {
+        @apply inline-block size-5 translate-x-1 rounded-full bg-white shadow transition-transform;
+    }
+    .switch[aria-checked='true'] .switch-knob {
+        @apply translate-x-6;
     }
 }

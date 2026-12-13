@@ -119,7 +119,7 @@
     </section>
 
     {{-- Restock a pantry item: pick the shopping list (several, none used yet) or create one (none exists) --}}
-    <dialog x-ref="restockDialog" class="dialog" @close="restocking = null">
+    <dialog x-ref="restockDialog" class="dialog dialog-centered" @close="restocking = null">
         <template x-if="restocking">
             <div class="space-y-4">
                 <h2 class="font-semibold" x-text="$t('Restock “:name” on', { name: restocking.name })"></h2>
@@ -138,7 +138,7 @@
     </dialog>
 
     {{-- Items recognized on photos: not exactly one place: pick a place (the last used one first) or name a new one --}}
-    <dialog x-ref="placeDialog" class="dialog" @close="pantrySaving = null">
+    <dialog x-ref="placeDialog" class="dialog dialog-centered" @close="pantrySaving = null">
         <template x-if="pantrySaving">
             <div class="space-y-4">
                 <h2 class="font-semibold" x-text="$t('Save into which place?')"></h2>

@@ -17,7 +17,7 @@ import { createLightboxStore } from './lightbox.js';
 import { createPrefsStore } from './prefs.js';
 import { offerSettings, offersPool } from './offers.js';
 import { listActionIds } from './list-actions.js';
-import { backLinkFor, redirectedHash, settingsBackFrom, shownTabs, tabOf, tabOfHash } from './navigation.js';
+import { backLinkFor, redirectedHash, settingsBackFrom, shownTabs, tabFlagsOf, tabOf, tabOfHash, tabState } from './navigation.js';
 import { isPantry, rowRecipes, rowStores, shoppingLists } from './pantry.js';
 import { pantryArea, requestRestock } from './pantry-area.js';
 import { clearPlannerState, planner } from './planner.js';
@@ -45,6 +45,27 @@ const OFFER_LIST_KEY = 'shoppinglist.offer-list';
 // Former tab of the lists overview (shopping lists or pantries): the Vorrat is its own area now.
 localStorage.removeItem('shoppinglist.list-kind');
 const USER_KEY = 'shoppinglist.user';
+// Flags of the tab bar ({ email, assistant, verified }) of the last /me, for the first render (navigation.js tabFlagsOf).
+const TAB_FLAGS_KEY = 'shoppinglist.tab-flags';
+
+function readTabFlags() {
+    try {
+        return JSON.parse(localStorage.getItem(TAB_FLAGS_KEY) ?? 'null');
+    } catch {
+        return null;
+    }
+}
+
+/** The /me user as last known on this device: offline start (USER_KEY) and the tab bar of the next start. */
+function storeUser(user) {
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    localStorage.setItem(TAB_FLAGS_KEY, JSON.stringify(tabFlagsOf(user)));
+}
+
+function forgetUser() {
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(TAB_FLAGS_KEY);
+}
 
 const api = createApi();
 let db = null;
@@ -60,6 +81,8 @@ Alpine.store('sync', {
     // Message of the server when the access is blocked (status 'blocked').
     blocked: null,
     online: navigator.onLine,
+    // Tab bar flags of the last /me on this device (owner only), used until /me answers (no jumping tabs).
+    tabFlags: readTabFlags(),
 
     /**
      * The local database could not be opened (e.g. schema changed without migration):
@@ -178,7 +201,7 @@ Alpine.data('shoppinglist', () => ({
     newStore: { name: '', code: '' },
     storeFilters: JSON.parse(localStorage.getItem(STORE_FILTER_KEY) ?? '{}'),
     shareListId: null,
-    // What is shared: 'lists' (shopping lists and places) or 'mealplans' (recipe week plans, Recipes tab).
+    // What is shared: 'lists' (shopping lists and places) or 'mealplans' (recipe week plans, Menüplan tab).
     shareKind: 'lists',
     shareEmail: '',
     shareError: null,
@@ -577,10 +600,28 @@ Alpine.data('shoppinglist', () => ({
     // ---- overview tabs: lists and Vorrat, with the assistant also week planner and recipes (navigation.js)
 
     get tab() {
-        return tabOf(this.route.view, this.assistantEnabled, this.accountReady);
+        const { assistant, account } = this.tabAccess;
+
+        return tabOf(this.route.view, assistant, account);
     },
 
-    /** Logged in and verified: the recipe week plan (Recipes tab) syncs and can be shared, also without the assistant. */
+    /**
+     * Shared dialogs of the app (edit, share, rename, move, category) opened on the planner, the Menüplan or the
+     * Vorrat are vertically centered like the dialogs of those pages (`.dialog-centered`); lists and settings
+     * keep the plain `.dialog`.
+     */
+    get centeredDialogs() {
+        return ['planner', 'recipes', 'pantry'].includes(this.route.view);
+    },
+
+    /** Assistant/account for the tab bar: /me, or before it answers the flags cached on the device (tabState). */
+    get tabAccess() {
+        const sync = Alpine.store('sync');
+
+        return tabState(sync.user, sync.status, sync.tabFlags, localStorage.getItem(OWNER_KEY));
+    },
+
+    /** Logged in and verified: the recipe week plan (Menüplan tab) syncs and can be shared, also without the assistant. */
     get accountReady() {
         return Boolean(Alpine.store('sync').user?.verified);
     },
@@ -590,7 +631,9 @@ Alpine.data('shoppinglist', () => ({
     },
 
     get tabs() {
-        return shownTabs(this.assistantEnabled, this.accountReady);
+        const { assistant, account } = this.tabAccess;
+
+        return shownTabs(assistant, account);
     },
 
     /** Tabs are siblings: from the lists a tab is pushed, between the other tabs it goes via the lists. */
@@ -1042,7 +1085,7 @@ Alpine.data('shoppinglist', () => ({
     },
 
     /**
-     * Link of an item's recipe to the saved recipe (Recipes tab with its dialog), null for
+     * Link of an item's recipe to the saved recipe (Menüplan tab with its dialog), null for
      * entries without key (older ones; they show the name or the recipe app link).
      */
     recipeHref(recipe) {
@@ -1394,7 +1437,7 @@ Alpine.data('shoppinglist', () => ({
             await api.put('/announcements/emails', { announcement_emails: value });
             const user = Alpine.store('sync').user;
             user.announcements = { ...user.announcements, emails: value };
-            localStorage.setItem(USER_KEY, JSON.stringify(user));
+            storeUser(user);
         });
     },
 
@@ -1520,7 +1563,7 @@ async function wipeLocalData() {
     await replication?.cancel();
     await db?.remove();
     localStorage.removeItem(OWNER_KEY);
-    localStorage.removeItem(USER_KEY);
+    forgetUser();
     clearPlannerState();
     clearRecipeCache();
     clearMealPlanState();
@@ -1586,7 +1629,7 @@ async function connect() {
         if (isBlocked(error)) {
             block(error.message);
         } else if (error instanceof HttpError && error.status === 401) {
-            localStorage.removeItem(USER_KEY);
+            forgetUser();
             Alpine.store('announcements').clear();
             sync.user = null;
             sync.status = localStorage.getItem(OWNER_KEY) ? 'expired' : 'local';
@@ -1607,7 +1650,7 @@ async function connect() {
         location.reload();
         return;
     }
-    localStorage.setItem(USER_KEY, JSON.stringify(sync.user));
+    storeUser(sync.user);
     Alpine.store('announcements').connect(sync.user);
 
     await Alpine.store('prefs').connect(sync.user);
@@ -1648,7 +1691,7 @@ async function refreshUser() {
             return;
         }
         sync.user = user;
-        localStorage.setItem(USER_KEY, JSON.stringify(user));
+        storeUser(user);
         if (notice) Alpine.store('notice').show(notice);
     } catch {
         // Offline, signed out or blocked: handled by connect() and the replication.
@@ -1663,7 +1706,7 @@ function isBlocked(error) {
 /** Local data stays on the device; nothing is synced until the access is enabled again. */
 function block(message) {
     const sync = Alpine.store('sync');
-    localStorage.removeItem(USER_KEY);
+    forgetUser();
     sync.user = null;
     sync.blocked = message;
     sync.status = 'blocked';
@@ -1715,7 +1758,7 @@ onResponseData((data) => {
     const user = withRecipeApp(sync.user, data);
     if (user === sync.user) return;
     sync.user = user;
-    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    storeUser(user);
 });
 document.addEventListener('visibilitychange', () => refreshUser());
 
@@ -1745,7 +1788,7 @@ if (recipesResult) {
 if (new URLSearchParams(location.search).get('deleted')) {
     history.replaceState(null, '', `/${location.hash}`);
     localStorage.removeItem(OWNER_KEY);
-    localStorage.removeItem(USER_KEY);
+    forgetUser();
     clearPlannerState();
     clearRecipeCache();
     clearMealPlanState();

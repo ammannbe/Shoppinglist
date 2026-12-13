@@ -1,10 +1,11 @@
 {{--
-    Recipes tab (#/recipes, resources/js/recipe-history.js) = the shared recipe week plan («Rezepte-Wochenplan»):
+    Menüplan tab (#/recipes, resources/js/recipe-history.js) = the shared recipe week plan («Rezepte-Wochenplan»):
     plan switcher and «Teilen» on top, «Vorgemerkt» (saved entries), «Diese Woche» (the calendar week Monday–Sunday,
     ‹ › by a week, one card per day with zMorge / zMittag / zNacht side by side) and «Verlauf» (done, or scheduled
     before this week's Monday). Entries live
-    in RxDB (offline, synced, shared with the plan's members). Tap opens the details (recipe dialog) with day,
-    meal, persons and the actions; «+» adds a free text, a bookmarked or earlier entry or an own recipe.
+    in RxDB (offline, synced, shared with the plan's members). Tap opens the details (recipe dialog, centered) with day,
+    meal, persons and the actions; «+» adds a free text, a bookmarked or earlier entry or an own recipe. «Hinzufügen»
+    («Vorgemerkt») opens the planner (#/planner) for users with the assistant, otherwise the same add dialog.
     `#/recipes/<key>` (recipe links of items) opens the dialog of that key.
 --}}
 <section x-show="route.view === 'recipes'" class="space-y-5"
@@ -57,7 +58,9 @@
             <section class="space-y-2">
                 <div class="flex items-center gap-2">
                     <h2 class="flex-1 text-sm font-semibold text-stone-600" x-text="`${$t('Bookmarked')} (${groups.saved.length})`"></h2>
-                    <button type="button" class="text-sm font-medium text-emerald-800 underline underline-offset-2" @click="openAdd()" x-text="$t('Add')"></button>
+                    <a x-show="plannerAvailable" href="#/planner" class="inline-flex min-h-11 items-center text-sm font-medium text-emerald-800 underline underline-offset-2"
+                        @click.prevent="openPlanner()" x-text="$t('Add')"></a>
+                    <button type="button" x-show="!plannerAvailable" class="min-h-11 text-sm font-medium text-emerald-800 underline underline-offset-2" @click="openAdd()" x-text="$t('Add')"></button>
                 </div>
                 <p x-show="!groups.saved.length" class="text-sm text-stone-500" x-text="$t('Nothing bookmarked. Plan recipes in the week planner or add your own here.')"></p>
                 <ul x-show="groups.saved.length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-emerald-200 bg-white">
@@ -171,8 +174,8 @@
                             </select>
                         </label>
                     </div>
-                    {{-- Free texts: persons here; recipes: in the servings check below (own recipes) or here --}}
-                    <div x-show="!servingsInfo(detail)" class="flex items-center gap-2">
+                    {{-- Persons (= the wanted servings; own recipes scale from the base confirmed in the servings check below) --}}
+                    <div class="flex items-center gap-2">
                         <span class="label mb-0 flex-1" x-text="$t('Persons')"></span>
                         <button type="button" class="icon-button border border-stone-300" @click="setPersons(detailEntry, (detailEntry.persons ?? 1) - 1)" :aria-label="$t('Fewer')">−</button>
                         <input type="number" min="1" max="100" inputmode="numeric" class="field w-16 text-center" :value="detailEntry.persons ?? ''" @change="setPersons(detailEntry, $event.target.value)" :aria-label="$t('Persons')">
@@ -207,7 +210,6 @@
             <span class="contents">
                 <button type="button" class="mr-auto text-stone-600 underline" @click="remove(detailEntry)" x-text="$t('Remove')"></button>
                 <button type="button" x-show="detailEntry.state === 'done'" class="button-secondary" @click="again(detail)" x-text="$t('Plan again')"></button>
-                <button type="button" x-show="detailEntry.state !== 'done'" class="button-secondary" @click="markDone(detailEntry)" x-text="$t('Mark as done')"></button>
                 <button type="button" class="button" @click="openList(detailEntry)" x-text="$t('Onto a list …')"></button>
             </span>
         </template>
@@ -242,7 +244,7 @@
     </x-recipe-dialog>
 
     {{-- Add into a slot (or «Vorgemerkt»): free text, a bookmarked entry (moved), an earlier one (copied), an own recipe --}}
-    <dialog x-ref="addDialog" class="dialog" @close="adding = null">
+    <dialog x-ref="addDialog" class="dialog dialog-centered" @close="adding = null">
         <template x-if="adding">
             <div class="space-y-4">
                 <h2 class="text-lg font-semibold" x-text="adding.date ? `${dayLabel(adding.date)} · ${mealLabel(adding.meal)}` : $t('Bookmark')"></h2>
@@ -308,7 +310,7 @@
     </dialog>
 
     {{-- Onto a shopping list: the ingredients scaled to the persons (or the title), merge question like the planner --}}
-    <dialog x-ref="listDialog" class="dialog" @close="listing = null">
+    <dialog x-ref="listDialog" class="dialog dialog-centered" @close="listing = null">
         <template x-if="listing">
             <form class="space-y-4" @submit.prevent="addToList()">
                 <h2 class="text-lg font-semibold" x-text="$t('“:name” onto a list', { name: listing.title })"></h2>

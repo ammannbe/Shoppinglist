@@ -3,9 +3,9 @@ import { createApi, HttpError } from './api.js';
 import { closeDialogThen } from './layers.js';
 import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import {
-    legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerOptions, plannerSelection, recipePayload, rejectSuggestion,
+    legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerOptions, plannerSelection, recipePayload,
     remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, suggestionRequest, SYNCED_KEYS, syncedState, WISHES,
-    wishesText, withoutPlanned,
+    wishesText, withoutPlanned, withPersons,
 } from './planner-state.js';
 import { addDays, localDate, MEAL_LABELS, MEALS, normalizePersons, plannedOfPlan, recipeSnapshot } from './meal-plan.js';
 import {
@@ -33,12 +33,14 @@ const OWNER_KEY = 'shoppinglist.owner';
 const PLANNED_KEY = 'shoppinglist.planned';
 // Recipes whose items an older version added to a list, "used" not sent yet ([{ ids, added_at }], device only).
 const USED_KEY = 'shoppinglist.planned-used';
-// Shopping list the plan sheet (and the Recipes tab) added to last (device only).
+// Shopping list the plan sheet (and the Menüplan tab) added to last (device only).
 const LIST_KEY = 'shoppinglist.planner-list';
 // Keys of the former wizard (device only), removed on start.
 const LEGACY_KEYS = ['shoppinglist.planner-step', 'shoppinglist.planner-shops', 'shoppinglist.planner-intro'];
 const PUSH_DELAY = 1000;
 const OPTIONS_DELAY = 600;
+// The offline tooltip of the search buttons disappears after this time (or with the next tap elsewhere).
+const OFFLINE_TIP_TIME = 4000;
 const api = createApi();
 
 /** Logout or another account: the planner state of this device is removed with the local data. */
@@ -89,7 +91,7 @@ function pantryNames(items = currentPantryItems()) {
     return [...new Set(items.map((item) => String(item.name ?? '').trim()).filter(Boolean))];
 }
 
-/** What a recipe planned again in the Recipes tab is matched with: the user's offers and the Vorrat. */
+/** What a recipe planned again in the Menüplan tab is matched with: the user's offers and the Vorrat. */
 export function currentSelection() {
     return plannerSelection(Alpine.store('prefs')?.planner ?? null, pantryNames());
 }
@@ -107,7 +109,7 @@ function initialState() {
     return {
         suggestions: [],
         // Suggestions rejected in this run ({ key, name, recipe_id }): never suggested again until
-        // "Remove found recipes".
+        // «Suche löschen». The page no longer rejects (older states and devices may have some).
         rejected: [],
         // Name search: the typed text and the recipes of the recipe app found for it.
         query: '',
@@ -137,6 +139,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
     let pushing = false;
     let pulling = false;
     let sheetTimer = null;
+    let offlineTipTimer = null;
 
     return {
         ...initialState(),
@@ -157,6 +160,8 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
         detail: null,
         // Plan sheet («Auf Liste …»): { recipe, persons, items, loading, error, target, mode, listName, mergeCount, date, meal, offline }.
         sheet: null,
+        // Search button whose offline tooltip is shown ('search' | 'more'), null: none (<x-offline-tip>).
+        offlineTip: null,
         ...requests(),
         ...servingsCheck(),
 
@@ -172,6 +177,13 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             Object.keys(initialState()).forEach((key) => this.$watch(key, save));
             // Options: overriding one changes the default (preferences.planner, sent a moment later).
             ['persons', 'count', 'ideas', 'wishes', 'wish_text', 'use_offers', 'use_pantry'].forEach((key) => this.$watch(key, () => this.optionsChanged()));
+            // The persons are the wanted servings of the shown recipes (no field per recipe).
+            this.$watch('persons', () => this.applyPersons());
+            // The offline tooltip goes with the next tap elsewhere.
+            document.addEventListener('pointerdown', (event) => {
+                if (this.offlineTip && !event.target.closest?.('[data-offline-anchor]')) this.hideOfflineTip();
+            });
+            window.addEventListener('online', () => this.hideOfflineTip());
             // The account's options arrived (/me after login or on another device): taken unless changed here.
             Alpine.effect(() => {
                 const prefs = Alpine.store('prefs').planner;
@@ -181,7 +193,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
                 optionsJson = null;
                 this.optionsChanged();
             }
-            // A recipe of the Recipes tab changed (details created, imported).
+            // A recipe of the Menüplan tab changed (details created, imported).
             window.addEventListener('planned-recipe', (event) => this.updatePlanned(event.detail));
 
             const opened = ({ force = false } = {}) => {
@@ -271,6 +283,17 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             optionsJson = json;
             const { household_size: size, ...shown } = options;
             Object.assign(this, shown);
+        },
+
+        /** The persons as wanted servings of the suggestions and found recipes (batch recipes keep their units). */
+        applyPersons() {
+            const persons = normalizePersons(this.persons);
+            if (!persons) return;
+            const wanted = Math.min(20, persons);
+            const suggestions = withPersons(this.suggestions, wanted);
+            if (suggestions !== this.suggestions) this.suggestions = suggestions;
+            const found = withPersons(this.found, wanted);
+            if (found !== this.found) this.found = found;
         },
 
         toggleWish(key) {
@@ -392,7 +415,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             return Alpine.store('sync').user?.recipes ?? null;
         },
 
-        /** «Nur meine Rezepte | Auch neue KI-Ideen» only with a connected recipe app (else AI ideas only). */
+        /** Switch «Auch neue Ideen (KI)» only with a connected recipe app (else AI ideas only). */
         get chooseSource() {
             return Boolean(this.recipes?.connected);
         },
@@ -407,17 +430,60 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
 
         // ---- search: empty = suggestions, a name = the recipe app + own dish
 
-        /** The main button: suggestions without a text, otherwise the name search. */
+        /**
+         * The primary button of the search group at the end of the page: suggestions without a text («Suchen»,
+         * with suggestions shown «Weitere suchen»), otherwise the name search.
+         */
         async search() {
+            if (!this.isOnline()) {
+                this.showOfflineTip('search');
+                return;
+            }
             const text = this.query.trim();
             if (text) await this.searchByName(text);
-            else await this.suggest();
+            else await this.suggest(this.moreBelow ? 'more' : 'search');
         },
 
-        get searchLabel() {
-            if (this.query.trim()) return this.$t('Search');
+        /** Suggestions shown and the field empty: the primary button is «Weitere suchen». */
+        get moreBelow() {
+            return this.suggestions.length > 0 && !this.query.trim();
+        },
 
-            return this.suggestions.length ? this.$t('Suggest more recipes') : this.$t('Search');
+        /** Something to clear: «Suche löschen» left of the primary button. */
+        get hasResults() {
+            return this.suggestions.length > 0 || this.rejected.length > 0 || Boolean(this.searched);
+        },
+
+        /**
+         * New results appear above the search group (the end of the page): the page keeps its position (no
+         * jump), the first new result is scrolled into view gently when it is not visible (below the header).
+         */
+        revealResult(key) {
+            this.$nextTick(() => {
+                const element = this.$root.querySelector(`[data-result="${CSS.escape(key)}"]`);
+                if (!element) return;
+                const { top, bottom } = element.getBoundingClientRect();
+                const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+                if (top >= header && Math.min(bottom, top + 160) <= window.innerHeight) return;
+                const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+                element.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+            });
+        },
+
+        isOnline() {
+            return navigator.onLine && Alpine.store('sync').online !== false;
+        },
+
+        /** Offline tap on a search button (greyed out, aria-disabled): the tooltip above it for a few seconds. */
+        showOfflineTip(key) {
+            this.offlineTip = key;
+            clearTimeout(offlineTipTimer);
+            offlineTipTimer = setTimeout(() => this.hideOfflineTip(), OFFLINE_TIP_TIME);
+        },
+
+        hideOfflineTip() {
+            clearTimeout(offlineTipTimer);
+            this.offlineTip = null;
         },
 
         clearQuery() {
@@ -429,10 +495,15 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
 
         /**
          * Further suggestions from offers, Vorrat and season: added to the shown ones; planned, shown and
-         * rejected recipes are left out ("Remove found recipes" starts afresh).
+         * rejected recipes are left out («Suche löschen» starts afresh). `key`: 'search' («Suchen») or 'more'
+         * («Weitere suchen»), the label of the primary button that shows the progress and errors.
          */
-        async suggest() {
-            await this.run('search', this.$t('Looking for recipes …'), async () => {
+        async suggest(key = 'search') {
+            if (!this.isOnline()) {
+                this.showOfflineTip('search');
+                return;
+            }
+            await this.run(key, this.$t('Looking for recipes …'), async () => {
                 const shown = this.suggestions.length > 0;
                 const persons = normalizePersons(this.persons) ?? 4;
                 const result = await api.post('/planner/suggestions', {
@@ -454,6 +525,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
                 }));
                 this.suggestions = [...this.suggestions, ...added];
                 this.warning = shown && !added.length ? this.$t('No further recipes found.') : result.warning;
+                if (added.length) this.revealResult(added[0].key);
             });
         },
 
@@ -461,12 +533,16 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
         async searchByName(text) {
             this.searched = text;
             this.found = [];
-            if (!this.recipes?.connected) return;
+            if (!this.recipes?.connected) {
+                this.revealResult('found');
+                return;
+            }
             await this.run('search', this.$t('Searching …'), async () => {
                 const { recipes } = await api.post('/planner/recipe-search', { query: text });
                 if (this.query.trim() !== text) return;
                 this.found = recipes.map((recipe) => ({ uses_offers: [], uses_pantry: [], uses_season: [], ...recipe, servings: defaultWanted(servingsInfo(recipe), normalizePersons(this.persons) ?? 4) }));
             });
+            if (this.searched === text) this.revealResult('found');
         },
 
         /** Found recipes that are not planned yet. */
@@ -481,23 +557,17 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             return { key: `custom-${uuid7()}`, source: 'custom', name, servings: normalizePersons(this.persons) ?? 4, uses_offers: [], uses_pantry: [], uses_season: [] };
         },
 
-        /** Rejects a suggestion: it disappears and is not suggested again in this planner run. */
-        reject(suggestion) {
-            const done = () => Object.assign(this, rejectSuggestion(this.suggestions, this.rejected, suggestion));
-            if (this.detail?.key === suggestion.key) closeDialogThen(this.$refs.recipeDialog, done);
-            else done();
-        },
-
-        isSuggestion(recipe) {
-            return this.suggestions.some((each) => each.key === recipe.key);
-        },
-
-        /** Removes the found and the rejected recipes, the next search starts afresh. */
+        /**
+         * «Suche löschen»: removes the suggestions, the name search and the rejected recipes (after a
+         * confirmation), the next search starts afresh.
+         */
         clearFound() {
             if (!confirm(this.$t('Remove the found recipes?'))) return;
             this.suggestions = [];
             this.rejected = [];
             this.warning = null;
+            this.clearQuery();
+            if (this.errorKey === 'more') this.error = null;
         },
 
         // ---- saved recipes (server, planned_recipes): ideas imported into the recipe app
@@ -681,7 +751,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             return MEALS.map((meal) => ({ meal, label: this.$t(MEAL_LABELS[meal]) }));
         },
 
-        /** «Heute · Sa 13.12.», «Morgen · So 14.12.», «Mo 15.12.» (like the Recipes tab). */
+        /** «Heute · Sa 13.12.», «Morgen · So 14.12.», «Mo 15.12.» (like the Menüplan tab). */
         dayLabel(date, today = localDate()) {
             const [year, month, day] = date.split('-').map(Number);
             const text = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
@@ -761,7 +831,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             }
         },
 
-        /** The recipe's entry with the sheet's persons, ingredients (for the Recipes tab) and outcome. */
+        /** The recipe's entry with the sheet's persons, ingredients (for the Menüplan tab) and outcome. */
         async writeSheetEntry(plan, entryId, toList) {
             const sheet = this.sheet;
             const recipe = sheet.recipe;

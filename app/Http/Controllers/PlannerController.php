@@ -180,7 +180,7 @@ class PlannerController extends Controller
                 'recipes' => array_values(array_unique(array_map(fn (string $name) => $names[mb_strtolower($name)] ?? $name, $item['recipes'] ?? []))),
             ], $this->assistant->shoppingList(array_values($recipes), $data['offers'] ?? [], $data['pantry'] ?? [], $this->language()));
 
-            // The recipes are saved (Recipes tab), own recipes with the ingredients loaded above.
+            // The recipes are saved (Menüplan tab), own recipes with the ingredients loaded above.
             // They stay planned: they are on a list once the client added the items (POST
             // /planned-recipes/used). Recipes without key (older clients) are not saved.
             $saving = array_filter($data['recipes'], fn (array $recipe) => filled($recipe['key'] ?? null));
@@ -418,7 +418,7 @@ class PlannerController extends Controller
     /**
      * Hand an AI recipe idea to the recipe app as a draft. The user checks and imports it there
      * (matching foods, units and the category), so nothing is created without a person.
-     * An idea with a key is saved first if it is not yet (Recipes tab), so the import link is kept.
+     * An idea with a key is saved first if it is not yet (Menüplan tab), so the import link is kept.
      */
     public function saveRecipe(Request $request): JsonResponse
     {

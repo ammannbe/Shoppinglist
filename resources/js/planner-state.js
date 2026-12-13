@@ -2,6 +2,8 @@
 // (PlannerStateController), the options (preferences.planner) and the plan sheet's rules, without Alpine
 // or the browser so they can be tested (tests/js/planner-state.test.js).
 
+import { servingsInfo } from './servings.js';
+
 /**
  * Parts of the planner state kept on the server (cross-device): the found suggestions, the rejected ones
  * and the name search (`query` + its results `found`). Busy flags, errors and warnings stay on the
@@ -13,15 +15,15 @@ export const SYNCED_KEYS = ['suggestions', 'rejected', 'query', 'found'];
 /** Rejected suggestions remembered per planner run (the server takes 100 names and ids). */
 export const REJECTED_LIMIT = 100;
 
-/** Wish chips (PreferenceController::WISHES) with their translation keys. */
+/**
+ * Wish chips (PreferenceController::WISHES) with their translation keys. Retired chips (vegan, no pork,
+ * light: PreferenceController::RETIRED_WISHES) are dropped from stored options by `plannerOptions`.
+ */
 export const WISHES = [
     { key: 'vegetarian', label: 'vegetarian' },
-    { key: 'vegan', label: 'vegan' },
     { key: 'quick', label: 'quick' },
     { key: 'no_fish', label: 'no fish' },
-    { key: 'no_pork', label: 'no pork' },
     { key: 'child_friendly', label: 'child-friendly' },
-    { key: 'light', label: 'light' },
 ];
 
 /** Options of the planner page when the user has none (preferences.planner). */
@@ -120,7 +122,7 @@ export function syncedState(state) {
 }
 
 /**
- * The selection a recipe planned again in the Recipes tab is matched with (POST /planned-recipes/{id}/plan):
+ * The selection a recipe planned again in the Menüplan tab is matched with (POST /planned-recipes/{id}/plan):
  * the user's offers (resolved by the server) unless switched off in the planner, and the Vorrat names.
  *
  * @param {object|null} options preferences.planner
@@ -254,6 +256,24 @@ export function rejectSuggestion(suggestions, rejected, suggestion) {
         suggestions: (suggestions ?? []).filter((each) => each.key !== suggestion.key),
         rejected: [...(rejected ?? []).filter((each) => each.key !== suggestion.key), entry].slice(-REJECTED_LIMIT),
     };
+}
+
+/**
+ * The planner's persons («Für wie viele Personen?») as the wanted servings of the shown recipes (suggestions,
+ * found ones): the plan sheet starts with them and own recipes scale from their confirmed base. Own batch
+ * recipes (Blech, Form …) keep their whole units. The same array when nothing changes.
+ */
+export function withPersons(recipes, persons) {
+    if (!Array.isArray(recipes) || !(persons >= 1)) return recipes;
+    let changed = false;
+    const next = recipes.map((recipe) => {
+        if (servingsInfo(recipe)?.kind === 'batch' || Number(recipe.servings) === persons) return recipe;
+        changed = true;
+
+        return { ...recipe, servings: persons };
+    });
+
+    return changed ? next : recipes;
 }
 
 /**
