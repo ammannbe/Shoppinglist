@@ -43,6 +43,8 @@ import { suggestField } from './suggest.js';
 import { swipeRow } from './swipe.js';
 import { createUndoStore } from './undo.js';
 import { createInstallStore } from './install.js';
+import { forgetScanState } from './scanner/scan-state.js';
+import { listUnused } from './scanner/inventory.js';
 
 const RESYNC_INTERVAL = 30_000;
 // /me is loaded again on foreground and when the settings or the planner open, at most this often.
@@ -1080,6 +1082,19 @@ Alpine.data('shoppinglist', () => ({
         await db.items.bulkRemove(ids);
     },
 
+    /** The item as stored now (plain), null when gone: the Inventur reads it right before writing and undoing. */
+    async findItem(id) {
+        return (await db.items.findOne(id).exec())?.toJSON() ?? null;
+    },
+
+    /** Removes a list created by the Inventur for its restock copies again while unused (own, unshared, no other items). */
+    async removeUnusedList(id, removedIds = []) {
+        const list = await db.lists.findOne(id).exec();
+        if (!list) return;
+        const items = (await db.items.find({ selector: { shopping_list_id: id } }).exec()).map((doc) => doc.toJSON());
+        if (listUnused(list.toJSON(), items, removedIds)) await list.remove();
+    },
+
     // ---- shops (own ones: name + optional code, the items keep the tag)
 
     /**
@@ -1837,6 +1852,8 @@ async function wipeLocalData() {
     clearRecipeCache();
     clearMealPlanState();
     clearAnnouncements();
+    // The open Inventur, the scan shop/list/mode of this account (scanner/scan-state.js).
+    forgetScanState();
 }
 
 async function boot() {
@@ -2072,6 +2089,7 @@ if (new URLSearchParams(location.search).get('deleted')) {
     clearRecipeCache();
     clearMealPlanState();
     clearAnnouncements();
+    forgetScanState();
     removeDatabase({ storage: getRxStorageDexie() }).catch(() => {}).finally(() => {
         Alpine.store('notice').show(translate(Alpine.store('i18n').locale, 'Your account has been deleted.'));
         boot();

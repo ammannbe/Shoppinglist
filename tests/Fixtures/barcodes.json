@@ -1,5 +1,5 @@
 {
-    "_comment": "Shared by tests/Feature/GtinTest.php (App\\Support\\Gtin) and tests/js/barcodes.test.js (resources/js/barcodes.js). Known codes: 4006381333931, 036000291452, UPC-E 04252614 = 042100005264, 96385074, GS1 Digital Link 09506000134352, GTIN-14 10012345678902.",
+    "_comment": "Shared by tests/Feature/GtinTest.php (App\\Support\\Gtin) and tests/js/barcodes.test.js (resources/js/barcodes.js). Known codes: 4006381333931, 036000291452, UPC-E 04252614 = 042100005264, 96385074, GS1 Digital Link 09506000134352, GTIN-14 10012345678902. Ambiguous 8 digits (valid EAN-8 and UPC-E): 01234565 (UPC-A 012345000065), 10425268 (UPC-A 104252000068); `in_store` is isInStoreCode of the normalised code, `alt_codes`/`ambiguous` the other reading.",
     "check_digits": [
         { "body": "400638133393", "digit": 1 },
         { "body": "03600029145", "digit": 2 },
@@ -21,6 +21,10 @@
         { "input": "96385074", "format": "ean_8", "kind": "gtin", "code": "00000096385074", "display": "96385074", "in_store": false },
         { "input": "21234569", "format": null, "kind": "gtin", "code": "00000021234569", "display": "21234569", "in_store": true },
         { "input": "01234565", "format": "ean_8", "kind": "gtin", "code": "00000001234565", "display": "01234565", "in_store": true },
+        { "input": "01234565", "format": null, "kind": "gtin", "code": "00000001234565", "display": "01234565", "in_store": false, "alt_codes": ["00012345000065"], "ambiguous": true },
+        { "input": "01234565", "format": "upc_e", "kind": "gtin", "code": "00012345000065", "display": "012345000065", "in_store": false, "stored_format": "upc_e", "alt_codes": ["00000001234565"] },
+        { "input": "10425268", "format": null, "kind": "gtin", "code": "00000010425268", "display": "10425268", "in_store": false, "alt_codes": ["00104252000068"], "ambiguous": true },
+        { "input": "10425268", "format": "ean_8", "kind": "gtin", "code": "00000010425268", "display": "10425268", "in_store": false },
         { "input": "2112345012506", "format": "ean_13", "kind": "gtin", "code": "02112345012506", "display": "2112345012506", "in_store": true },
         { "input": "0212345678909", "format": null, "kind": "gtin", "code": "00212345678909", "display": "0212345678909", "in_store": true },
         { "input": "10012345678902", "format": null, "kind": "gtin", "code": "10012345678902", "display": "10012345678902", "in_store": false },

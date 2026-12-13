@@ -7,7 +7,9 @@ use App\Models\ProductCode;
 use App\Models\StandardProductCode;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -68,6 +70,8 @@ class StandardCodesTest extends TestCase
             '2112345012506,Käse,,openfoodfacts:category',
             '4006381333948,Gibt es nicht,,openfoodfacts:category',
             '07610200000002,Rahm,,openfoodfacts:category',
+            // GS1 prefix 05: coupons, never a product (OFF data errors).
+            '0540100002059,Bananen,Coop,openfoodfacts:category',
         ]);
 
         $this->artisan('shoppinglist:standard-codes', ['--file' => $file, '--dry-run' => true])->assertSuccessful();
@@ -99,6 +103,34 @@ class StandardCodesTest extends TestCase
         $this->artisan('shoppinglist:standard-codes', ['--file' => $file])->assertSuccessful();
         $this->assertNotSoftDeleted($butter->fresh());
         $this->assertSame(3, $butter->fresh()->version);
+    }
+
+    public function test_a_missing_empty_or_invalid_csv_fails_and_removes_nothing(): void
+    {
+        $count = StandardProductCode::count();
+        $this->assertGreaterThan(1000, $count);
+
+        // Missing (renamed) file.
+        $this->artisan('shoppinglist:standard-codes', ['--file' => $this->file.'-gone'])->assertFailed();
+        // Empty file, header only, no valid row.
+        file_put_contents($this->file, '');
+        $this->artisan('shoppinglist:standard-codes', ['--file' => $this->file])->assertFailed();
+        $this->artisan('shoppinglist:standard-codes', ['--file' => $this->csv([])])->assertFailed();
+        $this->artisan('shoppinglist:standard-codes', ['--file' => $this->csv(['7610200000003,Milch,X,openfoodfacts:category'])])->assertFailed();
+
+        $this->assertSame($count, StandardProductCode::count());
+        $this->assertSame(0, StandardProductCode::onlyTrashed()->count());
+    }
+
+    public function test_the_migration_fails_when_the_import_fails(): void
+    {
+        $migration = require database_path('migrations/2026_12_13_110100_add_standard_product_codes.php');
+        Artisan::shouldReceive('call')->once()->with('shoppinglist:standard-codes')->andReturn(1);
+        Artisan::shouldReceive('output')->andReturn('Standard codes CSV not found or not readable');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Standard codes CSV not found');
+        $migration->up();
     }
 
     public function test_every_user_pulls_the_standard_codes_deleted_ones_as_tombstones(): void

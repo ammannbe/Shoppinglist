@@ -8,7 +8,7 @@ same branch: Inventur with a device session, «Gefunden / Neu / Fehlt», «Aufge
 per item and in bulk (decision 6), one undo for the whole apply, «Kamera aus» for keyboard-wedge scanners; decisions and
 deviations in section 4.7 below); **Phase 6 implemented** (2026-12-13, same branch: Open Food Facts lookup of unknown
 codes (opt-in, through our server, cached), public standard product codes derived once from the Open Food Facts export
-(1 240 codes for 274 standard products, estimated precision 93–96 %, `docs/standard-product-codes-report.md`), the
+(1 237 codes for 274 standard products after removing 3 doubtful rows, estimated precision 93–96 %, `docs/standard-product-codes-report.md`), the
 shop of in-store codes asked in the Vorrat/Inventur «Neues Produkt»; `prefix7` for weighed goods NOT done (TODO,
 section 3.6); details and deviations in section 3.9 (superseded), 3.10 and «Phase 6 notes» below). Benjamin decided
 questions 1–5 (see «Decisions» below); the Open Food Facts mapping details were decided with the data (section 3.9).
@@ -372,7 +372,7 @@ the mapping is guesswork.~~ Benjamin wanted the standard products to have codes 
   against the data; the most specific tag wins) and, without a category match, simple German product names with an
   agreeing OFF category; exclusions for contradicting tags/words, prepared dishes, processed fresh produce, foreign
   product families (meat in a muesli …) and names of other standard products; at most 5 codes per standard product,
-  the most popular in Switzerland first. Result: **1 240 codes for 274 of 552 standard products** (no codes for
+  the most popular in Switzerland first. Result: **1 240 codes for 274 of 552 standard products** (1 237 after the review removed 3 doubtful rows: GS1 prefix 05, a Serbian prefix for a Coop bread) (no codes for
   household, personal care and most fresh produce, which mostly carry in-store codes). **Precision** by reading random
   samples: 56/60 (93 %) before the last rule fixes, 48/50 (96 %, 95 % interval ≈ 87–99 %) on an independent sample
   after them → about one wrong code in 20. Report: `docs/standard-product-codes-report.md`.

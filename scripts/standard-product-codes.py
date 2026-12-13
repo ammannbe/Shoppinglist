@@ -64,6 +64,17 @@ def in_store(code14):
     return code14[0] == '0' and (code14[1] == '2' or code14.startswith('002') or code14.startswith('004'))
 
 
+def reserved(code14):
+    """GS1 prefix 05 (GTIN-13 05x = UPC-A number system 5: coupons, never a product): OFF data errors."""
+    return code14.startswith('005')
+
+
+# Codes of the export that are wrong although valid (reviewed by hand; see database/data/README.md).
+EXCLUDE_CODES = {
+    '8627593289036',  # «Vollkornbrot, Coop» with the Serbian prefix 862: doubtful
+}
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # extract
 
@@ -101,7 +112,7 @@ def extract_rows(lines):
         code = row[index['code']].strip()
         if len(code) == 12 and code.isdigit():
             code = '0' + code  # UPC-A as EAN-13
-        if not valid_gtin(code) or in_store(gtin14(code)):
+        if not valid_gtin(code) or in_store(gtin14(code)) or reserved(gtin14(code)) or code in EXCLUDE_CODES:
             continue
         name = row[index['product_name']].strip() or row[index['generic_name']].strip()
         if not name:
@@ -754,7 +765,8 @@ def write_codes(picked, path):
 METHOD = '''## Method
 
 1. Swiss subset of the export: `en:switzerland` in `countries_tags`, valid GTIN-13/GTIN-8 (UPC-A as EAN-13), no
-   in-store code (prefixes 02, 04, 20–29; EAN-8 starting with 0 or 2), a product or generic name.
+   in-store code (prefixes 02, 04, 20–29; EAN-8 starting with 0 or 2), no reserved GS1 prefix 05 (coupons), not in
+   `EXCLUDE_CODES` (doubtful codes reviewed by hand), a product or generic name.
 2. **category**: the OFF `categories_tags` contain a tag of `CATEGORY_TAGS` (a reviewed list of OFF taxonomy tags per
    standard product, checked against the subset); several standard products → the most specific tag (fewest
    products) wins, a tie is skipped.

@@ -11,7 +11,10 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Artisan::call('shoppinglist:standard-codes');
+        // A missing or broken CSV fails the deploy (the migration stays pending) instead of removing every code.
+        if (Artisan::call('shoppinglist:standard-codes') !== 0) {
+            throw new RuntimeException('shoppinglist:standard-codes failed: '.trim(Artisan::output()));
+        }
     }
 
     public function down(): void

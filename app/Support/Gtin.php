@@ -73,9 +73,11 @@ final class Gtin
      * null when it cannot be stored (a GTIN with a wrong check digit, empty, too long).
      *
      * GTINs (8, 12, 13 or 14 digits, also from a GS1 Digital Link `/01/<gtin>` or `(01)<gtin>`) become 14
-     * digits; UPC-E is expanded to UPC-A first. Everything else is an opaque «other» code (trimmed text).
+     * digits; UPC-E is expanded to UPC-A first. Everything else is an opaque «other» code (trimmed text). An 8-digit
+     * code valid both as EAN-8 and as UPC-E also gets the other reading in `alt_codes` (typed: `ambiguous`, stored
+     * as EAN-8; camera UPC-E: stored as UPC-A). Mirror of resources/js/barcodes.js (`altCodes`).
      *
-     * @return array{kind: string, code: string, format: string|null}|null
+     * @return array{kind: string, code: string, format: string|null, alt_codes?: list<string>, ambiguous?: bool}|null
      */
     public static function normalize(?string $raw, ?string $format = null): ?array
     {
@@ -95,8 +97,18 @@ final class Gtin
             $length = strlen($value);
             if ($length === 8 && ($format === 'upc_e' || ($format === null && ! self::isValid($value) && self::expandUpcE($value) !== null))) {
                 $upcA = self::expandUpcE($value);
+                if ($upcA === null) {
+                    return null;
+                }
 
-                return $upcA === null ? null : ['kind' => 'gtin', 'code' => '00'.$upcA, 'format' => 'upc_e'];
+                // Read as UPC-E by the camera, but also a valid EAN-8: the same pack typed earlier may be stored as EAN-8.
+                return self::isValid($value)
+                    ? ['kind' => 'gtin', 'code' => '00'.$upcA, 'format' => 'upc_e', 'alt_codes' => [str_pad($value, 14, '0', STR_PAD_LEFT)]]
+                    : ['kind' => 'gtin', 'code' => '00'.$upcA, 'format' => 'upc_e'];
+            }
+            if ($length === 8 && $format === null && self::isValid($value) && ($upcA = self::expandUpcE($value)) !== null) {
+                // Typed: valid as EAN-8 and as UPC-E. Stored as EAN-8, looked up under both readings, never in-store.
+                return ['kind' => 'gtin', 'code' => str_pad($value, 14, '0', STR_PAD_LEFT), 'format' => null, 'alt_codes' => ['00'.$upcA], 'ambiguous' => true];
             }
             if (in_array($length, [8, 12, 13, 14], true)) {
                 return self::isValid($value)
@@ -143,5 +155,27 @@ final class Gtin
         }
 
         return $code[0] === '0' && ($code[1] === '2' || str_starts_with($code, '002') || str_starts_with($code, '004'));
+    }
+
+    /**
+     * Whether a normalised code (normalize()) is an in-store code: an ambiguous 8-digit code (also a valid UPC-E,
+     * typed without the format) never is one.
+     *
+     * @param  array{kind: string, code: string, ambiguous?: bool}|null  $normalized
+     */
+    public static function isInStoreCode(?array $normalized): bool
+    {
+        return $normalized !== null && $normalized['kind'] === 'gtin' && empty($normalized['ambiguous']) && self::isInStore($normalized['code']);
+    }
+
+    /**
+     * Every reading of a normalised code to look up: the code (the camera's format first), then `alt_codes`.
+     *
+     * @param  array{code: string, alt_codes?: list<string>}  $normalized
+     * @return list<string>
+     */
+    public static function readings(array $normalized): array
+    {
+        return array_values(array_unique([$normalized['code'], ...($normalized['alt_codes'] ?? [])]));
     }
 }

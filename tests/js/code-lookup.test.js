@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { canLookup, createCodeLookup, requestSuggestion, suggestionOf, takeSuggestion } from '../../resources/js/code-lookup.js';
+import { normalizeCode } from '../../resources/js/barcodes.js';
+import { canLookup, createCodeLookup, lookupCode, requestSuggestion, suggestionOf, takeSuggestion } from '../../resources/js/code-lookup.js';
 
 const MILK = '07610200000002';
 const gtin = (code = MILK) => ({ kind: 'gtin', code });
@@ -19,6 +20,17 @@ describe('when a code is looked up', () => {
         expect(canLookup({ enabled: true, online: true, code: gtin('02112345012506') })).toBe(false);
         expect(canLookup({ enabled: true, online: true, code: { kind: 'other', code: 'ABC-123' } })).toBe(false);
         expect(canLookup({ enabled: true, online: true, code: null })).toBe(false);
+    });
+
+    it('an 8-digit code valid as EAN-8 and UPC-E is no in-store code and goes with its 8 digits (the server asks both readings)', () => {
+        const typed = normalizeCode('01234565');
+        expect(canLookup({ enabled: true, online: true, code: typed })).toBe(true);
+        expect(lookupCode(typed)).toBe('01234565');
+        const camera = normalizeCode('01234565', 'upc_e');
+        expect(lookupCode(camera)).toBe('00012345000065');
+        // A real EAN-8 (camera) starting with 0 stays in-store.
+        expect(canLookup({ enabled: true, online: true, code: normalizeCode('01234565', 'ean_8') })).toBe(false);
+        expect(lookupCode(gtin())).toBe(MILK);
     });
 });
 

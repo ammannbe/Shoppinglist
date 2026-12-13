@@ -27,6 +27,10 @@ Generated 2026-12-13 by `scripts/standard-product-codes.py map` (see `scripts/RE
 
 - Swiss subset: 85027 products (`en:switzerland` in countries_tags, valid GTIN-13/GTIN-8, no in-store code, with a name).
 - Standard products: 552; mapped: 274; codes kept: 1240 (max. 5 per product, most popular in Switzerland first).
+- Review 2026-12-13 (after this run): 3 rows removed by hand from the CSV, now 1237 codes for 274 products:
+  `0540100002059` and `0540101001358` (Bananen; GS1 prefix 05 = coupons, OFF data errors) and `8627593289036`
+  (Vollkornbrot, Coop; prefix 862, doubtful). The script now skips the prefix 05 and `EXCLUDE_CODES`, so a rebuild
+  keeps them out; this report and its sample still show the run before the review.
 
 ## Matching counts (all candidates before the top-5 cut)
 

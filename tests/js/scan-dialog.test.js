@@ -383,6 +383,55 @@ describe('scan dialog component', () => {
         expect(dialog.state).toBe('closed');
     });
 
+    it('a page hidden while a dialog on top paused the scanner stops every track; resuming starts the camera again', async () => {
+        const dialog = setup();
+        dialog.open({ continuous: true, onResult: vi.fn(), session: { rows: [] } });
+        await settle();
+        pauseScanner();
+        expect(dialog.pausedBy).toBe('caller');
+        document.visibilityState = 'hidden';
+        listeners.document.visibilitychange.forEach((fn) => fn());
+        listeners.window.pagehide.forEach((fn) => fn());
+        expect(tracks.every((track) => track.stop.mock.calls.length > 0)).toBe(true);
+        expect(dialog.$refs.video.srcObject).toBeNull();
+        // Still paused by the dialog on top: visible again does not start it, its close does.
+        expect(dialog.pausedBy).toBe('caller');
+        document.visibilityState = 'visible';
+        listeners.document.visibilitychange.forEach((fn) => fn());
+        await settle();
+        expect(dialog.state).toBe('paused');
+        expect(tracks).toHaveLength(1);
+        resumeScanner();
+        await settle();
+        expect(dialog.state).toBe('scanning');
+        expect(tracks).toHaveLength(2);
+        expect(dialog.$refs.video.srcObject).not.toBeNull();
+        dialog.close();
+    });
+
+    it('a dialog on top while the scanner is still loading: resuming starts a camera shown in the preview (no black preview)', async () => {
+        let loaded;
+        const ready = new Promise((resolve) => { loaded = resolve; });
+        const dialog = setup({ loader: () => ready });
+        dialog.open({ continuous: true, onResult: vi.fn(), session: { rows: [] } });
+        await settle();
+        // The camera answered, the detector (wasm) is still loading.
+        expect(dialog.state).toBe('loading');
+        expect(tracks).toHaveLength(1);
+        pauseScanner();
+        loaded({ kind: 'ponyfill', formats: [], detector });
+        await settle();
+        expect(dialog.$refs.video.srcObject).toBeNull();
+        resumeScanner();
+        await settle();
+        expect(dialog.state).toBe('scanning');
+        expect(tracks[0].stop).toHaveBeenCalled();
+        expect(tracks).toHaveLength(2);
+        expect(dialog.$refs.video.srcObject).not.toBeNull();
+        expect(dialog.$refs.video.srcObject.getTracks()[0]).toBe(tracks[1]);
+        dialog.close();
+    });
+
     it('«Kamera aus» (Inventur): opens without the camera, typed/wedge codes still count, the toggle starts and stops it', async () => {
         const dialog = setup();
         const onResult = vi.fn();

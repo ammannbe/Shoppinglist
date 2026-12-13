@@ -18,7 +18,7 @@ function session(scope, scans = [], extra = {}) {
 
 describe('session', () => {
     it('starts empty with the scope', () => {
-        expect(newInventory({ scope: 'fridge', now: 5 })).toEqual({ version: 1, scope: 'fridge', target: null, counts: [], unknown: [], choices: {}, started_at: 5 });
+        expect(newInventory({ scope: 'fridge', now: 5 })).toEqual({ version: 1, owner: null, scope: 'fridge', target: null, counts: [], unknown: [], choices: {}, started_at: 5 });
         expect(newInventory({ now: 5 }).scope).toBe(ALL_PLACES);
     });
 
@@ -66,11 +66,24 @@ describe('session', () => {
             choices: { 'new:reis': { ticked: false, other: 1 }, 'missing:a': { restock: true }, 'x': 'bad', 'y': {} },
         };
         expect(parseInventory(JSON.stringify(stored))).toEqual({
-            version: 1, scope: 'fridge', target: 'shelf', started_at: 7,
+            version: 1, owner: null, scope: 'fridge', target: 'shelf', started_at: 7,
             counts: [{ name: 'Reis', count: 2 }],
             unknown: [{ kind: 'gtin', code: '1', raw: '1', format: null, display: '1' }],
             choices: { 'new:reis': { ticked: false }, 'missing:a': { restock: true } },
         });
+    });
+
+    it('belongs to the account of the device: another account (shared device) or a guest never gets it', () => {
+        const anna = newInventory({ scope: 'fridge', owner: 'anna@example.com', now: 1 });
+        const json = JSON.stringify(countScan(anna, 'Reis'));
+        expect(parseInventory(json, 'anna@example.com')).toEqual(expect.objectContaining({ owner: 'anna@example.com', counts: [{ name: 'Reis', count: 1 }] }));
+        expect(parseInventory(json, 'ben@example.com')).toBe(null);
+        expect(parseInventory(json, null)).toBe(null);
+        expect(parseInventory(json)).toBe(null);
+        // A guest's session is the guest's only; a session without an owner (older one) is not given to an account.
+        const guest = JSON.stringify(newInventory({ scope: 'fridge', now: 1 }));
+        expect(parseInventory(guest)).toEqual(expect.objectContaining({ owner: null }));
+        expect(parseInventory(guest, 'anna@example.com')).toBe(null);
     });
 
     it('round trips through JSON', () => {

@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -10,11 +9,18 @@ use Illuminate\Support\Facades\Schema;
  * products match by name), optionally bound to a shop. Visible to the owner and the members of the owner's
  * households (product_code_shares: one sync row per viewer and owner, soft deleted when the access ends,
  * like meal_plan_user), read only for them.
+ *
+ * Re-runnable: MariaDB DDL is not transactional, so a run that failed half way (one table or index created) leaves
+ * tables behind while the migration stays pending; they are dropped first (they cannot hold data yet, the app needs
+ * the migration). The existing households are backfilled by the next migration (2026_12_13_100100).
  */
 return new class extends Migration
 {
     public function up(): void
     {
+        Schema::dropIfExists('product_code_shares');
+        Schema::dropIfExists('product_codes');
+
         Schema::create('product_codes', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignId('owner_id')->constrained('users')->cascadeOnDelete();
@@ -49,22 +55,6 @@ return new class extends Migration
             $table->unique(['viewer_id', 'owner_id']);
             $table->index('owner_id');
         });
-
-        // Members of the same households see each other's codes from the start (no codes exist yet).
-        $now = now()->format('Y-m-d H:i:s.v');
-        $pairs = DB::table('household_user as viewer')
-            ->join('household_user as owner', 'owner.household_id', '=', 'viewer.household_id')
-            ->whereColumn('owner.user_id', '!=', 'viewer.user_id')
-            ->distinct()
-            ->get(['viewer.user_id as viewer_id', 'owner.user_id as owner_id']);
-        foreach ($pairs->chunk(500) as $chunk) {
-            DB::table('product_code_shares')->insert($chunk->map(fn ($pair) => [
-                'viewer_id' => $pair->viewer_id,
-                'owner_id' => $pair->owner_id,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ])->all());
-        }
     }
 
     public function down(): void

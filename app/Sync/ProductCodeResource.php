@@ -5,8 +5,10 @@ namespace App\Sync;
 use App\Models\ProductCode;
 use App\Models\ProductCodeShare;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -17,9 +19,14 @@ use Illuminate\Support\Collection;
  * of a week plan (MealEntryResource): the former viewer gets the deletions, never later codes. Every change of
  * the access touches the owner's codes (ProductCodeShare::syncFor).
  *
- * Dedupe: one live row per owner, kind, code and shop; a new or changed row deletes the owner's older duplicates
- * (devices get the deletion with the next pull). At most ProductCode::LIMIT live codes per user: a new code
- * beyond it is refused as a tombstone (the device removes it).
+ * Dedupe: one live row per owner, kind, code and shop, the newest assignment wins. A new row counts from its
+ * creation on the device (the time of its UUID v7 id, at most now; other ids: now) and deletes only the owner's
+ * duplicates assigned before it (devices get the deletion with the next pull); a duplicate assigned later (another
+ * device, while this one was offline) wins: the pushed row comes back as a tombstone and the device drops it. A
+ * changed row counts as changed now. Concurrent pushes of the same code may deadlock on InnoDB (locked duplicate
+ * reads, then inserts): the row's transaction is retried (`pushAttempts`). Only verified on SQLite in the tests.
+ * At most ProductCode::LIMIT live codes per user: a new code beyond it is refused as a tombstone (the device
+ * removes it).
  */
 class ProductCodeResource extends SyncResource
 {
@@ -99,8 +106,14 @@ class ProductCodeResource extends SyncResource
             $code = new ProductCode($this->attributes($new));
             $code->id = $new['id'];
             $code->owner()->associate($user);
+            $duplicates = $this->duplicates($code);
+            $assignedAt = self::assignedAt($new['id']);
+            if ($duplicates->contains(fn (ProductCode $other) => $other->updated_at !== null && $other->updated_at->gt($assignedAt))) {
+                // Another device assigned the code later: that assignment stays, this one is dropped on the device.
+                return self::tombstone($new['id'], max(1, (int) ($new['version'] ?? 1)), null);
+            }
             $code->save();
-            $this->deleteDuplicates($code);
+            $this->deleteAll($duplicates);
 
             return null;
         }
@@ -124,9 +137,30 @@ class ProductCodeResource extends SyncResource
         }
 
         $code->fill($this->attributes($new))->save();
-        $this->deleteDuplicates($code);
+        // Changed now: every duplicate is older.
+        $this->deleteAll($this->duplicates($code));
 
         return null;
+    }
+
+    protected function pushAttempts(): int
+    {
+        return 3;
+    }
+
+    /**
+     * When a new row was assigned on the device: the time of its UUID v7 id (devices create v7 ids), never later
+     * than now (a clock ahead); other ids: now.
+     */
+    private static function assignedAt(string $id): CarbonInterface
+    {
+        $now = now();
+        if (! preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $id)) {
+            return $now;
+        }
+        $time = Carbon::createFromTimestampMs(hexdec(substr(str_replace('-', '', $id), 0, 12)));
+
+        return $time->lt($now) ? $time : $now;
     }
 
     /**
@@ -151,25 +185,38 @@ class ProductCodeResource extends SyncResource
     }
 
     /**
-     * One live row per owner, kind, code and shop: the others go (offline devices create duplicates with
-     * other ids, and a code assigned to another product replaces the old assignment).
+     * The owner's other live rows of the same kind, exact code and shop tag (locked): one live row per owner, kind,
+     * code and shop (offline devices create duplicates with other ids, and a code assigned to another product
+     * replaces the old assignment).
+     *
+     * @return Collection<int, ProductCode>
      */
-    private function deleteDuplicates(ProductCode $code): void
+    private function duplicates(ProductCode $code): Collection
     {
-        ProductCode::where('owner_id', $code->owner_id)
+        return ProductCode::where('owner_id', $code->owner_id)
             ->where('kind', $code->kind)
             ->where('code', $code->code)
-            ->whereKeyNot($code->id)
+            ->when($code->exists, fn (Builder $query) => $query->whereKeyNot($code->id))
             ->lockForUpdate()
             ->get()
             // Exact code (the collation of MariaDB ignores the case of «other» codes), same shop tag.
-            ->filter(fn (ProductCode $other) => $other->code === $code->code && ($other->store === $code->store
+            ->filter(fn (ProductCode $other) => $other->id !== $code->id && $other->code === $code->code && ($other->store === $code->store
                 || ($other->store !== null && $code->store !== null && ProductCode::sameName($other->store, $code->store))))
-            ->each(function (ProductCode $other) {
-                $other->version++;
-                $other->save();
-                $other->delete();
-            });
+            ->values();
+    }
+
+    /**
+     * Soft deletes the rows with a new version (devices get the deletion).
+     *
+     * @param  Collection<int, ProductCode>  $codes
+     */
+    private function deleteAll(Collection $codes): void
+    {
+        $codes->each(function (ProductCode $other) {
+            $other->version++;
+            $other->save();
+            $other->delete();
+        });
     }
 
     /**

@@ -63,7 +63,7 @@ class ProductCodeShare extends Model
                 foreach ([[$userId, $other], [$other, $userId]] as [$viewer, $owner]) {
                     $row = $rows->first(fn (self $row) => $row->viewer_id === $viewer && $row->owner_id === $owner);
                     if ($row === null) {
-                        self::create(['viewer_id' => $viewer, 'owner_id' => $owner]);
+                        self::ensure($viewer, $owner);
                         $touch[$owner] = true;
                     } elseif ($row->trashed()) {
                         $row->restore();
@@ -84,5 +84,21 @@ class ProductCodeShare extends Model
         foreach (array_keys($touch) as $owner) {
             ProductCode::withTrashed()->where('owner_id', $owner)->touch();
         }
+    }
+
+    /**
+     * The live row of the pair: created, or (a parallel household change, e.g. a webhook and an invitation or
+     * households:sync, inserted it meanwhile: unique viewer/owner) the existing one, restored when soft deleted. Never
+     * throws on the duplicate (`createOrFirst` uses a savepoint inside a transaction), so the membership change and
+     * the list sync after it go on.
+     */
+    public static function ensure(int $viewerId, int $ownerId): self
+    {
+        $row = self::withTrashed()->createOrFirst(['viewer_id' => $viewerId, 'owner_id' => $ownerId]);
+        if ($row->trashed()) {
+            $row->restore();
+        }
+
+        return $row;
     }
 }

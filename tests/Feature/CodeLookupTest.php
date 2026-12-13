@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Http\Controllers\CodeLookupController;
 use App\Models\CodeLookup;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\TestCase;
@@ -65,6 +67,7 @@ class CodeLookupTest extends TestCase
             'license' => 'ODbL',
             'url' => 'https://world.openfoodfacts.org/product/'.self::MILK,
             'suggestion' => ['name' => 'Vollmilch UHT 1 l', 'label' => 'Vollmilch UHT 1 l (Valflora)', 'product_name' => 'Vollmilch UHT', 'brand' => 'Valflora', 'quantity' => '1 l'],
+            'stale' => false,
         ]);
 
         Http::assertSentCount(1);
@@ -179,6 +182,108 @@ class CodeLookupTest extends TestCase
         Http::assertSentCount(11);
     }
 
+    public function test_one_user_asks_open_food_facts_at_most_three_times_a_minute_and_leaves_the_rest_to_the_others(): void
+    {
+        Http::fake([self::OFF => Http::response(['status' => 0], 404)]);
+        $script = $this->user();
+        $codes = ['7610200000002', '4006381333931', '4006381333948', '4006381333955', '4006381333962'];
+
+        foreach ($codes as $i => $code) {
+            $this->actingAs($script)->getJson("/codes/lookup/{$code}")->assertOk()
+                ->assertJsonPath('status', $i < 3 ? 'not_found' : 'unavailable');
+        }
+        Http::assertSentCount(3);
+        // The refused ones did not use the server's budget: 3 of 10 used, everybody else still gets 7.
+        $this->assertSame(3, RateLimiter::attempts(CodeLookupController::LIMITER));
+        $this->assertFalse(CodeLookup::where('gtin', '04006381333955')->exists());
+        // Cached answers do not count against the user's OFF budget.
+        $this->actingAs($script)->getJson('/codes/lookup/7610200000002')->assertJsonPath('status', 'not_found');
+        $this->actingAs($this->user())->getJson('/codes/lookup/4006381333955')->assertJsonPath('status', 'not_found');
+        Http::assertSentCount(4);
+        $this->travel(61)->seconds();
+        $this->actingAs($script)->getJson('/codes/lookup/4006381333962')->assertJsonPath('status', 'not_found');
+        Http::assertSentCount(5);
+    }
+
+    public function test_the_server_budget_is_claimed_atomically(): void
+    {
+        Http::fake([self::OFF => Http::response(['status' => 0], 404)]);
+        // Nine used already (e.g. by parallel requests): the tenth passes, the eleventh not, whatever was checked before.
+        for ($i = 0; $i < 9; $i++) {
+            RateLimiter::hit(CodeLookupController::LIMITER, 60);
+        }
+        $this->actingAs($this->user())->getJson('/codes/lookup/7610200000002')->assertJsonPath('status', 'not_found');
+        $this->actingAs($this->user())->getJson('/codes/lookup/4006381333931')->assertJsonPath('status', 'unavailable');
+        Http::assertSentCount(1);
+    }
+
+    public function test_an_expired_found_answer_is_served_as_stale_while_open_food_facts_cannot_be_asked(): void
+    {
+        Http::fake(['*/product/7610200000002*' => Http::sequence()->push(self::found())->push('busy', 503)->push(self::found(['product_name_de' => 'Vollmilch neu']))]);
+        $this->actingAs($this->user())->getJson('/codes/lookup/'.self::MILK)->assertJsonPath('stale', false);
+        $this->travel(31)->days();
+
+        // The server's budget is used up: the old answer, flagged stale; nothing stored, OFF not asked.
+        for ($i = 0; $i < 10; $i++) {
+            RateLimiter::hit(CodeLookupController::LIMITER, 60);
+        }
+        $this->actingAs($this->user())->getJson('/codes/lookup/'.self::MILK)
+            ->assertJsonPath('status', 'found')->assertJsonPath('stale', true)->assertJsonPath('suggestion.name', 'Vollmilch UHT 1 l');
+        Http::assertSentCount(1);
+
+        // OFF unavailable (503): the old answer stays (not overwritten by «unavailable»), asked again after 5 minutes.
+        RateLimiter::clear(CodeLookupController::LIMITER);
+        $this->actingAs($this->user())->getJson('/codes/lookup/'.self::MILK)
+            ->assertJsonPath('status', 'found')->assertJsonPath('stale', true)->assertJsonPath('suggestion.name', 'Vollmilch UHT 1 l');
+        Http::assertSentCount(2);
+        $this->assertSame('found', CodeLookup::where('gtin', '0'.self::MILK)->value('status'));
+        $this->actingAs($this->user())->getJson('/codes/lookup/'.self::MILK)->assertJsonPath('stale', true);
+        Http::assertSentCount(2);
+        $this->travel(6)->minutes();
+        $this->actingAs($this->user())->getJson('/codes/lookup/'.self::MILK)
+            ->assertJsonPath('stale', false)->assertJsonPath('suggestion.name', 'Vollmilch neu 1 l');
+        Http::assertSentCount(3);
+
+        // Without an old answer the budget used up is «unavailable» as before.
+        for ($i = 0; $i < 10; $i++) {
+            RateLimiter::hit(CodeLookupController::LIMITER, 60);
+        }
+        $this->actingAs($this->user())->getJson('/codes/lookup/4006381333931')->assertJsonPath('status', 'unavailable')->assertJsonMissingPath('stale');
+    }
+
+    public function test_a_parallel_lookup_of_the_same_code_does_not_fail_on_the_unique_gtin(): void
+    {
+        // The other request inserts (and commits) the row right after our «is it there?» read of remember().
+        $selects = 0;
+        DB::listen(function (QueryExecuted $query) use (&$selects) {
+            if (str_starts_with($query->sql, 'select') && str_contains($query->sql, 'code_lookups') && ++$selects === 2) {
+                DB::table('code_lookups')->insert([
+                    'gtin' => '0'.self::MILK, 'status' => CodeLookup::NOT_FOUND, 'fetched_at' => now(), 'expires_at' => now()->addDay(),
+                ]);
+            }
+        });
+        Http::fake([self::OFF => Http::response(self::found())]);
+
+        $this->actingAs($this->user())->getJson('/codes/lookup/'.self::MILK)->assertOk()->assertJsonPath('status', 'found');
+        $this->assertSame(1, CodeLookup::where('gtin', '0'.self::MILK)->count());
+        $this->assertSame('found', CodeLookup::where('gtin', '0'.self::MILK)->value('status'));
+    }
+
+    public function test_an_8_digit_code_valid_as_ean_8_and_upc_e_is_looked_up_under_both_readings(): void
+    {
+        Http::fake([
+            '*/product/01234565?*' => Http::response(['status' => 0], 404),
+            '*/product/0012345000065?*' => Http::response(self::found(['product_name_de' => 'Kaugummi', 'quantity' => ''])),
+        ]);
+
+        // Its EAN-8 reading starts with 0 (in-store as EAN-8), but it may be a UPC-E: not refused.
+        $this->actingAs($this->user())->getJson('/codes/lookup/01234565')->assertOk()
+            ->assertJsonPath('status', 'found')->assertJsonPath('code', '00012345000065')->assertJsonPath('suggestion.name', 'Kaugummi');
+        Http::assertSentCount(2);
+        // As GTIN-14 (the EAN-8 reading only) it stays an in-store code.
+        $this->actingAs($this->user())->getJson('/codes/lookup/00000001234565')->assertUnprocessable();
+    }
+
     public function test_only_valid_gtins_are_looked_up(): void
     {
         Http::fake();
@@ -224,5 +329,18 @@ class CodeLookupTest extends TestCase
         $this->artisan('model:prune', ['--model' => [CodeLookup::class]])->assertSuccessful();
 
         $this->assertSame(['0'.self::MILK], CodeLookup::pluck('gtin')->all());
+    }
+
+    public function test_an_expired_found_answer_is_kept_as_the_fallback_before_it_is_pruned(): void
+    {
+        CodeLookup::remember('0'.self::MILK, CodeLookup::FOUND, ['product_name' => 'Milch']);
+        CodeLookup::remember('04006381333931', CodeLookup::NOT_FOUND);
+        $this->travel(31 + CodeLookup::STALE_DAYS - 1)->days();
+        $this->artisan('model:prune', ['--model' => [CodeLookup::class]])->assertSuccessful();
+        $this->assertSame(['0'.self::MILK], CodeLookup::pluck('gtin')->all());
+
+        $this->travel(2)->days();
+        $this->artisan('model:prune', ['--model' => [CodeLookup::class]])->assertSuccessful();
+        $this->assertSame(0, CodeLookup::count());
     }
 }

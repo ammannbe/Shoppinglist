@@ -1,7 +1,7 @@
 import Alpine from 'alpinejs';
 import { createApi } from './api.js';
 import { createCodeLookup, requestSuggestion, takeSuggestion } from './code-lookup.js';
-import { displayCode, isInStore, normalizeCode } from './barcodes.js';
+import { displayCode, isInStoreCode, normalizeCode } from './barcodes.js';
 import { codesIndex, resolveScan, staleForeignCodes, standardCodesIndex } from './code-resolver.js';
 import { normalizeName, sameName, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
@@ -155,7 +155,7 @@ export function productCodesArea() {
         codeIsInStore(text) {
             const code = normalizeCode(String(text ?? '').replace(/[\s-]/g, ''));
 
-            return code?.kind === 'gtin' && isInStore(code.code);
+            return isInStoreCode(code);
         },
         /** Whether a product of the name exists (own or standard): the item edit dialog then shows its codes. */
         productKnown(name) {

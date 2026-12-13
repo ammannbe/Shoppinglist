@@ -1,5 +1,5 @@
 import Alpine from 'alpinejs';
-import { displayCode, isInStore } from './barcodes.js';
+import { displayCode, isInStoreCode } from './barcodes.js';
 import { sameName, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import { codeRowsOf, scanLookup, suggestCode } from './product-codes-area.js';
@@ -175,7 +175,7 @@ export function shoppingScanArea() {
             const code = {
                 raw: String(raw), format, normalized,
                 display: normalized.kind === 'gtin' ? displayCode(normalized.code, normalized.format) : normalized.code,
-                inStore: normalized.kind === 'gtin' && isInStore(normalized.code),
+                inStore: isInStoreCode(normalized),
             };
             if (lookup.status === 'unknown') return this.unknownShopping(code, listId);
             let { name } = lookup;

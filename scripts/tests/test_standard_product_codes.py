@@ -43,6 +43,10 @@ class GtinTest(unittest.TestCase):
         self.assertTrue(spc.in_store(spc.gtin14('21234569')))
         self.assertTrue(spc.in_store(spc.gtin14('01234565')))
         self.assertFalse(spc.in_store(spc.gtin14('7610200000002')))
+        # GS1 prefix 05: coupons (UPC-A number system 5), never a product.
+        self.assertTrue(spc.reserved(spc.gtin14('0540100002059')))
+        self.assertFalse(spc.reserved(spc.gtin14('7610200000002')))
+        self.assertFalse(spc.reserved(spc.gtin14('0036000291452')))
 
     def test_brand_without_quantities_or_placeholders(self):
         self.assertEqual(spc.first_brand('Valflora, Migros'), 'Valflora')
@@ -68,6 +72,9 @@ class ExtractTest(unittest.TestCase):
             + export_line(code='2112345012506', product_name='Käse vom Laden', countries_tags='en:switzerland')
             + export_line(code='4006381333948', product_name='', countries_tags='en:switzerland')
             + export_line(code='036000291452', generic_name='UPC product', countries_tags='en:switzerland')
+            + export_line(code='0540100002059', product_name='Bananen', countries_tags='en:switzerland')
+            + export_line(code='540101001358', product_name='Bananen Bio', countries_tags='en:switzerland')
+            + export_line(code='8627593289036', product_name='Vollkornbrot', countries_tags='en:switzerland')
             + 'broken\tline\n'
         )
         rows = list(spc.extract_rows(lines))

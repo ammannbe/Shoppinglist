@@ -6,6 +6,7 @@ use App\Http\Controllers\SyncController;
 use App\Models\Household;
 use App\Models\ProductCode;
 use App\Models\ProductCodeShare;
+use App\Models\ShoppingList;
 use App\Models\User;
 use App\Services\UserDeletion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -147,6 +148,46 @@ class ProductCodeSyncTest extends TestCase
             ->assertJsonPath('0._deleted', true);
     }
 
+    public function test_the_newest_assignment_wins_also_when_an_older_offline_one_is_pushed_later(): void
+    {
+        $user = User::factory()->create();
+        $start = now();
+        // Device A assigns the code offline at the start (its id is a UUID v7 of that time) …
+        $offline = (string) Str::uuid7($start);
+        // … device B assigns it to another product ten minutes later and is online.
+        $this->travel(10)->minutes();
+        $newer = $this->createCode($user, ['product_name' => 'Vollmilch']);
+        // A comes online and pushes its older assignment: B's stays, A's comes back as a tombstone.
+        $this->travel(10)->minutes();
+        $response = $this->push($user, [['newDocumentState' => [
+            'id' => $offline, 'kind' => 'gtin', 'code' => self::MILK, 'format' => 'ean_13', 'product_name' => 'Milch', 'store' => null, 'version' => 1,
+        ]]])->assertOk();
+        $this->assertSame($offline, $response->json('0.id'));
+        $this->assertTrue($response->json('0._deleted'));
+        $this->assertFalse(ProductCode::withTrashed()->whereKey($offline)->exists());
+        $this->assertNotSoftDeleted('product_codes', ['id' => $newer]);
+        $this->assertSame('Vollmilch', ProductCode::where('owner_id', $user->id)->sole()->product_name);
+
+        // An assignment made after B's (offline too) wins and B's goes; other shops are not touched.
+        $migros = $this->createCode($user, ['store' => 'M', 'product_name' => 'Milch Migros']);
+        $later = (string) Str::uuid7(now()->subMinutes(2));
+        $this->travel(1)->minutes();
+        $this->push($user, [['newDocumentState' => [
+            'id' => $later, 'kind' => 'gtin', 'code' => self::MILK, 'format' => 'ean_13', 'product_name' => 'Bio Milch', 'store' => null, 'version' => 1,
+        ]]])->assertOk()->assertExactJson([]);
+        $this->assertSoftDeleted('product_codes', ['id' => $newer]);
+        $this->assertNotSoftDeleted('product_codes', ['id' => $later]);
+        $this->assertNotSoftDeleted('product_codes', ['id' => $migros]);
+
+        // A device clock ahead counts as now; a changed row counts as changed now.
+        $future = (string) Str::uuid7(now()->addDay());
+        $this->travel(1)->seconds();
+        $this->push($user, [['newDocumentState' => [
+            'id' => $future, 'kind' => 'gtin', 'code' => self::MILK, 'format' => 'ean_13', 'product_name' => 'Zukunftsmilch', 'store' => null, 'version' => 1,
+        ]]])->assertOk()->assertExactJson([]);
+        $this->assertSoftDeleted('product_codes', ['id' => $later]);
+    }
+
     public function test_household_members_see_each_others_codes_read_only(): void
     {
         $owner = User::factory()->create();
@@ -221,6 +262,47 @@ class ProductCodeSyncTest extends TestCase
         $doc = ['id' => $id, 'kind' => 'gtin', 'code' => self::MILK, 'product_name' => 'Milch', 'version' => 1];
         $this->push($member, [['assumedMasterState' => $doc, 'newDocumentState' => [...$doc, 'version' => 2, '_deleted' => true]]])->assertExactJson([]);
         $this->assertNull(ProductCode::find($id)->deleted_at);
+    }
+
+    public function test_a_parallel_household_change_inserting_the_same_share_does_not_abort_the_membership_change(): void
+    {
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $household = $this->household($owner);
+        $listId = (string) Str::uuid();
+        $this->push($owner, [['newDocumentState' => ['id' => $listId, 'name' => 'Wocheneinkauf']]], 'lists')->assertOk()->assertExactJson([]);
+        $list = ShoppingList::findOrFail($listId);
+        $list->shareWith($household);
+
+        // Another request (webhook, invitation, households:sync) inserts the pair right after syncFor read the rows.
+        $inserted = false;
+        DB::listen(function ($query) use (&$inserted, $owner, $member) {
+            if (! $inserted && str_starts_with($query->sql, 'select') && str_contains($query->sql, 'product_code_shares')) {
+                $inserted = true;
+                $now = now()->format('Y-m-d H:i:s.v');
+                DB::table('product_code_shares')->insert(['viewer_id' => $member->id, 'owner_id' => $owner->id, 'created_at' => $now, 'updated_at' => $now]);
+            }
+        });
+        $household->addMember($member);
+
+        $this->assertTrue($inserted);
+        $this->assertSame(1, ProductCodeShare::where('viewer_id', $member->id)->where('owner_id', $owner->id)->count());
+        $this->assertTrue(ProductCodeShare::where('viewer_id', $owner->id)->where('owner_id', $member->id)->exists());
+        // The list sync after it ran: the member got the list.
+        $this->assertTrue(DB::table('shopping_list_user')->where('shopping_list_id', $list->id)->where('user_id', $member->id)->whereNull('deleted_at')->exists());
+    }
+
+    public function test_ensuring_a_share_restores_a_soft_deleted_one_and_never_duplicates(): void
+    {
+        $viewer = User::factory()->create();
+        $owner = User::factory()->create();
+
+        $row = ProductCodeShare::ensure($viewer->id, $owner->id);
+        $this->assertSame($row->id, ProductCodeShare::ensure($viewer->id, $owner->id)->id);
+        $row->delete();
+        $this->assertSame($row->id, ProductCodeShare::ensure($viewer->id, $owner->id)->id);
+        $this->assertNotSoftDeleted($row->fresh());
+        $this->assertSame(1, ProductCodeShare::withTrashed()->count());
     }
 
     public function test_deleting_the_household_or_leaving_ends_the_access_unless_another_household_remains(): void

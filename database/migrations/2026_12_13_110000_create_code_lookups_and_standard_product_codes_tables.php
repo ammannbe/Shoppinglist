@@ -16,6 +16,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Re-runnable after a run that failed half way (MariaDB DDL is not transactional); no data yet.
+        Schema::dropIfExists('standard_product_codes');
+        Schema::dropIfExists('code_lookups');
+
         Schema::create('code_lookups', function (Blueprint $table) {
             $table->id();
             // Normalised GTIN (14 digits, App\Support\Gtin).

@@ -1,5 +1,5 @@
 import Alpine from 'alpinejs';
-import { displayCode, isInStore, normalizeCode } from './barcodes.js';
+import { displayCode, isInStoreCode, normalizeCode } from './barcodes.js';
 import { sameName, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import { pantryLists } from './pantry.js';
@@ -318,7 +318,7 @@ export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItem
         openScanProduct({ purpose, code, known, name = '', fixedName = false, separate = false, amount = 1, unit = '', placeId = null }) {
             pauseScanner();
             const normalized = normalizeCode(code.raw, code.format ?? null);
-            const inStore = normalized?.kind === 'gtin' && isInStore(normalized.code);
+            const inStore = isInStoreCode(normalized);
             this.scanProduct = {
                 purpose, code, known, name, fixedName, separate, amount, unit,
                 // In-store code (phase 6, plan 3.6): the shop it is remembered for, '' = everywhere (asked in the dialog).

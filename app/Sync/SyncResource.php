@@ -82,7 +82,7 @@ abstract class SyncResource
                 $user,
                 $row['assumedMasterState'] ?? null,
                 $row['newDocumentState'],
-            ));
+            ), $this->pushAttempts());
 
             if ($conflict !== null) {
                 $conflicts[] = $conflict;
@@ -90,6 +90,15 @@ abstract class SyncResource
         }
 
         return $conflicts;
+    }
+
+    /**
+     * Attempts of a row's transaction: more than one retries it after a deadlock (InnoDB under concurrent pushes of
+     * the same rows; Laravel retries only the outermost transaction).
+     */
+    protected function pushAttempts(): int
+    {
+        return 1;
     }
 
     /**

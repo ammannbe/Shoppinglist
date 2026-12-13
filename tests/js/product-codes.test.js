@@ -85,3 +85,19 @@ describe('standard codes in the product dialog', () => {
         expect(names.has('milch')).toBe(true);
     });
 });
+
+describe('adding an 8-digit code valid as EAN-8 and as UPC-E', () => {
+    it('keeps the reading already known, so one pack is not stored under two codes', () => {
+        const camera = { id: 'a', kind: 'gtin', code: '00012345000065', format: 'upc_e', product_name: 'Kaugummi', store: null, is_own: true };
+        const typed = codeToAdd({ raw: '01234565', name: 'Kaugummi', codes: [camera] });
+        expect(typed.doc.code).toBe('00012345000065');
+        expect(typed.already).toBe(true);
+        expect(typed.inStore).toBe(false);
+        // Unknown so far: stored as EAN-8 (as before), never an in-store code.
+        const fresh = codeToAdd({ raw: '01234565', name: 'Kaugummi', codes: [] });
+        expect(fresh.doc.code).toBe('00000001234565');
+        expect(fresh.inStore).toBe(false);
+        // The camera knows the format: a real EAN-8 starting with 0 is an in-store code.
+        expect(codeToAdd({ raw: '01234565', name: 'Kaugummi', format: 'ean_8', codes: [] }).inStore).toBe(true);
+    });
+});

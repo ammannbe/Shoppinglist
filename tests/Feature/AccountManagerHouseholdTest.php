@@ -8,6 +8,7 @@ use App\Models\AccountManagerWebhookEvent;
 use App\Models\Household;
 use App\Models\HouseholdPendingMember;
 use App\Models\Item;
+use App\Models\ProductCodeShare;
 use App\Models\ShoppingList;
 use App\Models\User;
 use Closure;
@@ -350,6 +351,51 @@ class AccountManagerHouseholdTest extends TestCase
         $this->webhook('household.deleted', [...$this->snapshot(4, []), 'deleted' => true])->assertNoContent();
         $this->assertTrue($planDoc($this->member)['_deleted']);
         $this->assertFalse($planDoc($this->owner)['_deleted']);
+    }
+
+    public function test_the_mirror_keeps_the_product_code_shares_in_line(): void
+    {
+        $shares = fn () => ProductCodeShare::query()->orderBy('viewer_id')->orderBy('owner_id')->get()
+            ->map(fn (ProductCodeShare $share) => [$share->viewer_id, $share->owner_id])->all();
+        $both = [[$this->owner->id, $this->member->id], [$this->member->id, $this->owner->id]];
+        sort($both);
+
+        // syncMembers: attach (household.created) …
+        $household = $this->mirror($this->snapshot(1));
+        $this->assertSame($both, $shares());
+        // … detach (member removed): soft deleted, so the former viewer gets tombstones …
+        $this->webhook('household.member_removed', $this->snapshot(2, ['sub-owner' => 'admin']), ['data' => ['member' => ['sub' => 'sub-member', 'role' => 'member']]])->assertNoContent();
+        $this->assertSame([], $shares());
+        $this->assertSame(2, ProductCodeShare::onlyTrashed()->count());
+        // … attach again: the same rows restored.
+        $this->webhook('household.member_added', $this->snapshot(3))->assertNoContent();
+        $this->assertSame($both, $shares());
+        $this->assertSame(2, ProductCodeShare::withTrashed()->count());
+
+        // detachUser (unlinking the login): the user leaves the mirrored households.
+        app(AccountManagerHouseholds::class)->detachUser($this->member);
+        $this->assertFalse($household->hasMember($this->member));
+        $this->assertSame([], $shares());
+
+        // adopt with the local household dropped: its members that are not in the snapshot stop seeing each other.
+        app(AccountManagerHouseholds::class)->attachPending($this->member);
+        $this->assertSame($both, $shares());
+        $local = User::factory()->create();
+        config(['households.driver' => 'local']);
+        $family = $this->localHousehold('Familie', [[$this->owner, 'admin'], [$local, 'member']]);
+        config(['households.driver' => 'account-manager']);
+        $this->assertTrue(ProductCodeShare::where('viewer_id', $local->id)->where('owner_id', $this->owner->id)->exists());
+
+        app(AccountManagerHouseholds::class)->adopt($family, $this->snapshot(4));
+
+        $this->assertNull(Household::find($family->id));
+        $this->assertSame($both, $shares());
+        $this->assertTrue(ProductCodeShare::onlyTrashed()->where('viewer_id', $local->id)->where('owner_id', $this->owner->id)->exists());
+        $this->assertTrue(ProductCodeShare::onlyTrashed()->where('viewer_id', $this->owner->id)->where('owner_id', $local->id)->exists());
+
+        // household.deleted: nobody shares a household any more.
+        $this->webhook('household.deleted', $this->snapshot(5))->assertNoContent();
+        $this->assertSame([], $shares());
     }
 
     public function test_removed_members_no_longer_share_their_own_lists(): void

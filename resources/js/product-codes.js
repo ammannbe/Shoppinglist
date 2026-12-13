@@ -2,7 +2,7 @@
 // the rows of a product name, adding a typed/pasted/scanned code (with the «move it?» question when the user's own
 // code points to another product), the renaming hooks and the search by code of #/products.
 
-import { displayCode, formatLabel, isInStore, normalizeCode, searchDigits } from './barcodes.js';
+import { codeReadings, displayCode, formatLabel, isInStore, isInStoreCode, normalizeCode, searchDigits } from './barcodes.js';
 import { normalizeName, sameName, uuid7 } from './helpers.js';
 
 /** Codes (own and the household members') of a product name, own ones first. */
@@ -66,19 +66,23 @@ export function codeToAdd({ raw, name, store = null, format = null, codes = [], 
     const value = normalizeCode(stripped, format);
     if (!value) return { error: /^\d+$/.test(stripped) && [8, 12, 13, 14].includes(stripped.length) ? 'check' : 'invalid' };
     store = String(store ?? '').trim() || null;
-    const same = (codes ?? []).filter((code) => !code._deleted && code.is_own && code.kind === value.kind && code.code === value.code && sameStore(code.store, store));
+    // An 8-digit code valid as EAN-8 and as UPC-E: the reading already known on the device (own or household) is
+    // kept, so one product does not get the same pack under two codes.
+    const known = codeReadings(value).find((reading) => (codes ?? []).some((code) => !code._deleted && code.kind === value.kind && code.code === reading));
+    const codeValue = known ?? value.code;
+    const same = (codes ?? []).filter((code) => !code._deleted && code.is_own && code.kind === value.kind && code.code === codeValue && sameStore(code.store, store));
     const already = same.some((code) => sameName(code.product_name, name));
     const other = same.find((code) => !sameName(code.product_name, name));
 
     return {
         doc: {
-            id: uuid7(), kind: value.kind, code: value.code, format: value.format, product_name: String(name).trim().slice(0, 255),
+            id: uuid7(), kind: value.kind, code: codeValue, format: codeValue === value.code ? value.format : null, product_name: String(name).trim().slice(0, 255),
             store, match: null, is_own: true, owner_email: ownerEmail,
         },
         replaces: same.map((code) => code.id),
         moveFrom: other?.product_name ?? null,
         already,
-        inStore: value.kind === 'gtin' && isInStore(value.code),
+        inStore: isInStoreCode(value),
     };
 }
 

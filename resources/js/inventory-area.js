@@ -6,7 +6,7 @@ import { openScanner } from './scanner/scan-dialog.js';
 import { scanPlace } from './scanner/pantry-scan.js';
 import {
     addUnknown, ALL_PLACES, countOf, countScan, INVENTORY_CAMERA_KEY, INVENTORY_KEY, INVENTORY_SCOPE_KEY, inventoryDiff, inventoryScope,
-    inventoryWrites, newInventory, parseInventory, removeUnknown, restockState, setAllRestock, setChoice, writesCount,
+    applyInventory, inventoryWrites, newInventory, parseInventory, removeUnknown, restockState, setAllRestock, setChoice, writesCount,
 } from './scanner/inventory.js';
 
 // Inventur (docs/barcode-scanning-plan.md 4.7, decisions 5 and 6; phase 5). Mixin of `pantryArea` (pantry-area.js,
@@ -22,6 +22,8 @@ import {
 // item writes, the last apply wins per item (no locking). Local only (RxDB + localStorage), works offline.
 
 const PLACE_KEY = 'shoppinglist.pantry-place';
+// Account of the device (app.js): the session belongs to it (scanner/inventory.js `parseInventory`).
+const OWNER_KEY = 'shoppinglist.owner';
 const UNDO_DELAY = 8000;
 
 function stored(key) {
@@ -48,10 +50,16 @@ const scanDialogElement = () => document.querySelector('dialog[data-scan-dialog]
  * @param {(listId: string, fields: object) => Promise<string>} options.addItem
  * @param {(id: string, patch: object) => Promise<void>} options.updateItem
  * @param {(ids: string[]) => Promise<void>} options.removeItems
+ * @param {(id: string) => Promise<object|null>} options.getItem the current item (plain, from the database), null when gone
+ * @param {(name: string, kind: string) => Promise<string>} options.createList new own list, returns its id
+ * @param {(listId: string, removedIds: string[]) => Promise<void>} options.removeList removes a list the apply created
+ *        while it is unused (scanner/inventory.js `listUnused`)
  * @param {(item: object) => string} [options.amountText]
  * @param {(request: { lookup: object }) => Promise<{ name: string }|null>} [options.chooseProduct] «Welches Produkt?»
  */
-export function inventoryArea({ addItem, updateItem, removeItems, amountText = () => '', chooseProduct = async () => null }) {
+export function inventoryArea({
+    addItem, updateItem, removeItems, getItem, createList, removeList, amountText = () => '', chooseProduct = async () => null,
+}) {
     let queue = Promise.resolve();
     let memo = { key: null, value: null };
 
@@ -62,10 +70,13 @@ export function inventoryArea({ addItem, updateItem, removeItems, amountText = (
         inventoryError: '',
 
         initInventory() {
-            this.inventory = parseInventory(stored(INVENTORY_KEY));
+            const json = stored(INVENTORY_KEY);
+            this.inventory = parseInventory(json, stored(OWNER_KEY));
+            // A session of another account (shared device, left behind by an older version): gone for good.
+            if (json !== null && !this.inventory) store(INVENTORY_KEY, null);
             // Another tab of this device changed it.
             window.addEventListener('storage', (event) => {
-                if (event.key === INVENTORY_KEY) this.inventory = parseInventory(event.newValue);
+                if (event.key === INVENTORY_KEY) this.inventory = parseInventory(event.newValue, stored(OWNER_KEY));
             });
         },
 
@@ -92,7 +103,7 @@ export function inventoryArea({ addItem, updateItem, removeItems, amountText = (
             let session = this.inventory;
             if (!session) {
                 const scope = placeId && places.some((place) => place.id === placeId) ? placeId : inventoryScope(places, stored(INVENTORY_SCOPE_KEY));
-                session = newInventory({ scope, target: scanPlace(places, stored(PLACE_KEY)) });
+                session = newInventory({ scope, target: scanPlace(places, stored(PLACE_KEY)), owner: stored(OWNER_KEY) });
                 this.saveInventory(session);
             } else if (inventoryScope(places, session.scope) !== session.scope) {
                 this.saveInventory({ ...session, scope: ALL_PLACES });
@@ -304,14 +315,7 @@ export function inventoryArea({ addItem, updateItem, removeItems, amountText = (
             }
             this.inventoryBusy = true;
             this.inventoryError = '';
-            const restore = [];
-            const created = [];
-            let restocked = 0;
-            let listName = '';
-            const undo = async () => {
-                for (const update of [...restore].reverse()) await updateItem(update.id, update.before);
-                if (created.length) await removeItems(created);
-            };
+            let applied;
             try {
                 // The shopping list for «Nachkaufen» first (asked once for the whole batch; closed: nothing is written).
                 let listId = null;
@@ -325,29 +329,21 @@ export function inventoryArea({ addItem, updateItem, removeItems, amountText = (
                         return;
                     }
                 }
-                for (const update of writes.updates) {
-                    await updateItem(update.id, update.patch);
-                    restore.push(update);
-                }
-                for (const add of writes.adds) created.push(await addItem(add.placeId, add.fields));
-                for (const item of writes.restock) {
-                    const result = await this.restockCopy({ ...item, done: true }, listId);
-                    // '' (a new list) is created once, the other copies go there too.
-                    listId = result.listId;
-                    listName = result.list;
-                    if (result.copyId) {
-                        created.push(result.copyId);
-                        restocked++;
-                    }
-                }
+                // All or nothing (scanner/inventory.js): an error takes back what was written, also a list created
+                // for the restock copies; the undo restores what the apply changed and nobody changed since.
+                applied = await applyInventory(writes, listId, {
+                    getItem, updateItem, addItem, removeItems, removeList,
+                    createList: () => createList(this.$t('Shopping list'), 'shopping'),
+                    restockCopy: (item, target) => this.restockCopy(item, target),
+                });
             } catch (error) {
-                // All or nothing: what was written is taken back, the session stays.
+                // The session stays.
                 console.error(error);
-                await undo().catch((failure) => console.error(failure));
                 this.inventoryBusy = false;
                 this.inventoryError = this.$t('The inventory could not be applied. Nothing was changed, please try again.');
                 return;
             }
+            const { undo, restocked, listName } = applied;
             this.inventoryBusy = false;
             this.saveInventory(null);
             const count = writesCount(writes);

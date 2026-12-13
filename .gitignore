@@ -36,3 +36,8 @@ Thumbs.db
 
 # Python bytecode of scripts/ (standard-product-codes.py and its tests)
 __pycache__/
+
+# Staging directories of the deploy (.forgejo/workflows/deploy.yml, swap_build)
+/public/build.next
+/public/build.prev
+/public/sw.next
