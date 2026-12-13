@@ -8,7 +8,10 @@
 //   select (`targets`: { label, placeholder, value, options, set }) on top and the result rows (`rows`: { id, kind,
 //   icon, text, undo, undone, actions: [{ label, run }] }, `undo(row)`, `run(row, action)`, the last one announced by
 //   `announcement`) below the preview; `onClose` runs when the dialog closed. `pauseScanner()`/`resumeScanner()` stop
-//   and restart the detection for a dialog on top («Neues Produkt», the restock list).
+//   and restart the detection for a dialog on top («Neues Produkt», the restock list). Phase 5 (the Inventur,
+//   inventory-area.js) adds `title()` (a live title), `camera` ({ on, set(on) }: «Kamera aus», state `off`, the dialog
+//   stays for typed and keyboard-wedge scans; `toggleCamera()`), `menu` (a «…» inside the dialog) and `footer`
+//   ({ secondary, primary: { label, run, disabled() } }) and `inventory` (the result view, <x-inventory-result>).
 // The camera runs only while the dialog is open and the page visible: closing (✕, back, Esc), `visibilitychange`
 // hidden and `pagehide` stop every track; a session counter drops late results of a closed session (no leak between
 // opens). Detection runs at most every `SCAN_INTERVAL` ms with one detection in flight, on the part of the frame
@@ -339,7 +342,7 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
     let closeCallback = null;
 
     return {
-        // closed | loading | starting | scanning | paused | found | unavailable
+        // closed | loading | starting | scanning | paused | found | unavailable | off (camera switched off by the session)
         state: 'closed',
         // What is loading: 'scanner' (first time: the wasm) or 'camera'.
         loadingWhat: 'camera',
@@ -404,7 +407,26 @@ export function scanDialog({ detectorLoader = getDetector, media = () => navigat
             }
             audio?.resume?.().catch(() => {});
             if (!this.$root.open) this.$root.showModal();
+            // A session may start without the camera (phase 5, Inventur with a keyboard-wedge scanner: «Kamera aus»).
+            if (session?.camera && !session.camera.on) {
+                this.state = 'off';
+                return;
+            }
             this.start();
+        },
+        /** «Kamera aus» / «Kamera an» of a session (`session.camera`: { on, set(on) }): the dialog stays for typed or wedge scans. */
+        toggleCamera() {
+            if (!this.session?.camera) return;
+            const on = this.state === 'off';
+            this.session.camera.set(on);
+            if (on) {
+                this.pausedBy = null;
+                this.start();
+                return;
+            }
+            this.teardown();
+            this.pausedBy = null;
+            this.state = 'off';
         },
         close() {
             this.$root.close();

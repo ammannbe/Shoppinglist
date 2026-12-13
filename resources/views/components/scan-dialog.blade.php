@@ -6,12 +6,14 @@
     offers them. Manual entry (check digit) is always there; its field takes keyboard-wedge scans (`data-wedge`).
     A caller's session (continuous flows, phase 3: the Vorrat scan, pantry-scan-area.js; phase 4: the shopping scan,
     shopping-scan-area.js) adds the mode switch, the target select and the shop chip on top, the result rows below the
-    preview (newest first, «Rückgängig» per row, the last result announced by an aria-live region) and a summary line.
+    preview (newest first, «Rückgängig» per row, the last result announced by an aria-live region) and a summary line;
+    phase 5 (the Inventur, inventory-area.js) adds a title function, «Kamera aus» (state `off`), a «…» menu inside the
+    dialog, the result view (<x-inventory-result>) and an own footer.
 --}}
 <dialog x-data="scanDialog" class="dialog" @close="closed()" data-scan-dialog
     :data-state="state" :data-detector="detectorKind" :data-stats="stats ? JSON.stringify(stats) : null" aria-labelledby="scan-dialog-title">
     <div class="space-y-4">
-        <x-dialog-header close="close()" id="scan-dialog-title" x-text="options.title || $t('Scan code')" />
+        <x-dialog-header close="close()" id="scan-dialog-title" x-text="session?.title ? session.title() : (options.title || $t('Scan code'))" />
 
         {{-- Session on top: mode switch (segmented, 44 px) and the target (e.g. the place for new items) --}}
         <template x-if="session">
@@ -48,11 +50,36 @@
                         </label>
                     </div>
                 </template>
+                {{-- Inventur (phase 5): «Kamera aus» (a keyboard-wedge scanner types into the code field below) and the
+                     session's «…» («Inventur verwerfen»); the menu lives inside the dialog (the app's menu is below the top layer) --}}
+                <template x-if="session.camera || session.menu?.length">
+                    <div class="flex items-center gap-2" data-scan-session-controls>
+                        <button x-show="session.camera" type="button" class="chip" :aria-pressed="state === 'off'" @click="toggleCamera()"
+                            data-scan-camera-toggle x-text="$t('Camera off')"></button>
+                        <span class="flex-1"></span>
+                        <div x-show="session.menu?.length" class="relative" x-data="{ menuOpen: false }" @click.outside="menuOpen = false"
+                            @keydown.escape="if (menuOpen) { $event.preventDefault(); $event.stopPropagation(); menuOpen = false }">
+                            <button type="button" class="icon-button text-stone-500" aria-haspopup="menu" :aria-expanded="menuOpen" :aria-label="session.menuLabel"
+                                :title="$t('More')" @click="menuOpen = !menuOpen" data-scan-session-menu>
+                                <svg viewBox="0 0 24 24" class="size-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                            </button>
+                            <div x-show="menuOpen" x-transition.opacity.duration.100ms role="menu" class="absolute top-full right-0 z-10 mt-1 min-w-52 overflow-hidden rounded-lg border border-stone-200 bg-white py-1 shadow-lg">
+                                <template x-for="action in session.menu" :key="action.label">
+                                    <button type="button" role="menuitem" class="menu-item" :class="action.danger && 'text-red-700'" @click="menuOpen = false; action.run()" x-text="action.label"></button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </template>
             </div>
         </template>
 
+        {{-- Camera switched off by the session («Kamera aus»): the code field and keyboard-wedge scanners stay --}}
+        <p x-show="state === 'off'" class="rounded-lg bg-stone-100 px-4 py-3 text-sm text-stone-700" data-scan-camera-off
+            x-text="$t('Camera off. Scan with a USB or Bluetooth scanner or type the code.')"></p>
+
         {{-- Preview: 4:3 box, the video covers it; the frame marks the decoded region (scan-dialog.js FRAME) --}}
-        <div class="relative aspect-[4/3] overflow-hidden rounded-lg bg-stone-900 text-stone-100" data-scan-preview>
+        <div x-show="state !== 'off'" class="relative aspect-[4/3] overflow-hidden rounded-lg bg-stone-900 text-stone-100" data-scan-preview>
             <video x-ref="video" class="absolute inset-0 size-full object-cover" x-show="['scanning', 'found', 'paused'].includes(state)"
                 playsinline muted autoplay disablepictureinpicture aria-hidden="true"></video>
 
@@ -144,12 +171,25 @@
             <p x-show="state === 'unavailable'" class="text-xs text-stone-500" x-text="$t('USB and Bluetooth scanners work too: they type the code into this field.')"></p>
         </form>
 
+        {{-- Inventur (phase 5, inventory-area.js): «Gescannt n» and the sections Gefunden / Neu / Fehlt / unknown codes --}}
+        <template x-if="session?.inventory">
+            <x-inventory-result />
+        </template>
+
         {{-- Shopping scan: «Offen: n · Erledigt: m» of the target list, live --}}
         <template x-if="session?.summary">
             <p class="text-sm text-stone-600" data-scan-summary x-text="session.summary()"></p>
         </template>
 
-        <div class="dialog-footer">
+        {{-- A session's own footer (Inventur: «Später weiter» / «Inventur abschliessen»), otherwise «Fertig» / «Schliessen» --}}
+        <template x-if="session?.footer">
+            {{-- Sticky at the bottom of the scrolling dialog: the result view gets long --}}
+            <div class="dialog-footer sticky -bottom-5 z-10 -mx-5 -mb-5 border-t border-stone-200 bg-white px-5 pt-3 pb-5" data-scan-footer>
+                <button type="button" class="button-secondary" @click="session.footer.secondary.run()" x-text="session.footer.secondary.label"></button>
+                <button type="button" class="button" :disabled="session.footer.primary.disabled()" @click="session.footer.primary.run()" x-text="session.footer.primary.label"></button>
+            </div>
+        </template>
+        <div x-show="!session?.footer" class="dialog-footer">
             <button type="button" class="button-secondary" @click="close()" x-text="options.continuous ? $t('Done scanning') : $t('Close')"></button>
         </div>
     </div>

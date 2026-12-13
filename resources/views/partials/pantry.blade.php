@@ -4,7 +4,8 @@
     navigation.js; default «Alle Orte», a place gone falls back to it); «Neuer Ort …» as last option opens the name popup
     (<x-name-dialog>, the new place is selected). The «…» right of the switcher: in «Alle Orte» only «Orte verwalten»
     (#/pantry/manage, partials/manage-lists.blade.php: order, rename, share, delete, new place), for a shown place its
-    actions (rename, share (owner), delete or leave; listActions).
+    actions (rename, share (owner), delete or leave; listActions); both end with «Inventur starten» (or «Inventur
+    fortsetzen» with an open session; inventory-area.js: the scan dialog in the Inventur mode).
     «Alle Orte» and one place are <x-list-sections kind="pantry"> (the same markup and state as «Alle Listen»): the hint
     and the search over all places, then every place as a section with its open items (check = used up), a quick entry,
     the used up items (collapsed, "Restock" in the row actions). The name (`.section-title`) opens the place in this view.
@@ -26,7 +27,7 @@
     <x-view-switcher x-show="route.view === 'pantry' && $store.data.loaded" class="mb-5" label="$t('Place')"
         value="viewOf('pantry')" views="placeViewOptions" choose="chooseView('pantry', view)"
         actions="[{ id: 'new', label: $t('New place …'), run: () => startNewPlace() }]"
-        menu="allPlaces ? allMenu('pantry') : shownPlace ? listActions(shownPlace) : []"
+        menu="allPlaces ? [...allMenu('pantry'), ...(places.length ? [inventoryMenuAction(null)] : [])] : shownPlace ? [...listActions(shownPlace), inventoryMenuAction(shownPlace.id)] : []"
         menu-label="shownPlace ? $t('Actions for :name', { name: shownPlace.name }) : $t('More')"
         shared="sharedLine(shownPlace)">
         {{-- Scan into / out of the Vorrat (pantry-scan-area.js): the scan dialog, continuous, with the mode switch --}}
@@ -58,7 +59,7 @@
     <dialog x-ref="restockDialog" class="dialog" @close="restockClosed()">
         <template x-if="restocking">
             <div class="space-y-4">
-                <x-dialog-header close="$refs.restockDialog.close()" x-text="$t('Restock “:name” on', { name: restocking.name })" />
+                <x-dialog-header close="$refs.restockDialog.close()" x-text="restocking.title ?? $t('Restock “:name” on', { name: restocking.name })" />
                 <p x-show="!restockLists.length" class="text-sm text-stone-600" x-text="$t('You have no shopping list yet.')"></p>
                 <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200">
                     <template x-for="target in restockLists" :key="target.id">
@@ -100,19 +101,20 @@
          (Einlagern: name with suggestions, category (guessed), place, amount + unit, «Code merken»), «Produkt zuordnen»
          (Aufbrauchen: only the product), «Neu erfassen» (a second item of a known product) and the place for a new item
          when none is chosen. Name and category are <x-scan-product-fields> (shared with the shopping scan's «Produkt
-         zuordnen»); a code of several products asks «Welches Produkt?» first (the app shell's dialog). --}}
+         zuordnen»); a code of several products asks «Welches Produkt?» first (the app shell's dialog). The Inventur
+         (inventory-area.js) uses it for «Produkt zuordnen» of an unknown code (purpose `inventory`: name and category). --}}
     <dialog x-ref="scanProductDialog" class="dialog" @close="scanProductClosed()" data-scan-product-dialog>
         <template x-if="scanProduct">
             <form @submit.prevent="submitScanProduct()" class="space-y-4">
                 <x-dialog-header close="closeScanProduct()"
-                    x-text="scanProduct.purpose === 'use' ? $t('Assign product') : (scanProduct.fixedName ? $t('Put away “:name”', { name: scanProduct.name }) : $t('New product'))" />
+                    x-text="scanProduct.purpose !== 'stock' ? $t('Assign product') : (scanProduct.fixedName ? $t('Put away “:name”', { name: scanProduct.name }) : $t('New product'))" />
                 <p class="flex items-center gap-2 font-mono text-sm text-stone-700"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="scanProduct.code.display"></span></p>
                 {{-- Phase 6 hook: Open Food Facts suggestion (opt-in, online only): «Vorschlag: … [Übernehmen]» and «Daten: Open Food Facts (ODbL)» --}}
                 <template x-if="scanProduct.suggestion">
                     <p class="text-sm text-stone-600" data-scan-suggestion x-text="scanProduct.suggestion.name"></p>
                 </template>
                 <x-scan-product-fields state="scanProduct" changed="scanProductNameChanged()" guessed="scanCategoryGuessed()" prefix="scan-product-suggestions"
-                    show-name="!scanProduct.fixedName" show-category="scanProduct.purpose === 'stock' && !scanProduct.fixedName" />
+                    show-name="!scanProduct.fixedName" show-category="scanProduct.purpose !== 'use' && !scanProduct.fixedName" />
                 <template x-if="scanProduct.purpose === 'stock'">
                     <div class="space-y-4">
                         <label class="block">
@@ -151,7 +153,7 @@
                 <p x-show="scanProduct.error" role="alert" class="text-sm text-red-700" x-text="scanProduct.error"></p>
                 <div class="dialog-footer pt-2">
                     <button type="button" class="button-secondary" @click="closeScanProduct()" x-text="$t('Cancel')"></button>
-                    <button class="button" :disabled="!scanProduct.name.trim()" x-text="scanProduct.purpose === 'use' ? $t('Assign') : $t('Add')"></button>
+                    <button class="button" :disabled="!scanProduct.name.trim()" x-text="scanProduct.purpose === 'stock' ? $t('Add') : $t('Assign')"></button>
                 </div>
             </form>
         </template>

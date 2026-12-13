@@ -66,7 +66,9 @@ class AppShellTest extends TestCase
         $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
 
         $this->assertStringContainsString("route.view === 'lists' ? allMenu('lists') : list ? listActions(list) : []", $html);
-        $this->assertStringContainsString("allPlaces ? allMenu('pantry') : shownPlace ? listActions(shownPlace) : []", $html);
+        // The Vorrat's «…» adds «Inventur starten» (barcode phase 5) after «Orte verwalten» and after a place's actions.
+        $this->assertStringContainsString("allPlaces ? [...allMenu('pantry'), ...(places.length ? [inventoryMenuAction(null)] : [])] : shownPlace ? [...listActions(shownPlace), inventoryMenuAction(shownPlace.id)] : []", $html);
+        $this->assertStringContainsString('<x-inventory-result', file_get_contents(resource_path('views/components/scan-dialog.blade.php')));
         $this->assertStringContainsString('x-show="manageTab && $store.data.loaded"', $html);
         $this->assertStringContainsString('@row-move="moveRow(\'lists\', $event.detail, manageEntries)"', $html);
         $this->assertStringNotContainsString('verwalten …', $html);
