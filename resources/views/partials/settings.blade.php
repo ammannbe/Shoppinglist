@@ -60,7 +60,7 @@
         {{-- Offers the week planner uses: own sub page #/offer-settings (needs an account, the counts a connection) --}}
         <a x-show="loggedIn" href="#/offer-settings" class="flex items-center justify-between gap-3 p-4 hover:bg-stone-50">
             <span>
-                <span class="block" x-text="`🏷️ ${$t('Offers')}`"></span>
+                <span class="block" x-text="`🏷️ ${$t('Offers for the planner')}`"></span>
                 <span class="block text-sm text-stone-500" x-text="$t('Shops and region the week planner takes offers from')"></span>
             </span>
             <span aria-hidden="true">›</span>
@@ -95,7 +95,7 @@
     </div>
 
     <fieldset>
-        <legend class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Actions on touch devices')"></legend>
+        <legend class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Swipe or long press')"></legend>
         <div class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
             <template x-for="option in [
                 { value: 'swipe', label: $t('Swipe left'), hint: $t('Edit, share and delete appear next to the row.') },
@@ -192,7 +192,7 @@
 </section>
 
 {{--
-    Offers the week planner uses (#/offer-settings, a sub page of the settings like products and shops;
+    Offers the week planner uses («Aktionen für den Planer», #/offer-settings, a sub page of the settings like products and shops;
     App\Offers\OfferSelection, resources/js/offers.js offerSettings): shops on/off, region of regional shops
     (Migros cooperatives), the region hint and the link to the offers page #/offers. Choices are preferences.
     The former section link #/settings/offers is redirected here.
@@ -211,7 +211,11 @@
                         ? (summary.count === 1 ? $t('The week planner uses 1 current offer of the shops switched on.') : $t('The week planner uses :count current offers of the shops switched on.', { count: summary.count }))
                         : $t('The week planner uses all current offers of the shops switched on.')"></span>
                 </p>
-                <div x-show="error && errorKey === 'summary'" class="p-4"><x-planner-error key="summary" /></div>
+                {{-- Offline: a neutral notice (the numbers shown are the last loaded ones), other errors in red --}}
+                <div x-show="error && errorKey === 'summary'" class="p-4">
+                    <p x-show="offlineError" class="notice" role="status" x-text="summary ? $t('No connection: the numbers are from the last load.') : error"></p>
+                    <p x-show="!offlineError" class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert" x-text="error"></p>
+                </div>
                 <template x-for="shop in shops" :key="shop.tag">
                     <label class="flex cursor-pointer items-center gap-3 p-4 hover:bg-stone-50">
                         <input type="checkbox" class="size-5 accent-emerald-700" :checked="!shop.off" @change="toggleShop(shop.tag)">

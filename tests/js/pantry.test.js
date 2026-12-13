@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    chooseList, isPantry, mergePantry, nameMatches, openPantryItems, pantryEntries, pantryItemsToSave, pantryLists, placeSections, placeTarget,
+    chooseList, isPantry, mergePantry, openPantryItems, pantryEntries, pantryItemsToSave, pantryLists, placeTarget,
     restockItem, restockTarget, rowRecipes, rowStores, shoppingLists,
 } from '../../resources/js/pantry.js';
 
@@ -113,33 +113,10 @@ describe('Vorrat area', () => {
         { id: '4', shopping_list_id: 'a', name: 'Brot', done: false },
         { id: '5', shopping_list_id: 'c', name: 'Mehl', done: true },
     ];
-    const itemsOf = (listId) => items.filter((item) => item.shopping_list_id === listId);
 
     it('takes the open items of all places for the planner, in the order of the places', () => {
         expect(openPantryItems([fridge, migros, kitchen], items).map((item) => item.id)).toEqual(['2', '1']);
         expect(openPantryItems([migros], items)).toEqual([]);
-    });
-
-    it('matches every word of the search, case and accents ignored', () => {
-        expect(nameMatches('Crème fraîche', 'creme')).toBe(true);
-        expect(nameMatches('Crème fraîche', 'FRAICHE cr')).toBe(true);
-        expect(nameMatches('Crème fraîche', 'milch')).toBe(false);
-        expect(nameMatches('Milch', '  ')).toBe(true);
-    });
-
-    it('shows every place with its open and used up items', () => {
-        const sections = placeSections([kitchen, fridge], itemsOf);
-        expect(sections.map((section) => [section.place.id, section.open.map((i) => i.id), section.used.map((i) => i.id), section.openCount]))
-            .toEqual([['c', ['1'], ['5'], 1], ['f', ['2'], ['3'], 1]]);
-        expect(placeSections([{ id: 'empty', kind: 'pantry' }], itemsOf)[0]).toMatchObject({ open: [], used: [], openCount: 0 });
-    });
-
-    it('filters by name across all places and hides places without a match', () => {
-        const sections = placeSections([kitchen, fridge], itemsOf, 'milch');
-        expect(sections).toHaveLength(1);
-        expect(sections[0]).toMatchObject({ place: fridge, open: [], openCount: 1 });
-        expect(sections[0].used.map((item) => item.id)).toEqual(['3']);
-        expect(placeSections([kitchen, fridge], itemsOf, 'Zucker')).toEqual([]);
     });
 
     it('shows no shops and recipes in rows of a place', () => {

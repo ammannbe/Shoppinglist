@@ -34,7 +34,7 @@
                 <span x-show="route.view === 'install'" class="block truncate" x-text="$t('Install app')"></span>
                 <span x-show="route.view === 'planner' && !showTabs" class="block truncate" x-text="$t('Week planner')"></span>
                 <span x-show="route.view === 'offers'" class="block truncate" x-text="$t('All offers')"></span>
-                <span x-show="route.view === 'offer-settings'" class="block truncate" x-text="$t('Offers')"></span>
+                <span x-show="route.view === 'offer-settings'" class="block truncate" x-text="$t('Offers for the planner')"></span>
                 <span x-show="route.view === 'recipes' && !showTabs" class="block truncate" x-text="$t('Meal plan')"></span>
                 <span x-show="route.view === 'products'" class="block truncate" x-text="$t('Products')"></span>
                 <span x-show="route.view === 'units'" class="block truncate" x-text="$t('Units')"></span>
@@ -42,15 +42,8 @@
                 <span x-show="route.view === 'categories'" class="block truncate" x-text="$t('Categories')"></span>
                 <span x-show="route.view === 'offline'" class="block truncate" x-text="$t('Offline')"></span>
                 <span x-show="route.view === 'news'" class="block truncate" x-text="$t('News')"></span>
-                <template x-if="route.view === 'list' && list">
-                    <span class="block min-w-0">
-                        <span x-show="renaming === null" x-text="list.name" @click="startRename()" class="block cursor-text truncate"></span>
-                        <form x-show="renaming !== null" @submit.prevent="renameList()">
-                            <input x-ref="renameInput" x-model="renaming" @blur="renameList()" @keydown.escape="renaming = null"
-                                class="w-full rounded border border-stone-300 px-2 py-1 text-base font-normal">
-                        </form>
-                    </span>
-                </template>
+                <span x-show="route.view === 'lists-manage'" class="block truncate" x-text="$t('Manage lists')"></span>
+                <span x-show="route.view === 'pantry-manage'" class="block truncate" x-text="$t('Manage places')"></span>
             </h1>
 
             {{-- Sync state --}}
@@ -78,22 +71,14 @@
 
             {{-- News of the AccountManager (ANNOUNCEMENTS_DRIVER=account-manager, resources/js/announcements.js): bell with the
                  unread count, on the same views as the settings. Same markup in Shoppinglist and Chorelist. --}}
-            <a href="#/news" x-show="$store.announcements.enabled && (tab || route.view === 'list')" class="icon-button relative"
+            <a href="#/news" x-show="$store.announcements.enabled && tab" class="icon-button relative"
                 :aria-label="$store.announcements.unread ? $t('News (:count unread)', { count: $store.announcements.unread }) : $t('News')">
                 <svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
                 <span x-show="$store.announcements.unread" class="absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-red-600 px-1 text-[0.65rem] leading-4 font-semibold text-white"
                     x-text="$store.announcements.unread > 9 ? '9+' : $store.announcements.unread" aria-hidden="true"></span>
             </a>
 
-            {{-- Actions of the open list (edit, share, delete or leave; listActions): places of the Vorrat are not on the
-                 lists overview, so their list page needs the share entry too --}}
-            <template x-if="route.view === 'list' && list">
-                <button type="button" class="icon-button" @click="openMenu($el, listActions(list))" :aria-label="$t('Actions for :name', { name: list.name })" :title="$t('More')">
-                    <svg viewBox="0 0 24 24" class="size-6" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
-                </button>
-            </template>
-
-            <a href="#/settings" x-show="tab || route.view === 'list'" class="icon-button" :aria-label="$t('Settings')">
+            <a href="#/settings" x-show="tab" class="icon-button" :aria-label="$t('Settings')">
                 <svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10.3 4.3c.4-1.7 3-1.7 3.4 0a1.7 1.7 0 0 0 2.6 1.1c1.5-.9 3.3.8 2.4 2.4a1.7 1.7 0 0 0 1 2.5c1.8.4 1.8 3 0 3.4a1.7 1.7 0 0 0-1 2.6c.9 1.5-.9 3.3-2.4 2.4a1.7 1.7 0 0 0-2.6 1c-.4 1.8-3 1.8-3.4 0a1.7 1.7 0 0 0-2.5-1c-1.6.9-3.3-.9-2.4-2.4a1.7 1.7 0 0 0-1.1-2.6c-1.7-.4-1.7-3 0-3.4a1.7 1.7 0 0 0 1.1-2.5c-.9-1.6.8-3.3 2.4-2.4a1.7 1.7 0 0 0 2.5-1.1z"/><circle cx="12" cy="12" r="3"/></svg>
             </a>
         </div>
@@ -129,48 +114,35 @@
 
     {{-- Bottom padding: room for the floating tab bar (--tab-bar-space, app.css), so the last element stays visible above it --}}
     <main x-show="$store.sync.status !== 'broken'" class="mx-auto max-w-xl px-3 pt-4 pb-[calc(2rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]">
-        {{-- Shopping lists (the places of the Vorrat are in #/pantry, partials/pantry.blade.php) --}}
-        <section x-show="route.view === 'lists'">
-            <form @submit.prevent="createList()" class="mb-4 flex gap-2">
-                <input x-model="newListName" class="field min-w-0 flex-1" :placeholder="$t('New list')" :aria-label="$t('New list')" enterkeyhint="done">
-                <button class="button shrink-0 px-3 min-[400px]:px-4" :aria-label="$t('Add')">
-                    <span class="hidden min-[400px]:inline" x-text="$t('Add')"></span>
-                    <svg viewBox="0 0 24 24" class="size-6 min-[400px]:hidden"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-                </button>
-            </form>
+        {{-- Lists tab: the switcher (<x-view-switcher>) shows «Alle Listen» (#/) or one shopping list (#/list/<id>), remembered
+             on this device (shoppinglist.list-view, navigation.js); switching replaces the tab's history entry. «Neue Liste …»
+             opens the name popup (<x-name-dialog>). The «…» on the right: in «Alle Listen» only «Listen verwalten»
+             (#/lists/manage), for a shown list its actions. The places of the Vorrat are in #/pantry (partials/pantry.blade.php).
+             Shown once the local lists are loaded (no flash of «Alle Listen» before the remembered list). --}}
+        <x-view-switcher x-show="['lists', 'list'].includes(route.view) && $store.data.loaded" class="mb-5" label="$t('List')"
+            value="viewOf('lists')" views="listViewOptions" choose="chooseView('lists', view)"
+            actions="[{ id: 'new', label: $t('New list …'), run: () => startNewList() }]"
+            menu="route.view === 'lists' ? allMenu('lists') : list ? listActions(list) : []"
+            menu-label="list ? $t('Actions for :name', { name: list.name }) : $t('More')" shared="sharedLine(list)" />
 
-            <p x-show="!shownLists.length" class="py-8 text-center text-stone-500" x-text="$t('No lists yet.')"></p>
-
-            <x-sort-select x-show="shownLists.length > 1" value="$store.prefs.list_sort" change="$store.prefs.set('list_sort', $event.target.value)" />
-
-            {{-- Hold a row and move it (touch) or drag it (mouse) to change the order. --}}
-            <ul x-show="shownLists.length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white" @row-move="moveRow('lists', $event.detail)">
-                <template x-for="item in shownLists" :key="item.id">
-                    <x-swipe-row actions="listActions(item)" x-bind:data-sort-id="item.id">
-                        <a :href="`#/list/${item.id}`" class="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pointer-coarse:pr-4 pointer-fine:pr-3" draggable="false">
-                            <span class="min-w-0 flex-1">
-                                <span class="flex min-w-0 items-center gap-2">
-                                    <span class="truncate font-medium" x-text="item.name"></span>
-                                </span>
-                                <span x-show="item.is_owner === false" class="block truncate text-xs text-stone-500"
-                                    x-text="item.households?.length ? $t('Shared by :email via :household', { email: item.owner_email, household: item.households.map((household) => household.name).join(', ') }) : $t('Shared by :email', { email: item.owner_email })"></span>
-                                <span x-show="item.is_owner !== false && (item.members?.length || item.households?.length)" class="block truncate text-xs text-stone-500"
-                                    x-text="$t('Shared with :emails', { emails: [...(item.households ?? []).map((household) => household.name), ...(item.members ?? [])].join(', ') })"></span>
-                            </span>
-                            <span class="rounded-full bg-stone-100 px-2 py-0.5 text-sm tabular-nums text-stone-600" x-text="openCount(item.id)"></span>
-                        </a>
-                    </x-swipe-row>
-                </template>
-            </ul>
+        {{-- «Alle Listen»: the items of every shopping list, one section per list (<x-list-sections>, same markup as «Alle
+             Orte»; list-sections-area.js `allLists`); the list's name selects it in this view. Lists are ordered, renamed,
+             shared and deleted in «Listen verwalten» (#/lists/manage). --}}
+        <section x-show="route.view === 'lists' && $store.data.loaded"
+            x-data="allLists({
+                lists: () => shownLists, itemsOf: (id) => itemsOf(id), units: () => unitNames,
+                addItem: (listId, fields) => insertItemInto(listId, fields), updateItem: (id, patch) => patchItem(id, patch),
+                removeItems: (ids) => removeItems(ids) })">
+            <x-list-sections kind="lists" />
         </section>
 
-        {{-- One list --}}
-        <section x-show="route.view === 'list'">
+        @include('partials.manage-lists')
+
+        {{-- One shopping list (#/list/<id>, chosen in the switcher; its «…» there: rename, share, delete or leave). A list
+             unknown on this device (not synced yet) waits for the sync, then the switcher falls back to «Alle Listen». --}}
+        <section x-show="route.view === 'list' && $store.data.loaded">
             <template x-if="!list">
-                <p class="py-8 text-center text-stone-500">
-                    <span x-text="$t('This list does not exist (anymore).')"></span>
-                    <a href="#/" class="underline" x-text="$t('Back')"></a>
-                </p>
+                <p class="py-8 text-center text-stone-500" x-text="$t('This list does not exist (anymore).')"></p>
             </template>
 
             <template x-if="list">
@@ -223,12 +195,12 @@
                     <x-sort-select x-show="openItems.length > 1" value="itemSort" change="setItemSort($event.target.value)" sorts="itemSorts" />
 
                     {{-- Filter by shop (this device): items without a shop are always shown --}}
-                    <div x-show="listStoreTags.length > 1 || storeFilter.length" class="mb-3 flex flex-wrap items-center gap-1.5" role="group" :aria-label="$t('Filter by shop')">
-                        <button type="button" class="rounded-full border px-3 py-1 text-sm" :aria-pressed="!storeFilter.length"
+                    <div x-show="listStoreTags.length > 1 || storeFilter.length" class="mb-3 flex flex-wrap items-center gap-2" role="group" :aria-label="$t('Filter by shop')">
+                        <button type="button" class="pill" :aria-pressed="!storeFilter.length"
                             :class="storeFilter.length ? 'border-stone-300 bg-white' : 'border-emerald-700 bg-emerald-700 text-white'"
                             @click="clearStoreFilter()" x-text="$t('All shops')"></button>
                         <template x-for="tag in listStoreTags" :key="tag">
-                            <button type="button" class="flex max-w-40 items-center gap-1.5 rounded-full border px-3 py-1 text-sm" :aria-pressed="storeFilter.includes(tag)"
+                            <button type="button" class="pill max-w-40" :aria-pressed="storeFilter.includes(tag)"
                                 :class="storeFilter.includes(tag) ? 'border-orange-600 bg-orange-600 text-white' : 'border-stone-300 bg-white'"
                                 :title="storeLabel(tag)" @click="toggleStoreFilter(tag)">
                                 <img x-show="storeIcon(tag)" :src="storeIcon(tag)" alt="" class="-ml-1.5 h-5 w-auto max-w-16 shrink-0 rounded bg-white object-contain">
@@ -400,7 +372,7 @@
     </nav>
 
     {{-- First visit: install hint for the current platform (above the tab bar) --}}
-    <div x-show="$store.install.showHint && route.view === 'lists' && !$store.undo.toast && !$store.notice.text && !$store.update.visible" x-transition
+    <div x-show="$store.install.showHint && ['lists', 'list'].includes(route.view) && !$store.undo.toast && !$store.notice.text && !$store.update.visible" x-transition
         class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-20 mx-auto max-w-xl rounded-lg bg-stone-900 p-4 text-sm text-white shadow-lg">
         <p class="mb-1 font-semibold" x-text="$t('Install :app as an app')"></p>
         <p x-show="$store.install.prompt" x-text="$t('Works offline and starts from your home screen.')"></p>
@@ -518,14 +490,14 @@
                         </div>
                     </div>
                 </div>
-                <p x-show="editing.creator_email" class="text-xs text-stone-500" x-text="$t('Added by :email', { email: editing.creator_email })"></p>
-                {{-- Footer: at 390 px «Löschen» left and the buttons on one line; the text button has a 44 px target --}}
-                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-2">
+                {{-- «Löschen» as text action above the footer (the footer holds only «Abbrechen» and «Speichern») --}}
+                <div class="flex flex-wrap items-center justify-between gap-x-3">
                     <button type="button" class="min-h-11 text-sm text-red-700 underline" @click="deleteItem()" x-text="$t('Delete')"></button>
-                    <span class="ml-auto flex gap-2">
-                        <button type="button" class="button-secondary" @click="closeEdit()" x-text="$t('Cancel')"></button>
-                        <button class="button" x-text="$t('Save')"></button>
-                    </span>
+                    <p x-show="editing.creator_email" class="min-w-0 text-xs text-stone-500" x-text="$t('Added by :email', { email: editing.creator_email })"></p>
+                </div>
+                <div class="dialog-footer">
+                    <button type="button" class="button-secondary" @click="closeEdit()" x-text="$t('Cancel')"></button>
+                    <button class="button" x-text="$t('Save')"></button>
                 </div>
             </form>
         </template>
@@ -572,7 +544,7 @@
                         <input x-model="shareEmail" type="email" class="field w-full" required autocomplete="email">
                     </label>
                     <p x-show="shareError" class="text-sm text-red-700" x-text="shareError"></p>
-                    <div class="flex flex-wrap justify-end gap-2 pt-2">
+                    <div class="dialog-footer pt-2">
                         <button type="button" class="button-secondary" @click="$refs.shareDialog.close()" x-text="$t('Close')"></button>
                         <button class="button" :disabled="busy" x-text="$t('Invite')"></button>
                     </div>
@@ -580,6 +552,9 @@
             </div>
         </template>
     </dialog>
+
+    {{-- Name popup: «Neue Liste …», «Neuer Ort …», «Neuer Menüplan …» (resources/js/name-dialog.js) --}}
+    <x-name-dialog />
 
     {{-- Rename list (overview), product, unit or shop (with code) --}}
     <dialog x-ref="renameDialog" class="dialog" @close="renamingDoc = null">
@@ -595,7 +570,7 @@
                     <span class="label" x-text="$t('Kind of list')"></span>
                     <div class="flex gap-1.5">
                         <template x-for="kind in ['shopping', 'pantry']" :key="kind">
-                            <button type="button" role="radio" class="rounded-full border px-3 py-1 text-sm" :aria-checked="renamingDoc.kind === kind"
+                            <button type="button" role="radio" class="pill" :aria-checked="renamingDoc.kind === kind"
                                 :class="renamingDoc.kind === kind ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-300 bg-white'"
                                 @click="renamingDoc.kind = kind" x-text="kind === 'pantry' ? $t('Pantry') : $t('Shopping list')"></button>
                         </template>
@@ -614,7 +589,7 @@
                     </label>
                     <button type="button" x-show="renamingDoc.icon" class="text-sm text-stone-600 underline" @click="renamingDoc.icon = null" x-text="$t('Remove image')"></button>
                 </div>
-                <div class="flex flex-wrap justify-end gap-2 pt-2">
+                <div class="dialog-footer pt-2">
                     <button type="button" class="button-secondary" @click="$refs.renameDialog.close()" x-text="$t('Cancel')"></button>
                     <button class="button" x-text="$t('Save')"></button>
                 </div>
@@ -641,13 +616,13 @@
                 <template x-if="offerMergeList">
                     <div class="space-y-3">
                         <p class="text-sm" x-text="$t('“:name” is already open on this list.', { name: addingOffer.name })"></p>
-                        <div class="flex flex-wrap justify-end gap-2">
+                        <div class="dialog-footer">
                             <button type="button" class="button-secondary" @click="addOfferTo(offerMergeList, false)" x-text="$t('Add anyway')"></button>
                             <button type="button" class="button" @click="addOfferTo(offerMergeList, true)" x-text="$t('Merge')"></button>
                         </div>
                     </div>
                 </template>
-                <div class="flex justify-end">
+                <div class="dialog-footer">
                     <button type="button" class="button-secondary" @click="$refs.offerToListDialog.close()" x-text="$t('Close')"></button>
                 </div>
             </div>
@@ -664,7 +639,7 @@
                         <li><button type="button" class="block w-full truncate px-4 py-3 text-left hover:bg-stone-50" @click="moveItem(target.id)" x-text="target.name"></button></li>
                     </template>
                 </ul>
-                <div class="flex justify-end">
+                <div class="dialog-footer">
                     <button type="button" class="button-secondary" @click="$refs.moveDialog.close()" x-text="$t('Close')"></button>
                 </div>
             </div>
@@ -687,7 +662,7 @@
                         </li>
                     </template>
                 </ul>
-                <div class="flex justify-end">
+                <div class="dialog-footer">
                     <button type="button" class="button-secondary" @click="$refs.categoryDialog.close()" x-text="$t('Close')"></button>
                 </div>
             </div>
@@ -743,11 +718,12 @@
         class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg"
         x-text="$store.notice.text" @click="$store.notice.text = null"></div>
 
-    {{-- Undo deletion --}}
-    <div x-show="$store.undo.toast" x-transition role="status" aria-live="polite"
-        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg">
-        <span class="min-w-0 flex-1 truncate" x-text="$store.undo.toast?.message"></span>
-        <button type="button" class="shrink-0 font-semibold text-emerald-300 uppercase" @click="$store.undo.undo()" x-text="$t('Undo')"></button>
+    {{-- Undo deletion; also short hints with a second action (Vorrat: «<name> aufgebraucht.» with «Nachkaufen», pantry-hint.js) --}}
+    <div x-show="$store.undo.toast" x-transition role="status" aria-live="polite" data-undo-toast
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-1 text-sm text-white shadow-lg">
+        <span class="min-w-0 flex-1 py-2 break-words line-clamp-2" x-text="$store.undo.toast?.message"></span>
+        <button type="button" x-show="$store.undo.toast?.action" class="-mx-1 min-h-11 shrink-0 px-1 font-semibold text-emerald-300 uppercase" @click="$store.undo.runAction()" x-text="$store.undo.toast?.action?.label"></button>
+        <button type="button" class="-mx-1 min-h-11 shrink-0 px-1 font-semibold text-emerald-300 uppercase" @click="$store.undo.undo()" x-text="$t('Undo')"></button>
     </div>
 
 </body>

@@ -5,8 +5,8 @@ namespace Tests\Feature;
 use Tests\TestCase;
 
 /**
- * The cached app shell (resources/views/app.blade.php): floating tab bar, update notice and the Vorrat's quick
- * entry row. Behaviour is tested in tests/js (tab-bar, update-notice, navigation); this checks the markup.
+ * The cached app shell (resources/views/app.blade.php): floating tab bar, update notice, the Vorrat's quick
+ * entry row, the sections of «Alle Listen»/«Alle Orte», the manage pages and the name popup. Behaviour is tested in tests/js (tab-bar, update-notice, navigation); this checks the markup.
  */
 class AppShellTest extends TestCase
 {
@@ -37,10 +37,38 @@ class AppShellTest extends TestCase
     {
         $html = $this->get('/')->getContent();
 
-        $this->assertStringContainsString('@click="photoPicked($event, section.place)"', $html);
-        $this->assertStringContainsString('@change="readPhotos($event, section.place)"', $html);
+        $this->assertStringContainsString('@click="photoPicked($event, section.list)"', $html);
+        $this->assertStringContainsString('@change="readPhotos($event, section.list)"', $html);
         $this->assertStringContainsString(':aria-label="$t(\'Capture from photo\')"', $html);
         $this->assertStringNotContainsString('$t(\'Share :name\'', $html);
         $this->assertStringNotContainsString('$t(\'Share (shared with :count)\'', $html);
+    }
+
+    public function test_all_lists_and_all_places_show_items_in_the_same_sections(): void
+    {
+        // Props of Blade components arrive HTML-escaped (the browser decodes them for Alpine).
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // «Alle Listen» and «Alle Orte» render the same component (two instances, one per tab).
+        $this->assertSame(2, substr_count($html, 'x-for="section in sections"'));
+        $this->assertStringContainsString('x-data="allLists({', $html);
+        $this->assertStringContainsString('@click.prevent="chooseView(\'lists\', section.list.id)"', $html);
+        $this->assertStringContainsString('@click.prevent="chooseView(\'pantry\', section.list.id)"', $html);
+        $this->assertStringContainsString('$t(\'Search the lists\')', $html);
+        // No inline new list/place fields any more: the name popup.
+        $this->assertStringNotContainsString('x-model="newListName"', $html);
+        $this->assertStringNotContainsString('x-model="newPlaceName"', $html);
+        $this->assertSame(1, substr_count($html, 'x-ref="nameDialog"'));
+    }
+
+    public function test_the_all_views_have_only_the_manage_entry_and_manage_pages_exist(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        $this->assertStringContainsString("route.view === 'lists' ? allMenu('lists') : list ? listActions(list) : []", $html);
+        $this->assertStringContainsString("allPlaces ? allMenu('pantry') : shownPlace ? listActions(shownPlace) : []", $html);
+        $this->assertStringContainsString('x-show="manageTab && $store.data.loaded"', $html);
+        $this->assertStringContainsString('@row-move="moveRow(\'lists\', $event.detail, manageEntries)"', $html);
+        $this->assertStringNotContainsString('verwalten …', $html);
     }
 }

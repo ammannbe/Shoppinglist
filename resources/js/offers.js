@@ -2,6 +2,10 @@ import Alpine from 'alpinejs';
 import { createApi } from './api.js';
 import { offerMatches } from './helpers.js';
 import { offerState, settingsShops, toggleExcluded, toggleShop } from './offer-selection.js';
+import {
+    chipCounts, chipFilter, discountBadge, groupShown, OFFER_SORTS, offersIntro, sortOffers,
+} from './offers-list.js';
+import { offlineTips } from './offline-tip.js';
 import { prepareForAi } from './image.js';
 import { requests } from './requests.js';
 
@@ -99,7 +103,8 @@ function offerPayload(form) {
 const emptyForm = () => ({ id: null, store: '', region: '', name: '', brand: '', price: '', regular_price: '', discount: '', valid_from: '', valid_until: '', shared: true });
 
 /**
- * #/offers: the offers pool, filtered by shop and search.
+ * #/offers: the offers pool, filtered by shop, search and the chips «Ausgeschlossen»/«Nur eigene», sorted by
+ * discount (default), name or end date; every shop group shows its first offers until «Alle n zeigen».
  *
  * @param {object} options
  * @param {(tag: string) => string} options.storeLabel full name of a shop tag
@@ -108,10 +113,20 @@ export function offersPool({ storeLabel }) {
     return {
         ...requests(),
         ...offerReader(),
+        // «Aktion hinzufügen» and «Aktionen einlesen» need a connection: offline greyed out with the tooltip.
+        ...offlineTips(),
         offers: [],
         loaded: false,
         search: '',
         storeFilter: [],
+        // Filter chips (device only, not kept): only excluded offers, only own offers.
+        onlyExcluded: false,
+        onlyOwn: false,
+        // Sort of the groups (OFFER_SORTS, device only, not kept).
+        offerSort: OFFER_SORTS[0],
+        offerSorts: OFFER_SORTS,
+        // Shop groups showing all their offers: { tag: true }.
+        expanded: {},
         form: null,
         // The AI reader is shown on demand.
         reading: false,
@@ -121,6 +136,21 @@ export function offersPool({ storeLabel }) {
             const opened = () => location.hash.startsWith('#/offers') && this.load();
             window.addEventListener('hashchange', opened);
             opened();
+            this.watchOfflineTip();
+        },
+
+        offerSortLabel(sort) {
+            return this.$t({ discount: 'Discount', name: 'Name', valid_until: 'Valid until' }[sort] ?? sort);
+        },
+
+        /** «Aktion hinzufügen»: offline the tooltip instead of the form. */
+        startForm() {
+            if (this.requireOnline('add')) this.openForm();
+        },
+
+        /** «Aktionen einlesen»: offline the tooltip instead of the reader (closing it always works). */
+        toggleReading() {
+            if (this.reading || this.requireOnline('read')) this.reading = !this.reading;
         },
 
         storeLabel(tag) {
@@ -165,6 +195,33 @@ export function offersPool({ storeLabel }) {
             prefs.set('offers_excluded', toggleExcluded(prefs.offers_excluded, offer.id));
         },
 
+        /**
+         * Actions of the «…» of an offer row: «Auf Liste», «Bearbeiten» (own offers), «Ausschliessen»/«Wieder
+         * einbeziehen» (not for shops switched off for the planner: their offers are not used anyway).
+         * `openOfferToList` is the app's (works offline).
+         */
+        offerActions(offer, openOfferToList) {
+            const state = this.stateOf(offer);
+
+            return [
+                { label: this.$t('Add to list'), run: () => openOfferToList(offer) },
+                ...(offer.own ? [{ label: this.$t('Edit'), run: () => this.openForm(offer) }] : []),
+                ...(state === 'shop-off' ? [] : [{ label: state === 'excluded' ? this.$t('Include again') : this.$t('Exclude'), run: () => this.toggleExcluded(offer) }]),
+            ];
+        },
+
+        /** Badge on the right of a row: «−30 %» or the discount text («2 für 1»), null without. */
+        badgeOf(offer) {
+            return discountBadge(offer);
+        },
+
+        /** «n Aktionen, m davon im Planer»: all offers of the pool and the ones the planner uses. */
+        get intro() {
+            const { count, used } = offersIntro(this.offers, (offer) => this.stateOf(offer));
+
+            return this.$t(count === 1 ? '1 offer, :used of them in the planner' : ':count offers, :used of them in the planner', { count, used });
+        },
+
         /** Shops with offers of several regions shown because the user has not picked one. */
         get regionHint() {
             return this.stores.filter((tag) => this.regionsOf(tag).length && !this.chosenRegion(tag)).map((tag) => this.storeLabel(tag));
@@ -192,16 +249,43 @@ export function offersPool({ storeLabel }) {
             this.storeFilter = this.storeFilter.includes(store) ? this.storeFilter.filter((each) => each !== store) : [...this.storeFilter, store];
         },
 
-        get shown() {
+        /** Offers matching the shop filter and the search (the chips count these). */
+        get matching() {
             return this.offers.filter((offer) => (!this.storeFilter.length || this.storeFilter.includes(offer.store ?? ''))
                 && offerMatches(offer, this.search));
         },
 
-        /** Shown offers grouped by shop, in the order of the shop chips. */
+        get shown() {
+            return chipFilter(this.matching, { excluded: this.onlyExcluded, own: this.onlyOwn }, (offer) => this.stateOf(offer));
+        },
+
+        /** Counts of the chips «Ausgeschlossen n» and «Nur eigene n» (shown when n > 0 or pressed). */
+        get chips() {
+            return chipCounts(this.matching, (offer) => this.stateOf(offer));
+        },
+
+        /** A search, a shop or a chip filters: every group shows all its matching offers. */
+        get filtering() {
+            return this.search.trim() !== '' || this.storeFilter.length > 0 || this.onlyExcluded || this.onlyOwn;
+        },
+
+        /**
+         * Shown offers grouped by shop, in the order of the shop chips, sorted; `offers` = the shown ones of the group
+         * (the first GROUP_LIMIT until expanded), `all` and `total` all of them, `more` the hidden ones.
+         */
         get groups() {
             return this.stores
-                .map((store) => ({ store, offers: this.shown.filter((offer) => (offer.store ?? '') === store).sort((a, b) => a.name.localeCompare(b.name)) }))
-                .filter((group) => group.offers.length);
+                .map((store) => {
+                    const all = sortOffers(this.shown.filter((offer) => (offer.store ?? '') === store), this.offerSort);
+                    const { offers, more } = groupShown(all, { expanded: Boolean(this.expanded[store]), filtering: this.filtering });
+
+                    return { store, offers, all, total: all.length, more };
+                })
+                .filter((group) => group.total);
+        },
+
+        expand(store) {
+            this.expanded = { ...this.expanded, [store]: true };
         },
 
         validity(offer) {
@@ -216,8 +300,10 @@ export function offersPool({ storeLabel }) {
 
         details(offer) {
             const region = offer.region && !this.chosenRegion(offer.store) ? this.regionName(offer.region) : null;
+            // The badge shows the discount; another text («SPECIAL» next to a percentage of the prices) stays here.
+            const discount = discountBadge(offer)?.fromText ? null : offer.discount;
 
-            return [region, offer.brand, offer.discount, offer.price != null ? `CHF ${Number(offer.price).toFixed(2)}` : null, this.validity(offer)]
+            return [region, offer.brand, discount, offer.price != null ? `CHF ${Number(offer.price).toFixed(2)}` : null, this.validity(offer)]
                 .filter(Boolean).join(' · ');
         },
 
@@ -244,7 +330,8 @@ export function offersPool({ storeLabel }) {
 
         /** Deletes the own offers of a shop group (others' shared offers stay). */
         async removeStore(group) {
-            const own = group.offers.filter((offer) => offer.own);
+            // The server deletes all own offers of the shop, also the ones a search or filter hides.
+            const own = this.offers.filter((offer) => offer.own && (offer.store ?? '') === group.store);
             if (!own.length || !confirm(this.$t('Delete your :count offers of :shop?', { count: own.length, shop: this.storeLabel(group.store) }))) return;
             await this.run(`store:${group.store}`, this.$t('Deleting …'), async () => {
                 await api.delete('/offers', { store: group.store || null });
@@ -276,6 +363,11 @@ export function offerSettings({ storeLabel }) {
     return {
         ...requests(),
         summary: null,
+
+        /** The counts could not be loaded for lack of a connection: a neutral notice, not an error. */
+        get offlineError() {
+            return this.errorKey === 'summary' && this.errorOffline;
+        },
 
         init() {
             const opened = () => location.hash.startsWith('#/offer-settings') && Alpine.store('sync').user && this.load();

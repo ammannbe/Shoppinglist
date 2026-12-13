@@ -19,9 +19,16 @@ import { createLightboxStore } from './lightbox.js';
 import { createPrefsStore } from './prefs.js';
 import { offerSettings, offersPool } from './offers.js';
 import { listActionIds } from './list-actions.js';
-import { backLinkFor, redirectedHash, settingsBackFrom, shownTabs, tabFlagsOf, tabOf, tabOfHash, tabState } from './navigation.js';
-import { isPantry, rowRecipes, rowStores, shoppingLists } from './pantry.js';
+import {
+    ALL, backLinkFor, LIST_VIEW_KEY, manageHash, manageTab, nextStack, offersBackFrom, PANTRY_VIEW_KEY, redirectedHash, routeOf, settingsBackFrom, shownTabs, switcherTab,
+    tabFlagsOf, tabOf, tabStep, tabState, viewHash, viewTarget,
+} from './navigation.js';
+import { viewSwitcher } from './view-switcher.js';
+import { isPantry, pantryLists, rowRecipes, rowStores, shoppingLists } from './pantry.js';
+import { allLists } from './list-sections-area.js';
+import { nameDialog } from './name-dialog.js';
 import { pantryArea, requestRestock } from './pantry-area.js';
+import { dismissUsedUpHint, showsUsedUpHint, showUsedUpHint } from './pantry-hint.js';
 import { clearPlannerState, planner } from './planner.js';
 import { clearRecipeCache, recipeHistory } from './recipe-history.js';
 import { clearMealPlanState, createMenuStore, setMealPlanDatabase } from './meal-plan-store.js';
@@ -69,6 +76,12 @@ function forgetUser() {
     localStorage.removeItem(TAB_FLAGS_KEY);
 }
 
+/** The views of the lists and the Vorrat tab last chosen on this device (navigation.js) go with the local data. */
+function forgetViews() {
+    localStorage.removeItem(LIST_VIEW_KEY);
+    localStorage.removeItem(PANTRY_VIEW_KEY);
+}
+
 const api = createApi();
 let db = null;
 let replication = null;
@@ -95,7 +108,8 @@ Alpine.store('sync', {
         location.reload();
     },
 });
-Alpine.store('data', { lists: [], items: [], products: [], units: [], stores: [], mealplans: [], mealentries: [] });
+// `loaded`: the lists of the local database arrived once (the lists and Vorrat tabs then open the remembered view).
+Alpine.store('data', { loaded: false, lists: [], items: [], products: [], units: [], stores: [], mealplans: [], mealentries: [] });
 // Active recipe week plan (device only, meal-plan-store.js).
 Alpine.store('menu', createMenuStore());
 Alpine.store('undo', createUndoStore());
@@ -185,6 +199,8 @@ Alpine.data('offersPool', offersPool);
 Alpine.data('offerSettings', offerSettings);
 Alpine.data('recipeHistory', recipeHistory);
 Alpine.data('pantryArea', pantryArea);
+Alpine.data('allLists', allLists);
+Alpine.data('viewSwitcher', viewSwitcher);
 Alpine.data('accountSettings', () => accountSettings({ ownerKey: OWNER_KEY }));
 Alpine.data('oidcNudge', () => oidcNudge());
 
@@ -200,7 +216,8 @@ const ITEM_SORTS = [...SORTS, 'category'];
 
 Alpine.data('shoppinglist', () => ({
     route: { view: 'lists', id: null },
-    newListName: '',
+    // Name popup of «Neue Liste …», «Neuer Ort …», «Neuer Menüplan …» (<x-name-dialog>, name-dialog.js).
+    ...nameDialog(),
     newItemText: '',
     // Shop (tag) for new items, chosen before typing; kept until changed.
     newItemStore: '',
@@ -220,7 +237,6 @@ Alpine.data('shoppinglist', () => ({
     catalogSearch: '',
     catalogLimit: CATALOG_PAGE,
     catalogLoading: false,
-    renaming: null,
     renamingDoc: null,
     newStore: { name: '', code: '' },
     storeFilters: JSON.parse(localStorage.getItem(STORE_FILTER_KEY) ?? '{}'),
@@ -235,12 +251,16 @@ Alpine.data('shoppinglist', () => ({
     menu: null,
     // Where the back button of the settings leads (the list they were opened from).
     settingsBack: '#/',
+    // Where the back button of the offers page leads (the planner or the offer settings).
+    offersBack: '#/offer-settings',
     // Hashes visited in this tab, to make "back" go up in the structure (goBack).
     navStack: [],
     navReplacing: false,
-    // Entries history.go() goes back (navigate), and the hash to open after that (openFromLists).
+    // Entries history.go() goes back (navigate), and the hash to open after that ({ hash, replace }, openTab).
     navPops: 0,
     navAfter: null,
+    // The route was just opened: the lists/Vorrat tab lands in its remembered view (applyView).
+    landing: true,
     // On-screen keyboard open (focused text field on a touch device): the tab bar hides (watchKeyboard).
     keyboardOpen: false,
 
@@ -251,15 +271,22 @@ Alpine.data('shoppinglist', () => ({
         const parse = (event) => {
             this.trackNavigation(Boolean(event));
             if (this.navAfter) {
-                // Back at the lists on the way to another tab (openFromLists): open it right away.
-                const next = this.navAfter;
+                // Back at the lists on the way to another tab or list (openTab): open it right away.
+                const { hash, replace } = this.navAfter;
                 this.navAfter = null;
-                location.hash = next;
+                if (replace) {
+                    this.navReplacing = true;
+                    location.replace(hash);
+                } else {
+                    location.hash = hash;
+                }
                 return;
             }
-            const [, view, id = null] = location.hash.split('/');
+            const { view, id } = routeOf(location.hash);
             // The settings (and «Aktionen», also opened from the planner) keep where they were opened from.
             if (['settings', 'offer-settings'].includes(view) && event) this.settingsBack = settingsBackFrom(new URL(event.oldURL).hash, this.settingsBack);
+            // The offers page: back to the planner when opened from it («Alle ansehen»), else to the offer settings.
+            if (view === 'offers' && event) this.offersBack = offersBackFrom(new URL(event.oldURL).hash, this.offersBack);
             // Former links (#/settings/offers of cached planner pages): replaced by the sub page.
             const redirect = redirectedHash(location.hash);
             if (redirect) {
@@ -268,8 +295,8 @@ Alpine.data('shoppinglist', () => ({
                 return;
             }
             // Any other path means the service worker served the app shell offline.
-            this.route = location.pathname === '/' ? { view: view || 'lists', id } : { view: 'offline', id: null };
-            this.renaming = null;
+            this.route = location.pathname === '/' ? { view, id } : { view: 'offline', id: null };
+            this.landing = true;
             this.menu = null;
             this.duplicate = null;
             this.catalogSearch = '';
@@ -280,6 +307,8 @@ Alpine.data('shoppinglist', () => ({
         };
         window.addEventListener('hashchange', parse);
         parse();
+        // Lists and Vorrat: the remembered view, the right tab for a list, the fallback when a list is gone.
+        Alpine.effect(() => this.applyView());
         // While "News" is open, arriving ones are read too (and marked "New").
         this.$watch('$store.announcements.items', () => this.route.view === 'news' && Alpine.store('announcements').markAllRead());
     },
@@ -295,7 +324,10 @@ Alpine.data('shoppinglist', () => ({
     get shownLists() {
         return shoppingLists(this.lists);
     },
+    /** List or place shown in the lists or the Vorrat tab (route.id), null on other pages and for «Alle …». */
     get list() {
+        if (!switcherTab(this.route.view) || !this.route.id) return null;
+
         return this.lists.find((list) => list.id === this.route.id) ?? null;
     },
     /** Lists items are bought on (not pantries), e.g. for offers, the planner and "Restock". */
@@ -306,7 +338,7 @@ Alpine.data('shoppinglist', () => ({
     get inPantry() {
         return isPantry(this.list);
     },
-    /** Item of a place of the Vorrat (rows are shown on the list page and in #/pantry). */
+    /** Item of a place of the Vorrat (rows are shown in #/pantry, also when one place is shown). */
     itemInPantry(item) {
         return isPantry(Alpine.store('data').lists.find((list) => list.id === item?.shopping_list_id));
     },
@@ -538,7 +570,7 @@ Alpine.data('shoppinglist', () => ({
 
     // ---- context menu (hover "…" on desktop) and swipe actions share these definitions
 
-    /** Actions of a list (rows of #/, the «…» of a place in #/pantry and of the list page; list-actions.js). */
+    /** Actions of a list (rows of «Alle Listen», the «…» of a place in «Alle Orte» and of the view switchers; list-actions.js). */
     listActions(list) {
         const actions = {
             // The rename dialog (name, kind): «Umbenennen» like the Menüplan's plans.
@@ -570,16 +602,9 @@ Alpine.data('shoppinglist', () => ({
         ];
     },
 
-    /** Keeps navStack in step with the browser history (push, back, or replaced entry). */
+    /** Keeps navStack in step with the browser history (push, back, or replaced entry; navigation.js `nextStack`). */
     trackNavigation(changed) {
-        const hash = location.hash || '#/';
-        if (!changed) this.navStack = [hash];
-        else if (this.navReplacing) this.navStack[this.navStack.length - 1] = hash;
-        else if (this.navPops) {
-            this.navStack.length = Math.max(1, this.navStack.length - this.navPops);
-            this.navStack[this.navStack.length - 1] = hash;
-        } else if (this.navStack.at(-2) === hash) this.navStack.pop();
-        else this.navStack.push(hash);
+        this.navStack = nextStack(this.navStack, location.hash || '#/', { changed, replacing: this.navReplacing, pops: this.navPops });
         this.navReplacing = false;
         this.navPops = 0;
     },
@@ -610,19 +635,150 @@ Alpine.data('shoppinglist', () => ({
         location.hash = target;
     },
 
+    /** Replaces the current history entry (no new entry: views of a tab, fallbacks). */
+    replaceHash(target) {
+        if (target === (location.hash || '#/')) return;
+        this.navReplacing = true;
+        location.replace(target);
+    },
+
     /**
-     * Opens a page "next to" the lists (another tab, a list from the planner): the history
-     * goes back to the lists first, so back from there always leads to the lists and then
-     * out of the app instead of through all tabs visited.
+     * Opens a tab or a view of a tab (navigation.js `tabStep`): within a tab the view replaces the entry, other
+     * tabs go via the lists entry, so back from there always leads to the lists and then out of the app
+     * instead of through all tabs and views visited.
      */
     openFromLists(target) {
-        const index = this.navStack.lastIndexOf('#/');
-        if (target === '#/' || index === -1 || index === this.navStack.length - 1) {
-            this.navigate(target, { replace: index !== this.navStack.length - 1 });
+        const { pops, then } = tabStep(this.navStack, target);
+        if (pops) {
+            this.navAfter = then;
+            this.navPops = pops;
+            history.go(-pops);
             return;
         }
-        this.navAfter = target;
-        this.navigate('#/');
+        if (!then) return;
+        if (then.replace) this.replaceHash(then.hash);
+        else location.hash = then.hash;
+    },
+
+    // ---- views of the lists and the Vorrat tab (switcher on top, navigation.js `viewTarget`)
+
+    /**
+     * Lands the lists/Vorrat tab in its remembered view, moves a list into its tab (shopping list or place),
+     * falls back to «Alle …» when the shown list is gone, and remembers the shown one. Runs as an effect.
+     */
+    applyView() {
+        const data = Alpine.store('data');
+        const { route } = this;
+        if (!data.loaded || !switcherTab(route.view)) return;
+        const landing = this.landing;
+        this.landing = false;
+        const { replace, remember } = viewTarget(route, {
+            lists: this.lists,
+            listView: localStorage.getItem(LIST_VIEW_KEY),
+            pantryView: localStorage.getItem(PANTRY_VIEW_KEY),
+            settled: !['starting', 'syncing'].includes(Alpine.store('sync').status),
+            landing,
+        });
+        if (remember) this.rememberView(remember.tab, remember.value);
+        if (replace) this.replaceHash(replace);
+    },
+
+    rememberView(tab, value) {
+        localStorage.setItem(tab === 'pantry' ? PANTRY_VIEW_KEY : LIST_VIEW_KEY, value);
+    },
+
+    /**
+     * Switcher: shows a list/place (`id`) or ALL in its tab and remembers it (replaces the tab's history entry). From a
+     * manage page («Listen verwalten») it goes back to the tab's entry first and replaces that (`tabStep`).
+     */
+    chooseView(tab, id) {
+        this.rememberView(tab, id || ALL);
+        const target = viewHash(tab, id === ALL ? null : id);
+        if (manageTab(this.route.view)) this.openFromLists(target);
+        else this.replaceHash(target);
+    },
+
+    /** View of the lists or the Vorrat tab shown now: a list/place id or ALL. */
+    viewOf(tab) {
+        return switcherTab(this.route.view) === tab && this.route.id ? this.route.id : ALL;
+    },
+
+    /** Options of the lists switcher: «Alle Listen» and every shopping list with its open count. */
+    get listViewOptions() {
+        return [
+            { value: ALL, label: this.$t('All lists') },
+            ...this.shownLists.map((list) => ({ value: list.id, label: `${list.name} (${this.openCount(list.id)})` })),
+        ];
+    },
+
+    /** «Neue Liste …» (switcher, «Listen verwalten», empty «Alle Listen»): the name popup; the new list is selected. */
+    startNewList() {
+        this.askName({
+            title: this.$t('New list'),
+            label: this.$t('Name'),
+            placeholder: this.$t('e.g. Groceries'),
+            submitLabel: this.$t('Create'),
+            submit: (name) => this.createList(name),
+        });
+    },
+
+    /** «Neuer Ort …» (Vorrat switcher, «Orte verwalten», empty «Alle Orte»): the name popup; the new place is selected. */
+    startNewPlace() {
+        this.askName({
+            title: this.$t('New place'),
+            label: this.$t('Name'),
+            placeholder: this.$t('e.g. fridge, freezer or cellar'),
+            submitLabel: this.$t('Create'),
+            submit: async (name) => {
+                const id = await this.insertList(name, 'pantry');
+                await this.whenListed(id);
+                this.chooseView('pantry', id);
+            },
+        });
+    },
+
+    // ---- manage pages: «Listen verwalten» (#/lists/manage), «Orte verwalten» (#/pantry/manage)
+
+    /** The «…» of «Alle Listen» / «Alle Orte»: only «Listen verwalten» / «Orte verwalten». */
+    allMenu(tab) {
+        return [{ label: tab === 'pantry' ? this.$t('Manage places') : this.$t('Manage lists'), icon: 'manage', run: () => this.afterLayer(() => this.navigate(manageHash(tab))) }];
+    },
+
+    /** Tab of the manage page shown (`lists`, `pantry`), null on other pages. */
+    get manageTab() {
+        return manageTab(this.route.view);
+    },
+
+    /** Rows of the manage page: the shopping lists or the places, in the user's list order. */
+    get manageEntries() {
+        if (this.manageTab === 'pantry') return pantryLists(this.lists);
+
+        return this.manageTab === 'lists' ? this.shownLists : [];
+    },
+
+    /** Line below the switcher of a shared list or place: by whom (members) or with whom (owner), else ''. */
+    sharedLine(list) {
+        if (!list) return '';
+        if (list.is_owner === false) {
+            return list.households?.length
+                ? this.$t('Shared by :email via :household', { email: list.owner_email ?? '', household: list.households.map((household) => household.name).join(', ') })
+                : this.$t('Shared by :email', { email: list.owner_email ?? '' });
+        }
+        const names = [...(list.households ?? []).map((household) => household.name), ...(list.members ?? [])];
+
+        return names.length ? this.$t('Shared with :emails', { emails: names.join(', ') }) : '';
+    },
+
+    /** Resolves once a list just created is in the local data (the switcher then finds it), at most 2 s. */
+    whenListed(id) {
+        return new Promise((resolve) => {
+            const started = Date.now();
+            const check = () => {
+                if (Alpine.store('data').lists.some((list) => list.id === id) || Date.now() - started > 2000) resolve();
+                else setTimeout(check, 20);
+            };
+            check();
+        });
     },
 
     // ---- overview tabs: lists and Vorrat, with the assistant also week planner and recipes (navigation.js)
@@ -681,11 +837,14 @@ Alpine.data('shoppinglist', () => ({
         return shownTabs(assistant, account);
     },
 
-    /** Tabs are siblings: from the lists a tab is pushed, between the other tabs it goes via the lists. */
+    /**
+     * Tabs are siblings: from the lists a tab is pushed, between other tabs it goes via the lists; the tab bar
+     * does nothing on the current tab. A view of a tab (`#/list/<id>`, e.g. from the Menüplan) opens in its tab.
+     */
     openTab(target) {
-        if (tabOfHash(target) === this.tab) return;
-        if (this.tab === 'lists') this.navigate(target);
-        else this.openFromLists(target);
+        const { view, id } = routeOf(target);
+        if (!id && (switcherTab(view) ?? view) === this.tab) return;
+        this.openFromLists(target);
     },
 
     /**
@@ -702,9 +861,9 @@ Alpine.data('shoppinglist', () => ({
         location.replace(target);
     },
 
-    /** Up in the structure: a place of the Vorrat goes back to #/pantry, shopping lists to the lists. */
+    /** Up in the structure (pages that are no tab): settings to where they were opened from, others to the lists. */
     get backLink() {
-        return backLinkFor(this.route.view, { settingsBack: this.settingsBack, pantryList: isPantry(this.list) });
+        return backLinkFor(this.route.view, { settingsBack: this.settingsBack, offersBack: this.offersBack });
     },
 
     openMenu(target, actions) {
@@ -724,13 +883,13 @@ Alpine.data('shoppinglist', () => ({
 
     // ---- lists
 
-    async createList() {
-        const name = this.newListName.trim();
+    /** New shopping list named in the popup (places are created by `startNewPlace`). */
+    async createList(name) {
         if (!name) return;
-        this.newListName = '';
-        // The overview has shopping lists only; places of the Vorrat are created in #/pantry.
         const id = await this.insertList(name, 'shopping');
-        location.hash = `#/list/${id}`;
+        // The new list becomes the view of the lists tab (switcher).
+        await this.whenListed(id);
+        this.chooseView('lists', id);
     },
 
     /** New own list (shopping or pantry) at the end of the lists, returns its id. */
@@ -741,19 +900,6 @@ Alpine.data('shoppinglist', () => ({
         });
 
         return id;
-    },
-
-    startRename() {
-        this.renaming = this.list.name;
-        this.$nextTick(() => this.$refs.renameInput?.focus());
-    },
-
-    async renameList() {
-        const name = this.renaming?.trim();
-        if (name && name !== this.list?.name) {
-            await (await db.lists.findOne(this.route.id).exec())?.incrementalPatch({ name });
-        }
-        this.renaming = null;
     },
 
     /**
@@ -784,8 +930,24 @@ Alpine.data('shoppinglist', () => ({
         this.$refs.renameDialog.close();
     },
 
+    /** The shown list or place goes: its tab shows «Alle Listen» / «Alle Orte». */
+    leaveView(id) {
+        const tab = switcherTab(this.route.view);
+        if (!tab || this.route.id !== id) return;
+        this.afterLayer(() => this.chooseView(tab, ALL));
+    },
+
+    /**
+     * Runs `then` once the history entry of the «…» menu (layers.js) is gone; right away without one. Navigating from
+     * the menu at once would push/replace on top of that entry and leave it in the history (back would need two steps).
+     */
+    afterLayer(then) {
+        if (history.state?.layer) window.addEventListener('popstate', () => setTimeout(then), { once: true });
+        else then();
+    },
+
     deleteList(id = this.route.id) {
-        if (this.route.id === id) this.goBack(this.backLink);
+        this.leaveView(id);
         Alpine.store('undo').schedule(id, this.$t('List deleted'), async () => {
             await (await db.lists.findOne(id).exec())?.remove();
         });
@@ -794,12 +956,10 @@ Alpine.data('shoppinglist', () => ({
     async leaveList(id = this.route.id) {
         if (!this.requireOnline()) return;
         if (!confirm(this.$t('Leave this list?'))) return;
-        // Known before the list is gone: a place goes back to the Vorrat.
-        const back = this.route.id === id ? this.backLink : null;
         await this.online(async () => {
             await api.delete(`/lists/${id}/members/${encodeURIComponent(Alpine.store('sync').user.email)}`);
             replication?.resync();
-            if (back) this.goBack(back);
+            this.leaveView(id);
         });
     },
 
@@ -1062,9 +1222,13 @@ Alpine.data('shoppinglist', () => ({
     },
     /** Shown open items under category headings when sorted by category, otherwise one group without heading. */
     get shownOpenGroups() {
-        if (this.itemSort !== 'category') return [{ key: null, items: this.shownOpenItems }];
+        return this.openGroupsOf(this.shownOpenItems);
+    },
+    /** Open items of the shown list or place under category headings when sorted by category, otherwise one group. */
+    openGroupsOf(items) {
+        if (this.itemSort !== 'category') return [{ key: null, items }];
 
-        return groupByCategory(this.shownOpenItems, categoryOf, this.categoryOrder);
+        return groupByCategory(items, categoryOf, this.categoryOrder);
     },
 
     // ---- product categories (sorting by category; resources/js/categories.js)
@@ -1120,7 +1284,22 @@ Alpine.data('shoppinglist', () => ({
     },
 
     async toggle(item) {
-        await (await db.items.findOne(item.id).exec())?.incrementalPatch({ done: !item.done });
+        const before = { ...item };
+        await (await db.items.findOne(item.id).exec())?.incrementalPatch({ done: !before.done });
+        // Vorrat: ticked as used up → «<name> aufgebraucht.» with «Nachkaufen» and «Rückgängig» (pantry-hint.js).
+        if (this.route.view !== 'pantry' || !this.itemInPantry(before)) return;
+        const undo = Alpine.store('undo');
+        if (!showsUsedUpHint({ wasDone: before.done, inPantry: true })) {
+            dismissUsedUpHint(undo, before.id);
+            return;
+        }
+        showUsedUpHint(undo, before, {
+            message: this.$t(':name used up.', { name: before.name }),
+            restockLabel: this.$t('Restock'),
+            // The one restock path (row action): last used or only shopping list, else the dialog; undoable.
+            restock: () => requestRestock({ ...before, done: true }),
+            untick: async () => (await db.items.findOne(before.id).exec())?.incrementalPatch({ done: false }),
+        });
     },
 
     edit(item) {
@@ -1609,6 +1788,7 @@ async function wipeLocalData() {
     await db?.remove();
     localStorage.removeItem(OWNER_KEY);
     forgetUser();
+    forgetViews();
     clearPlannerState();
     clearRecipeCache();
     clearMealPlanState();
@@ -1639,7 +1819,10 @@ async function boot() {
     const data = Alpine.store('data');
 
     // The UI only renders the local database, with or without a connection.
-    db.lists.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => { data.lists = docs.map((doc) => doc.toJSON()); });
+    db.lists.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => {
+        data.lists = docs.map((doc) => doc.toJSON());
+        data.loaded = true;
+    });
     db.items.find({ sort: [{ id: 'asc' }] }).$.subscribe((docs) => { data.items = docs.map((doc) => doc.toJSON()); });
     db.products.find().$.subscribe((docs) => { data.products = docs.map((doc) => doc.toJSON()); });
     db.units.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => { data.units = docs.map((doc) => doc.toJSON()); });
@@ -1834,6 +2017,7 @@ if (new URLSearchParams(location.search).get('deleted')) {
     history.replaceState(null, '', `/${location.hash}`);
     localStorage.removeItem(OWNER_KEY);
     forgetUser();
+    forgetViews();
     clearPlannerState();
     clearRecipeCache();
     clearMealPlanState();

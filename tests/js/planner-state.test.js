@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, OPTION_DEFAULTS, plannerOptions, plannerSelection, recipePayload,
     rejectSuggestion, REJECTED_LIMIT, remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, suggestionExclude, WISHES, withPersons,
+    sheetBlocked, sheetHasDay, sheetSaveDisabled, SHEET_BOOKMARK, SETTINGS_POPUP, settingsInPopup, settingsSummary,
     changedOptions, nextOffersPage, OFFERS_PAGE_RESET_OPTIONS, offersPage, offersPageAfter, suggestionRequest, SYNCED_KEYS, syncedState, wishesText, withoutPlanned,
 } from '../../resources/js/planner-state.js';
 import { addDays } from '../../resources/js/meal-plan.js';
@@ -131,19 +132,91 @@ describe('sheetOutcome', () => {
     const at = 1_765_000_000_000;
     const today = '2026-12-12';
 
-    it('puts a recipe with a day on the list as scheduled', () => {
-        expect(sheetOutcome({ toList: true, date: '2026-12-14', meal: 'lunch', at, today }))
+    it('list + day: scheduled and on a list', () => {
+        expect(sheetOutcome({ toList: true, toPlan: true, when: '2026-12-14', meal: 'lunch', at, today }))
             .toEqual({ state: 'scheduled', date: '2026-12-14', meal: 'lunch', list_added_at: at });
     });
 
-    it('marks a recipe on a list without a day as done today', () => {
-        expect(sheetOutcome({ toList: true, date: '', meal: 'lunch', at, today })).toEqual({ state: 'done', date: today, meal: null, list_added_at: at });
+    it('list only: done today', () => {
+        expect(sheetOutcome({ toList: true, toPlan: false, when: '2026-12-14', meal: 'lunch', at, today })).toEqual({ state: 'done', date: today, meal: null, list_added_at: at });
+        expect(sheetOutcome({ toList: true, at, today })).toEqual({ state: 'done', date: today, meal: null, list_added_at: at });
     });
 
-    it('only bookmarks without a list (scheduled without list with a day)', () => {
-        expect(sheetOutcome({ toList: false, at, today })).toEqual({ state: 'saved', date: null, meal: null, list_added_at: null });
-        expect(sheetOutcome({ toList: false, date: '2026-12-13', meal: 'teatime', at, today }))
-            .toEqual({ state: 'scheduled', date: '2026-12-13', meal: 'dinner', list_added_at: null });
+    it('Menüplan day only: scheduled without list', () => {
+        expect(sheetOutcome({ toList: false, toPlan: true, when: '2026-12-13', meal: 'breakfast', at, today }))
+            .toEqual({ state: 'scheduled', date: '2026-12-13', meal: 'breakfast', list_added_at: null });
+    });
+
+    it('Menüplan «Vormerken» only: saved; with the list: saved and on a list', () => {
+        expect(sheetOutcome({ toList: false, toPlan: true, when: SHEET_BOOKMARK, meal: '', at, today })).toEqual({ state: 'saved', date: null, meal: null, list_added_at: null });
+        expect(sheetOutcome({ toList: true, toPlan: true, when: SHEET_BOOKMARK, meal: '', at, today })).toEqual({ state: 'saved', date: null, meal: null, list_added_at: at });
+    });
+
+    it('nothing chosen: no entry', () => {
+        expect(sheetOutcome({ toList: false, toPlan: false, at, today })).toBeNull();
+        expect(sheetOutcome({ toList: false, toPlan: true, when: '', at, today })).toBeNull();
+    });
+});
+
+describe('sheetBlocked', () => {
+    const base = { toList: true, toPlan: false, when: '', meal: '', target: 'l1', listName: '', loading: false, saving: false };
+
+    it('needs at least one of both checkboxes', () => {
+        expect(sheetBlocked({ ...base, toList: false }, 3)).toBe('Tick the shopping list or the meal plan.');
+        expect(sheetBlocked(base, 3)).toBeNull();
+    });
+
+    it('the list needs a ticked ingredient and a chosen or named list', () => {
+        expect(sheetBlocked(base, 0)).toBe('Tick at least one ingredient.');
+        expect(sheetBlocked({ ...base, target: null }, 2)).toBe('Choose a list.');
+        expect(sheetBlocked({ ...base, target: '', listName: '  ' }, 2)).toBe('Name the new list.');
+        expect(sheetBlocked({ ...base, target: '', listName: 'Woche' }, 2)).toBeNull();
+        // Unticked list: its fields do not matter.
+        expect(sheetBlocked({ ...base, toList: false, toPlan: true, when: SHEET_BOOKMARK, target: null }, 0)).toBeNull();
+    });
+
+    it('the Menüplan needs an explicit «Wann?» and, for a day, a meal', () => {
+        expect(sheetBlocked({ ...base, toPlan: true }, 2)).toBe('Choose a day or “Bookmark”.');
+        expect(sheetBlocked({ ...base, toPlan: true, when: '2026-12-14' }, 2)).toBe('Choose a meal.');
+        expect(sheetBlocked({ ...base, toPlan: true, when: '2026-12-14', meal: 'dinner' }, 2)).toBeNull();
+        expect(sheetBlocked({ ...base, toPlan: true, when: SHEET_BOOKMARK }, 2)).toBeNull();
+        expect(sheetHasDay('2026-12-14')).toBe(true);
+        expect(sheetHasDay(SHEET_BOOKMARK)).toBe(false);
+        expect(sheetHasDay('')).toBe(false);
+    });
+
+    it('«Speichern» is also disabled while saving and while the list ingredients load', () => {
+        expect(sheetSaveDisabled(base, 2)).toBe(false);
+        expect(sheetSaveDisabled({ ...base, saving: true }, 2)).toBe(true);
+        expect(sheetSaveDisabled({ ...base, loading: true }, 0)).toBe(true);
+        // Menüplan only: the ingredients may still load.
+        expect(sheetSaveDisabled({ ...base, toList: false, toPlan: true, when: SHEET_BOOKMARK, loading: true }, 0)).toBe(false);
+        expect(sheetSaveDisabled(null, 0)).toBe(true);
+    });
+});
+
+describe('planner settings', () => {
+    it('are in the popup once results are shown (SETTINGS_POPUP with-results)', () => {
+        expect(SETTINGS_POPUP).toBe('with-results');
+        expect(settingsInPopup({ suggestions: [], searched: null })).toBe(false);
+        expect(settingsInPopup({ suggestions: [{ key: 'idea-1' }] })).toBe(true);
+        expect(settingsInPopup({ suggestions: [], searched: 'Risotto' })).toBe(true);
+        expect(settingsInPopup({})).toBe(false);
+    });
+
+    it('can be flipped with one value', () => {
+        expect(settingsInPopup({ suggestions: [] }, 'without-results')).toBe(true);
+        expect(settingsInPopup({ suggestions: [{ key: 'idea-1' }] }, 'without-results')).toBe(false);
+        expect(settingsInPopup({ suggestions: [] }, 'always')).toBe(true);
+        expect(settingsInPopup({ suggestions: [{ key: 'idea-1' }] }, 'never')).toBe(false);
+    });
+
+    it('summarise the options in one line', () => {
+        const t = (key, replace = {}) => ({ Offers: 'Aktionen', Pantry: 'Vorrat', '1 person': '1 Person', ':count people': ':count Personen', ':count suggestions': ':count Vorschläge', '1 suggestion': '1 Vorschlag', ':count wishes': ':count Wünsche', '1 wish': '1 Wunsch' })[key].replace(':count', replace.count);
+
+        expect(settingsSummary({ persons: 4, count: 3, use_offers: true, use_pantry: true }, 0, t)).toBe('4 Personen · 3 Vorschläge · Aktionen · Vorrat');
+        expect(settingsSummary({ persons: 1, count: 1, use_offers: false, use_pantry: true }, 2, t)).toBe('1 Person · 1 Vorschlag · Vorrat · 2 Wünsche');
+        expect(settingsSummary({ persons: 2, count: 5, use_offers: true, use_pantry: false }, 1, t)).toBe('2 Personen · 5 Vorschläge · Aktionen · 1 Wunsch');
     });
 });
 

@@ -177,7 +177,7 @@
                     <input type="password" x-model="accountForm.password_confirmation" class="field w-full" :required="accountDialog === 'unlink'" autocomplete="new-password">
                 </label>
                 <p x-show="accountError" class="text-sm text-red-700" role="alert" x-text="accountError"></p>
-                <div class="flex justify-end gap-2">
+                <div class="dialog-footer">
                     <button type="button" class="button-secondary" @click="closeAccountDialog()" x-text="$t('Cancel')"></button>
                     <button class="button" :disabled="accountBusy || !onlineNow" x-text="$t('Unlink from :provider', { provider: rows?.provider })"></button>
                 </div>
@@ -202,7 +202,7 @@
                     <span x-text="$t('No :provider account yet?', { provider: rows?.provider })"></span>
                     <a class="underline" :href="$store.sync.user?.account?.oidc?.signup_url" target="_blank" rel="noopener" x-text="$t('Create one')"></a>
                 </p>
-                <div class="flex justify-end gap-2">
+                <div class="dialog-footer">
                     <button type="button" class="button-secondary" @click="closeAccountDialog()" x-text="$t('Cancel')"></button>
                     <button class="button" :disabled="accountBusy || !onlineNow" x-text="$t('Link :provider', { provider: rows?.provider })"></button>
                 </div>
@@ -223,7 +223,7 @@
                 <p x-show="rows?.deletion === 'unavailable'" class="text-sm text-stone-600" x-text="$t('Deleting the account needs a confirmation with :provider, which is turned off at the moment.', { provider: rows?.provider })"></p>
                 <p x-show="rows?.deletion === 'no-password'" class="text-sm text-stone-600" x-text="$t('To delete your account, first set a password with &quot;Forgot your password?&quot; on the login page.')"></p>
                 <p x-show="accountError" class="text-sm text-red-700" role="alert" x-text="accountError"></p>
-                <div class="flex justify-end gap-2">
+                <div class="dialog-footer">
                     <button type="button" class="button-secondary" @click="closeAccountDialog()" x-text="$t('Cancel')"></button>
                     <button type="button" x-show="rows?.deletion === 'provider'" class="button" @click="confirmAtProvider()" :disabled="!onlineNow" x-text="$t('Continue with :provider', { provider: rows?.provider })"></button>
                     <button x-show="['password', 'confirmed'].includes(rows?.deletion)" class="button-danger" :disabled="accountBusy || !onlineNow" x-text="$t('Delete account for good')"></button>

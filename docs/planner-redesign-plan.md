@@ -17,13 +17,22 @@ week plan»):
   plan sheet (stepper) or the week plan entry (no «Du brauchst …»).
 - Every dialog is vertically centered (base `.dialog`; the former `.dialog-centered` of the planner, the Menüplan and the Vorrat is gone).
 - Results under a heading («Vorschläge», «Suchresultate»); below them «Suche löschen» and «Weitere suchen» (was «Weitere
-  Rezepte vorschlagen» above). No «Ablehnen»; the details dialog has «Abbrechen» next to «Auf Liste …».
+  Rezepte vorschlagen» above). No «Ablehnen»; the details dialog has «Schliessen» next to «Einplanen» (formerly «Auf Liste …»).
 - Offline the search buttons are greyed out; a tap shows «Dafür braucht es eine Internetverbindung.» above the button.
 - The tab «Rezepte» is called «Menüplan» (route `#/recipes`); its «Hinzufügen» opens the planner (offline: the add
   dialog); no «Erledigt» in an entry. The tab bar renders from flags cached on the device until `/me` answers; it is a
   floating bar at the bottom (icon + label, hidden while the on-screen keyboard is open).
 - Offers paging: the page counter advances only on suggestion searches; editing the search text, name searches, persons
   and the Vorrat chip keep it; «Suche löschen», the Aktionen chip, the wishes and the ideas switch reset it.
+- Polish 8 (2026-12-13): «Auf Liste …» of the planner is «Einplanen» (the Menüplan's own «Auf Liste …» stays). The plan sheet
+  has two checkboxes instead of «Nur vormerken»/«Nur einplanen»/«Auf Liste setzen»: «Zutaten auf eine Einkaufsliste»
+  (default on) and «Im Menüplan eintragen» (default off, «Wann?» = «Vormerken (ohne Tag)» or a day, then the meal;
+  both «Bitte wählen» until chosen, no box around them); footer «Abbrechen» + «Speichern». Outcomes: list + day →
+  scheduled + on a list, list only → done, day only → scheduled, «Vormerken» only → saved, list + «Vormerken» → saved +
+  on a list. Wishes are a tag input (Enter or a comma makes a tag, ✕ and Backspace remove; still `wishes` +
+  `wish_text`). With results shown the chips and the options are behind one summary row in the popup
+  «Planer-Einstellungen» (decision 4 «all visible» now applies while no results are shown). Every dialog footer is
+  one row: secondary left, primary right, equal width and height.
 
 ## 1. Decisions (Benjamin, 2026-12-12)
 
@@ -52,7 +61,7 @@ Target: one page `#/planner`:
 │ Planer                                     │
 │ Berücksichtigen                            │
 │  [✓ Aktionen 142]  [✓ Vorrat 8]   Saison ↗ │
-│  Aktionen verwalten →  (Einstellungen)     │
+│  Aktionen für den Planer →  Alle ansehen → │
 │                                            │
 │ Für wie viele Personen?   [ 4 ▾ ]          │
 │ Wie viele Vorschläge?     [ 3 ▾ ]          │
@@ -91,9 +100,9 @@ So «own recipes» is no separate block any more.
 
 ## 3. Offers (step 1 → settings)
 
-- Settings sub page «Aktionen» (`#/offer-settings`, first a section of the settings): per shop on/off (default all shops of the user's country on), region per shop (exists:
+- Settings sub page «Aktionen für den Planer» (`#/offer-settings`, first a section of the settings, formerly «Aktionen»): per shop on/off (default all shops of the user's country on), region per shop (exists:
   `preferences.regions`), link to the offers page `#/offers` (browse, exclude single offers, read own material). The
-  planner shows only a summary chip («Aktionen 142») and a link to it.
+  planner shows only a summary chip («Aktionen 142») and the links «Aktionen für den Planer» and «Alle ansehen» (`#/offers`).
 - Selection model flips from «ticked offers» (`offerIds`) to «everything valid and visible, minus exclusions»
   (`preferences.offers_off_shops`, `preferences.offers_excluded` ids). Expired offers drop out as today.
 - Server reads the offers itself (`Offer::visibleTo` + shops + exclusions + country) instead of the client posting up to
@@ -182,8 +191,8 @@ Merges the weekly menu of `meal-plan-concept.md` with the planned recipes: the M
   (`recipe|text`; `out|leftover` later), `title`, recipe snapshot JSON (source, recipe_id, url, servings base data,
   ingredients, instructions, offers/season hints), `list_added_at`, creator, sync fields.
 - **History (Verlauf):** `state = done` or scheduled with a date in the past (derived, no write).
-- **Transitions:** plan sheet «Auf Liste setzen» with a day → `scheduled` (+ `list_added_at`), without a day → `done`;
-  «Nur vormerken» → `saved`; in the Menüplan tab a saved entry can be put on a list, assigned a day, or removed; a
+- **Transitions:** plan sheet («Einplanen», «Speichern») with the list and a day → `scheduled` (+ `list_added_at`), the list
+  only → `done`, a day only → `scheduled`, «Vormerken» → `saved` (with the list + `list_added_at`); in the Menüplan tab a saved entry can be put on a list, assigned a day, or removed; a
   scheduled one can be moved, put on a list or marked done.
 - **Persons default:** household size when the plan is shared with a household (several: the largest), else last used.
 - **Migration:** per user, `planned_recipes` with `planned = true` → `saved` entries and the used ones → `done` entries in
@@ -191,4 +200,8 @@ Merges the weekly menu of `meal-plan-concept.md` with the planned recipes: the M
   hand-off to the recipe app (`draft_url`); list items keep their recipe links (`recipes[].key`), the recipe dialog
   resolves a key from the shared entries first and falls back to `planned_recipes`.
 - **Menüplan tab:** groups «Vorgemerkt», «Diese Woche» (the calendar week Monday–Sunday, one card per day with zMorge/zMittag/zNacht side by side; history = done or scheduled before this Monday) and «Verlauf»;
-  plan switcher on top; sharing dialog like lists.
+  plan switcher on top; sharing dialog like lists. The switcher (select + «…») became the shared `<x-view-switcher>`, also
+  used by the lists tab («Alle Listen» or one list) and the Vorrat («Alle Orte» or one place), see `AGENTS.md` «Navigation».
+  «Alle Listen» and «Alle Orte» show the items of every list/place in groups like the Menüplan (`<x-list-sections>`); their
+  «…» has only «Listen verwalten» / «Orte verwalten» (own pages `#/lists/manage`, `#/pantry/manage`), and «Neue Liste …»,
+  «Neuer Ort …» and «Neuer Menüplan …» open the same name popup (`<x-name-dialog>`).
