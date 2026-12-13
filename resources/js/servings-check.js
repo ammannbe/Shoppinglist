@@ -1,14 +1,15 @@
 import Alpine from 'alpinejs';
 import { createApi } from './api.js';
 import {
-    formatServings, isPortionUnit, normalizeBase, normalizeWanted, servingsFactor, servingsInfo, servingsSuspicion,
+    formatServings, isPortionUnit, normalizeBase, servingsFactor, servingsInfo, servingsSuspicion,
 } from './servings.js';
 
 const api = createApi();
 
 /**
- * Servings check of own recipes (`<x-servings-check>`, planner and Recipes tab; see servings.js):
- * the recipe's base and the wanted servings, editable; a warning when the base looks wrong.
+ * Servings check of own recipes (`<x-servings-check>`, planner and Menüplan tab; see servings.js):
+ * the recipe's base, editable; a warning when the base looks wrong. The wanted servings (`recipe.servings`)
+ * are the persons of the planner, the plan sheet or the week plan entry (no field here).
  * Suggestions change locally (sent when planned), saved recipes with PUT
  * /planned-recipes/{id}/servings (the planner and the tab get the `planned-recipe` event).
  * Needs `run()` (requests.js); `servingsLocked(recipe)` optional (planner: items built already).
@@ -79,12 +80,6 @@ export function servingsCheck() {
             this.saveServings(recipe, { base_servings: base, servings_checked: true });
         },
 
-        setServingsWanted(recipe, value) {
-            const servings = normalizeWanted(value);
-            if (servings === null) return;
-            this.saveServings(recipe, { servings });
-        },
-
         /** «Stimmt so»: the recipe's base is right. */
         confirmServings(recipe) {
             const info = servingsInfo(recipe);
@@ -106,7 +101,7 @@ export function servingsCheck() {
                     servings_checked: info?.checked ?? false,
                     ...changes,
                 });
-                // The planner (planned recipes) and the Recipes tab take the saved recipe.
+                // The planner (planned recipes) and the Menüplan tab take the saved recipe.
                 window.dispatchEvent(new CustomEvent('planned-recipe', { detail: saved }));
                 if (this.detail?.id === saved.id) this.detail = saved;
             });

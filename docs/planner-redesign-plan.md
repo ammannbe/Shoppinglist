@@ -5,6 +5,23 @@ stays a later phase and plugs into the plan sheet of this redesign). Code facts 
 `resources/views/partials/planner.blade.php`, `resources/js/planner.js`, `PlannerController`, `PlannerSuggestionsRequest`,
 `ShopRegions` (read 2026-12-12).
 
+## 0. Changes after the first review (Benjamin, 2026-12-13, «polish 2»)
+
+The wireframes below show the first version. Changed since (current state in `AGENTS.md` «Week planner» and «Recipe
+week plan»):
+
+- Wishes: «vegan», «ohne Schweinefleisch» and «leicht» are gone (still accepted from cached clients).
+- No link «Vorrat öffnen» on the planner; the chip «Vorrat» stays as toggle.
+- «Nur meine Rezepte | Auch neue KI-Ideen» became the switch «Auch neue Ideen (KI)» (`ideas`).
+- Servings check: only «Rezept gerechnet für [n] Portionen»; the wanted servings are the persons of the planner, the
+  plan sheet (stepper) or the week plan entry (no «Du brauchst …»).
+- Dialogs of the planner, the Menüplan and the Vorrat are vertically centered (`.dialog-centered`).
+- Results under a heading («Vorschläge», «Suchresultate»); below them «Suche löschen» and «Weitere suchen» (was «Weitere
+  Rezepte vorschlagen» above). No «Ablehnen»; the details dialog has «Abbrechen» next to «Auf Liste …».
+- Offline the search buttons are greyed out; a tap shows «Dafür braucht es eine Internetverbindung.» above the button.
+- The tab «Rezepte» is called «Menüplan» (route `#/recipes`); its «Hinzufügen» opens the planner; no «Erledigt» in an
+  entry. The tab bar renders from flags cached on the device until `/me` answers.
+
 ## 1. Decisions (Benjamin, 2026-12-12)
 
 | # | Topic | Decision |
@@ -112,7 +129,7 @@ So «own recipes» is no separate block any more.
   `RecipeServings::load`, `dishDetails` for typed dishes), store badge and note from matching offers (`FoodNames`,
   same matching as `uses_offers`), `at_home` flag from the Vorrat names sent by the client. The AI list build
   (`POST /planner/list`, generic names, merging) is no longer needed per recipe.
-- History: adding sets `used_at` at once (`planned` becomes obsolete); the Recipes tab shows «Auf einer Liste / früher».
+- History: adding sets `used_at` at once (`planned` becomes obsolete); the Menüplan tab shows «Auf einer Liste / früher».
   Items keep their recipe links.
 - The sheet also offers «Tag + zMorge/zMittag/zNacht» (recipe week plan, section 10) and «Nur vormerken»; shopping list and
   plan are independent choices.
@@ -123,9 +140,9 @@ So «own recipes» is no separate block any more.
    settings section «Aktionen», region rule, tests (`PlannerTest`, new offer selection tests). Old wizard keeps working.
 2. **Static planner page**: options, search + main button, Vorrat automatic, results; remove steps 1, 2, 4 and the
    gating, redirect old routes, shrink `planner_states`, move pantry photo recognition to the Vorrat page.
-3. **Plan sheet + `recipe-items`**: direct add to a list, `used_at` at once, Recipes tab wording; remove `POST /planner/list`
+3. **Plan sheet + `recipe-items`**: direct add to a list, `used_at` at once, Menüplan tab wording; remove `POST /planner/list`
    after a compatibility period (cached old clients).
-4. **Shared recipe week plan** (section 10) is built before the planner page, because the plan sheet and the Recipes tab depend on it. Order: 1, then 4, then 2 and 3.
+4. **Shared recipe week plan** (section 10) is built before the planner page, because the plan sheet and the Menüplan tab depend on it. Order: 1, then 4, then 2 and 3.
 
 ## 8. Tests and risks
 
@@ -142,7 +159,7 @@ So «own recipes» is no separate block any more.
 
 1. Search semantics: text = name search in the recipe app (+ own dish), empty = suggestions. OK?
 2. Direct add without the AI (deterministic ingredients, offers matched by `FoodNames`): OK? (faster; names less polished)
-3. Keep a «Gemerkt» state (planned but not on a list yet) or drop it (Recipes tab = history only)? Default: drop.
+3. Keep a «Gemerkt» state (planned but not on a list yet) or drop it (Menüplan tab = history only)? Default: drop.
 4. Regions: regional shop without chosen region → only national offers + hint (default), or all as today?
 5. Pantry photo recognition moves to the Vorrat page: OK?
 6. Exclude single offers (offers page) or only shops on/off? Default: both, exclusions rarely used.
@@ -150,7 +167,7 @@ So «own recipes» is no separate block any more.
 
 ## 10. Recipe week plan (Rezepte-Wochenplan), shared per household/share
 
-Merges the weekly menu of `meal-plan-concept.md` with the planned recipes: the Recipes tab becomes the week plan.
+Merges the weekly menu of `meal-plan-concept.md` with the planned recipes: the Menüplan tab becomes the week plan.
 
 - **Container:** `meal_plans` work like shopping lists: owner, shared by e-mail and with households (same access/sync-row
   mechanism as `shopping_list_user`/`shopping_list_household`), personal `position`, switcher, default = last chosen
@@ -162,12 +179,12 @@ Merges the weekly menu of `meal-plan-concept.md` with the planned recipes: the R
   ingredients, instructions, offers/season hints), `list_added_at`, creator, sync fields.
 - **History (Verlauf):** `state = done` or scheduled with a date in the past (derived, no write).
 - **Transitions:** plan sheet «Auf Liste setzen» with a day → `scheduled` (+ `list_added_at`), without a day → `done`;
-  «Nur vormerken» → `saved`; in the Recipes tab a saved entry can be put on a list, assigned a day, or removed; a
+  «Nur vormerken» → `saved`; in the Menüplan tab a saved entry can be put on a list, assigned a day, or removed; a
   scheduled one can be moved, put on a list or marked done.
 - **Persons default:** household size when the plan is shared with a household (several: the largest), else last used.
 - **Migration:** per user, `planned_recipes` with `planned = true` → `saved` entries and the used ones → `done` entries in
   the user's first plan (up to the existing limit). `planned_recipes` stays the server-side store for AI ideas and the
   hand-off to the recipe app (`draft_url`); list items keep their recipe links (`recipes[].key`), the recipe dialog
   resolves a key from the shared entries first and falls back to `planned_recipes`.
-- **Recipes tab:** groups «Vorgemerkt», «Diese Woche» (the calendar week Monday–Sunday, one card per day with zMorge/zMittag/zNacht side by side; history = done or scheduled before this Monday) and «Verlauf»;
+- **Menüplan tab:** groups «Vorgemerkt», «Diese Woche» (the calendar week Monday–Sunday, one card per day with zMorge/zMittag/zNacht side by side; history = done or scheduled before this Monday) and «Verlauf»;
   plan switcher on top; sharing dialog like lists.

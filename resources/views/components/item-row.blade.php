@@ -36,7 +36,7 @@
             </span>
         </button>
     </div>
-    {{-- Saved recipes open in the Recipes tab, older entries (no key) show the name --}}
+    {{-- Saved recipes open in the Menüplan tab, older entries (no key) show the name --}}
     <p x-show="rowRecipes(item).length" class="truncate pr-4 pb-3 text-xs {{ $done ? 'text-violet-400' : 'text-violet-700' }}" @click="$event.target.closest('a') || edit(item)">
         <span x-text="$t('For')"></span>
         <template x-for="(recipe, index) in rowRecipes(item)" :key="index">

@@ -3,7 +3,7 @@ import { createApi, HttpError } from './api.js';
 import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import {
-    againEntry, addDays, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, linkKey, listAddedChanges,
+    againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, linkKey, listAddedChanges,
     localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, scheduleChanges, unscheduleChanges, weekday, weekStart,
 } from './meal-plan.js';
 import {
@@ -15,13 +15,14 @@ import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.j
 import { requests } from './requests.js';
 import { servingsCheck } from './servings-check.js';
 
-// Recipes tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
+// Menüplan tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
 // meal-plan-store.js): plan switcher and sharing on top, then «Vorgemerkt» (saved entries), «Diese Woche»
 // (the calendar week Monday–Sunday, browsable by weeks; per day a card with zMorge/zMittag/zNacht side by
 // side) and «Verlauf» (done, or scheduled before this week's Monday). Entries are read and written in
 // RxDB (offline, synced, shared with the plan's members).
-// A tap opens the details (recipe dialog): day and meal, persons, onto a shopping list, done, remove,
-// plan again. `#/recipes/<key>` (recipe links of items) opens the entry of that key, else the user's
+// A tap opens the details (recipe dialog): day and meal, persons, onto a shopping list, remove, plan
+// again (no «Erledigt»: `done` comes from «Auf Liste …» without a day). «Hinzufügen» opens the planner
+// for users with the assistant. `#/recipes/<key>` (recipe links of items) opens the entry of that key, else the user's
 // saved recipe (GET /planned-recipes, cached), else a stand-in from the items. Usable without the assistant.
 
 const api = createApi();
@@ -325,13 +326,12 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             await this.change(entry, date ? scheduleChanges(date, meal || entry.meal || 'dinner') : unscheduleChanges());
         },
 
+        /** Persons of an entry; of an own recipe they are its wanted servings (also saved on the server). */
         async setPersons(entry, value) {
             const persons = normalizePersons(value);
-            if (persons) await this.change(entry, { persons });
-        },
-
-        async markDone(entry) {
-            await this.change(entry, doneChanges(entry, this.today));
+            if (!persons) return;
+            if (this.detail?.entryId === entry.id && this.servingsInfo(this.detail)) await this.saveServings(this.detail, { servings: persons });
+            else await this.change(entry, { persons });
         },
 
         /** Back from the history into «Vorgemerkt» … (state saved, keeps the recipe). */
@@ -379,6 +379,17 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         },
 
         // ---- adding (free text, from «Vorgemerkt» or «Verlauf», an own recipe of the recipe app)
+
+        /** «Hinzufügen» of «Vorgemerkt»: recipes are added in the planner (users with the assistant). */
+        get plannerAvailable() {
+            const user = Alpine.store('sync').user;
+
+            return Boolean(user?.assistant && user?.verified);
+        },
+
+        openPlanner() {
+            openTab('#/planner');
+        },
 
         openAdd(date = null, meal = null) {
             this.adding = { date, meal: meal ?? (date ? 'dinner' : null), text: '', persons: defaultPersons(this.plan), query: '', results: [], searching: false, searchError: null };

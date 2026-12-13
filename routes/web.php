@@ -171,7 +171,7 @@ Route::middleware('auth')->group(function () {
         Route::post('lists/{list}/households', [ListHouseholdController::class, 'store'])->middleware('throttle:30,1,sharing')->name('list-households.store');
         Route::delete('lists/{list}/households/{household}', [ListHouseholdController::class, 'destroy'])->middleware('throttle:30,1,sharing')->name('list-households.destroy');
 
-        // Sharing the recipe week plans (Recipes tab), like the lists.
+        // Sharing the recipe week plans (Menüplan tab), like the lists.
         Route::post('meal-plans/{mealPlan}/members', [MealPlanMemberController::class, 'store'])->middleware('throttle:30,1,sharing')->name('meal-plan-members.store');
         Route::delete('meal-plans/{mealPlan}/members/{email}', [MealPlanMemberController::class, 'destroy'])->middleware('throttle:30,1,sharing')->name('meal-plan-members.destroy');
         Route::post('meal-plans/{mealPlan}/households', [MealPlanHouseholdController::class, 'store'])->middleware('throttle:30,1,sharing')->name('meal-plan-households.store');

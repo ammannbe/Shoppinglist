@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 
 /**
- * A planner suggestion the user planned or put on a shopping list (Recipes tab), see PlannedRecipeController.
+ * A planner suggestion the user planned or put on a shopping list (Menüplan tab), see PlannedRecipeController.
  * `planned`: planned, not on a list yet (the planner's list step builds the list from these);
  * `planned_at`: when it was planned, the date of the offers in `uses_offers`; `used_at`: last
  * time it went into a shopping list.
@@ -176,7 +176,7 @@ class PlannedRecipe extends Model
     }
 
     /**
-     * Plans the recipe again (Recipes tab): the offers, pantry items and foods in season it uses
+     * Plans the recipe again (Menüplan tab): the offers, pantry items and foods in season it uses
      * are taken from the current ones by the ingredient names (FoodNames, Seasons::among, no AI).
      *
      * @param  list<string>  $offers  names of the selected offers

@@ -14,7 +14,7 @@ class PlannerListRequest extends FormRequest
         return [
             ...PlannerSuggestionsRequest::offersAndPantry(),
             'recipes' => ['required', 'array', 'min:1', 'max:15'],
-            // With all details of the suggestion: the recipes are saved (Recipes tab).
+            // With all details of the suggestion: the recipes are saved (Menüplan tab).
             ...StorePlannedRecipeRequest::recipe('recipes.*.'),
             // Older clients send neither the key of every recipe nor the preparation of AI ideas.
             'recipes.*.key' => ['nullable', 'string', 'max:100', 'regex:/^(recipe|idea|custom)-[A-Za-z0-9-]+$/'],

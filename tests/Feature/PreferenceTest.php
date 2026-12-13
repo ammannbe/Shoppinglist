@@ -95,6 +95,16 @@ class PreferenceTest extends TestCase
         $this->assertSame($options, $user->fresh()->preferences['planner']);
     }
 
+    public function test_retired_wish_chips_of_cached_clients_are_still_accepted(): void
+    {
+        $user = User::factory()->create();
+        $options = ['wishes' => ['vegan', 'quick', 'no_pork', 'light']];
+
+        // The chips vegan, no pork and light are gone from the planner page; older cached clients may still send them.
+        $this->actingAs($user)->putJson('/preferences', ['planner' => $options])->assertNoContent();
+        $this->assertSame($options, $user->fresh()->preferences['planner']);
+    }
+
     public function test_invalid_values_and_guests_are_rejected(): void
     {
         $user = User::factory()->create();

@@ -20,7 +20,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 
 /**
- * Recipes tab (#/recipes): planner suggestions the user planned ("Plan", step 3) or put on a
+ * Menüplan tab (#/recipes): planner suggestions the user planned ("Plan", step 3) or put on a
  * shopping list (PlannerController::list builds the items from the planned ones, `used` marks
  * them once the items are added). Plan or cook them
  * again, import AI ideas into the recipe app later.
@@ -65,7 +65,7 @@ class PlannedRecipeController extends Controller
             'use_offers' => ['sometimes', 'boolean'],
             'pantry' => ['nullable', 'array', 'max:200'],
             'pantry.*' => ['string', 'max:255'],
-            // false: the client bookmarked the entry itself (Recipes tab); missing (clients from before the
+            // false: the client bookmarked the entry itself (Menüplan tab); missing (clients from before the
             // week plan): bookmarked here (MealEntry::bookmark).
             'meal_entry' => ['sometimes', 'boolean'],
         ]);
@@ -100,7 +100,7 @@ class PlannedRecipeController extends Controller
     }
 
     /**
-     * Servings of a saved recipe (planner and Recipes tab): the wanted ones and, for own recipes, the
+     * Servings of a saved recipe (planner and Menüplan tab): the wanted ones and, for own recipes, the
      * base the user confirmed (what the recipe really makes). Ingredients saved for the old
      * servings of an own recipe are dropped (loaded again when needed: building the list, planning again).
      */

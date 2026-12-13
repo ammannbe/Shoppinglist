@@ -1,7 +1,7 @@
 import { sameName } from './helpers.js';
 
 // Links between items and saved recipes: `items.recipes` entries are { name, url, key }, `key`
-// is the id of the saved recipe (planned_recipes, Recipes tab). Older entries have no key, they
+// is the id of the saved recipe (planned_recipes, Menüplan tab). Older entries have no key, they
 // show the name (and the recipe app link) only.
 
 /** Plain copy for RxDB (no Alpine proxies), every entry with url and key. */

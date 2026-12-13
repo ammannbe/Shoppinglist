@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backLinkFor, redirectedHash, settingsBackFrom, shownTabs, tabOf, tabOfHash } from '../../resources/js/navigation.js';
+import { backLinkFor, redirectedHash, settingsBackFrom, shownTabs, tabFlagsOf, tabOf, tabOfHash, tabState } from '../../resources/js/navigation.js';
 
 describe('tabs', () => {
     it('shows lists and Vorrat always, recipes for verified accounts, the planner with the assistant', () => {
@@ -9,6 +9,28 @@ describe('tabs', () => {
         expect(tabOf('planner', false, true)).toBe(null);
         expect(shownTabs(true).map((entry) => entry.tab)).toEqual(['lists', 'pantry', 'planner', 'recipes']);
         expect(shownTabs(true).map((entry) => entry.href)).toEqual(['#/', '#/pantry', '#/planner', '#/recipes']);
+        // The recipe week plan is labelled «Menüplan» (route #/recipes stays).
+        expect(shownTabs(true).map((entry) => entry.label)).toEqual(['Lists', 'Pantry', 'Planner', 'Meal plan']);
+    });
+
+    it('renders the tab bar from the cached flags until /me answers (no jumping tabs)', () => {
+        const flags = tabFlagsOf({ email: 'a@example.com', assistant: true, verified: true, recipes: { connected: true } });
+        expect(flags).toEqual({ email: 'a@example.com', assistant: true, verified: true });
+        expect(tabFlagsOf(null)).toBeNull();
+
+        // Before /me: the device owner's cached flags.
+        expect(tabState(null, 'starting', flags, 'a@example.com')).toEqual({ assistant: true, account: true });
+        expect(tabState(null, 'starting', flags, null)).toEqual({ assistant: true, account: true });
+        // Flags of another account, or no cache: only lists and Vorrat.
+        expect(tabState(null, 'starting', flags, 'b@example.com')).toEqual({ assistant: false, account: false });
+        expect(tabState(null, 'starting', null, 'a@example.com')).toEqual({ assistant: false, account: false });
+        expect(tabState(null, 'starting', 'broken', null)).toEqual({ assistant: false, account: false });
+        // Signed out, expired or blocked: never the cache.
+        expect(tabState(null, 'local', flags, null)).toEqual({ assistant: false, account: false });
+        expect(tabState(null, 'expired', flags, 'a@example.com')).toEqual({ assistant: false, account: false });
+        // /me answered: it wins (stale-while-revalidate).
+        expect(tabState({ email: 'a@example.com', assistant: false, verified: true }, 'starting', flags, 'a@example.com')).toEqual({ assistant: false, account: true });
+        expect(tabState({ email: 'a@example.com', assistant: true, verified: false }, 'unverified', flags)).toEqual({ assistant: false, account: false });
     });
 
     it('knows the tab of a view; planner and recipes without the assistant are plain pages', () => {

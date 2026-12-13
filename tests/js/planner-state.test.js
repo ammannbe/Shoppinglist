@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, OPTION_DEFAULTS, plannerOptions, plannerSelection, recipePayload,
-    rejectSuggestion, REJECTED_LIMIT, remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, suggestionExclude,
+    rejectSuggestion, REJECTED_LIMIT, remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, suggestionExclude, WISHES, withPersons,
     suggestionRequest, SYNCED_KEYS, syncedState, wishesText, withoutPlanned,
 } from '../../resources/js/planner-state.js';
 import { addDays } from '../../resources/js/meal-plan.js';
@@ -56,6 +56,11 @@ describe('plannerOptions', () => {
         });
     });
 
+    it('drops the retired wish chips (vegan, no pork, light)', () => {
+        expect(WISHES.map((wish) => wish.key)).toEqual(['vegetarian', 'quick', 'no_fish', 'child_friendly']);
+        expect(plannerOptions({ wishes: ['vegan', 'quick', 'no_pork', 'light', 'child_friendly'] }).wishes).toEqual(['quick', 'child_friendly']);
+    });
+
     it('keeps the last set options', () => {
         const stored = { persons: 2, count: 5, ideas: false, wishes: ['vegetarian'], wish_text: 'mit Reis', use_offers: false, use_pantry: false, household_size: null };
 
@@ -82,6 +87,23 @@ describe('legacyOptions', () => {
         });
         expect(legacyOptions({ suggestions: [] })).toBeNull();
         expect(legacyOptions(null)).toBeNull();
+    });
+});
+
+describe('withPersons', () => {
+    it('sets the planner persons as wanted servings of the shown recipes, batches keep their units', () => {
+        const idea = { key: 'idea-1', source: 'ai', servings: 4, ingredients_servings: 4 };
+        const own = { key: 'recipe-1', source: 'recipes', recipe_servings: 4, serving_type: 'Personen', servings: 4 };
+        const cake = { key: 'recipe-2', source: 'recipes', recipe_servings: 1, serving_type: 'Blech', servings: 1 };
+        const result = withPersons([idea, own, cake], 2);
+
+        expect(result.map((recipe) => recipe.servings)).toEqual([2, 2, 1]);
+        // The base the ingredients of an idea are written for stays.
+        expect(result[0].ingredients_servings).toBe(4);
+        expect(result[2]).toBe(cake);
+        // Nothing to change: the same array (no state change, nothing synced).
+        expect(withPersons(result, 2)).toBe(result);
+        expect(withPersons([idea], 0)[0]).toBe(idea);
     });
 });
 

@@ -1,14 +1,42 @@
 // First-level tabs and the "up" structure of the app shell (pure, used by app.js, tested).
-// Lists (#/) and the Vorrat (#/pantry) are always tabs; the recipes (the recipe week plan) for every
-// logged-in verified account, the week planner only with the assistant (/me `assistant`). Otherwise
+// Lists (#/) and the Vorrat (#/pantry) are always tabs; the Menüplan (#/recipes, the recipe week plan) for
+// every logged-in verified account, the week planner only with the assistant (/me `assistant`). Otherwise
 // they are plain pages with a back button.
 
 export const TABS = [
     { tab: 'lists', href: '#/', label: 'Lists' },
     { tab: 'pantry', href: '#/pantry', label: 'Pantry' },
     { tab: 'planner', href: '#/planner', label: 'Planner', assistant: true },
-    { tab: 'recipes', href: '#/recipes', label: 'Recipes', account: true },
+    { tab: 'recipes', href: '#/recipes', label: 'Meal plan', account: true },
 ];
+
+/**
+ * Flags the tab bar depends on, as cached on the device (`shoppinglist.tab-flags`): the last known /me of the
+ * device's owner, so the first render shows all tabs at once instead of adding Planer and Menüplan when /me
+ * arrives (stale-while-revalidate).
+ */
+export function tabFlagsOf(user) {
+    return user ? { email: user.email ?? null, assistant: Boolean(user.assistant), verified: Boolean(user.verified) } : null;
+}
+
+/**
+ * What the tabs are computed from: the current /me user once known; before (status `starting`) the cached
+ * flags, if they belong to the device's owner (`shoppinglist.owner`; no owner yet: unverified, the cache
+ * has `verified` false anyway).
+ *
+ * @param {object|null} user /me user (sync.user)
+ * @param {string} status sync status
+ * @param {object|null} cached tabFlagsOf() as stored
+ * @param {string|null} owner email of the device's owner
+ * @returns {{ assistant: boolean, account: boolean }}
+ */
+export function tabState(user, status, cached, owner = null) {
+    if (user) return { assistant: Boolean(user.assistant && user.verified), account: Boolean(user.verified) };
+    const usable = status === 'starting' && cached && typeof cached === 'object' && (!owner || cached.email === owner);
+    if (!usable) return { assistant: false, account: false };
+
+    return { assistant: Boolean(cached.assistant && cached.verified), account: Boolean(cached.verified) };
+}
 
 /**
  * Tabs shown in the header.

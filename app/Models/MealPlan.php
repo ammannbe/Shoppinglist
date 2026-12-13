@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Recipe week plan («Rezepte-Wochenplan», Recipes tab): works like a shopping list. The owner shares it by
+ * Recipe week plan («Rezepte-Wochenplan», Menüplan tab): works like a shopping list. The owner shares it by
  * email or with households; every member has a sync row (meal_plan_user, `direct` false for household
  * members, see syncHouseholdAccess()), so revoked access and deleted plans arrive as deleted documents.
  * Its entries (MealEntry) are pulled through the access and touched whenever the access changes, so

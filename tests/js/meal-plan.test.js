@@ -26,7 +26,7 @@ describe('dates and the week', () => {
     });
 });
 
-describe('groups of the Recipes tab', () => {
+describe('groups of the Menüplan tab', () => {
     // Saturday: the week runs from Monday 7.12. to Sunday 13.12.
     const today = '2026-12-12';
     const entries = [

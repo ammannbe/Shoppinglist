@@ -604,7 +604,7 @@ class MealPlanTest extends TestCase
         $this->actingAs($user)->postJson("/planned-recipes/{$saved['id']}/plan", [])->assertOk();
         $this->assertSame(1, MealEntry::where('recipe_key', $saved['id'])->count());
 
-        // Done: «Plan again» of an old client bookmarks a new entry, the new Recipes tab bookmarks it itself.
+        // Done: «Plan again» of an old client bookmarks a new entry, the new Menüplan tab bookmarks it itself.
         $entry->update(['state' => 'done', 'date' => '2026-12-01']);
         $this->actingAs($user)->postJson("/planned-recipes/{$saved['id']}/plan", ['meal_entry' => false])->assertOk();
         $this->assertSame(1, MealEntry::where('recipe_key', $saved['id'])->count());

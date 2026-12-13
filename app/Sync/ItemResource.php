@@ -132,7 +132,7 @@ class ItemResource extends SyncResource
     }
 
     /**
-     * Recipes of an item, `key` links a saved recipe (planned_recipes id, Recipes tab). Kept are
+     * Recipes of an item, `key` links a saved recipe (planned_recipes id, Menüplan tab). Kept are
      * keys the item has, own recipes, ones already linked in the user's lists (moved items) and the
      * ones of the user's recipe week plans (`recipe.key` or the entry id, MealEntry::keysIn),
      * so nobody gets read access to a foreign recipe by pushing its id. Clients from before the

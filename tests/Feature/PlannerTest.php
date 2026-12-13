@@ -470,7 +470,7 @@ class PlannerTest extends TestCase
         $this->actingAs($user)->deleteJson("/planned-recipes/{$recipe['id']}/plan")->assertOk()
             ->assertJsonPath('recipe.planned', false)
             ->assertJsonPath('recipe.planned_at', $recipe['planned_at']);
-        // Still saved (Recipes tab, "earlier").
+        // Still saved (Menüplan tab, "earlier").
         $this->actingAs($user)->getJson('/planned-recipes')->assertJsonCount(1, 'recipes')->assertJsonPath('recipes.0.planned', false);
     }
 
@@ -610,7 +610,7 @@ class PlannerTest extends TestCase
         $saved = PlannedRecipe::where('user_id', $user->id)->pluck('id', 'key');
         $this->assertSame([['key' => 'recipe-5', 'id' => $saved['recipe-5']], ['key' => $idea, 'id' => $saved[$idea]]], $response->json('recipes'));
 
-        // Own recipes keep the ingredients of the recipe app (Recipes tab).
+        // Own recipes keep the ingredients of the recipe app (Menüplan tab).
         $this->assertSame([['amount' => 500, 'unit' => 'g', 'name' => 'Hackfleisch'], ['amount' => null, 'unit' => null, 'name' => 'Salz']],
             PlannedRecipe::find($saved['recipe-5'])->data['ingredients']);
     }
