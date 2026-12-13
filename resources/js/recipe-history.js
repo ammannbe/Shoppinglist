@@ -3,7 +3,7 @@ import { createApi, HttpError } from './api.js';
 import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import {
-    againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, linkKey, listAddedChanges,
+    addTarget, againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, linkKey, listAddedChanges,
     localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, scheduleChanges, unscheduleChanges, weekday, weekStart,
 } from './meal-plan.js';
 import {
@@ -12,6 +12,7 @@ import {
 import { currentSelection, sendUsedRecipes } from './planner.js';
 import { needsDishDetails } from './planner-state.js';
 import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.js';
+import { offlineTips } from './offline-tip.js';
 import { requests } from './requests.js';
 import { servingsCheck } from './servings-check.js';
 
@@ -75,8 +76,13 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         // Putting an entry on a shopping list (dialog): { entryId, title, items, target, listName, mergeCount }.
         listing: null,
         meals: MEALS,
+        // «Vergangene Tage (n)» of the current week shown (folded by default, device only, not kept).
+        pastShown: false,
+        // Offline: «Suchen» of the add dialog is greyed out, a tap shows the tooltip (<x-offline-tip key="own">).
+        ...offlineTips(),
 
         init() {
+            this.watchOfflineTip();
             const opened = () => {
                 const [, view, key] = location.hash.split('/');
                 if (view !== 'recipes') return;
@@ -218,6 +224,11 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         get groups() {
             return groupEntries(this.planEntries, { today: this.today, start: this.start });
+        },
+
+        /** Current week: the days before today folded away («Vergangene Tage (n)»), the view starts at today. */
+        get weekDays() {
+            return foldPastDays(this.groups.days, this.today);
         },
 
         /** «7.12. – 13.12.» */
@@ -387,7 +398,15 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return Boolean(user?.assistant && user?.verified);
         },
 
+        /**
+         * «Hinzufügen» of «Vorgemerkt» for users with the assistant: the planner; offline (its searches need the
+         * connection) the add dialog instead (free text, bookmarked or earlier entries), like without the assistant.
+         */
         openPlanner() {
+            if (addTarget(this.plannerAvailable, navigator.onLine && Alpine.store('sync').online !== false) === 'dialog') {
+                this.openAdd();
+                return;
+            }
             openTab('#/planner');
         },
 
@@ -448,6 +467,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         /** Own recipes of the recipe app by name (POST /planner/recipe-search, no AI; online). */
         async searchOwn() {
+            if (!this.requireOnline('own')) return;
             const query = this.adding.query.trim();
             if (query.length < 2 || !this.recipeApp?.connected) return;
             this.adding.searching = true;

@@ -19,17 +19,39 @@ html.row-held body {
     display: none !important;
 }
 
-/* Variant of `.dialog` for the planner, the Menüplan and the Vorrat: a modal in the middle of the viewport with
-   visible space above and below; tall content scrolls inside. Unlayered on purpose: these dialogs are direct
-   children of `space-y-*` sections, whose utility sets `margin-block` on them and beat the component's `m-auto`
-   (the dialog stuck to the top like a sheet; only the last dialog of a section was centered). Lists, settings
-   and Chorelist keep the plain `.dialog`. */
-.dialog-centered {
+/* Every dialog (`.dialog`, look in the components layer below) is a modal in the middle of the viewport with
+   visible space above and below; tall content scrolls inside. The position is unlayered on purpose: many dialogs
+   are direct children of `space-y-*` sections, whose utility sets `margin-block` on them and would beat a layered
+   `margin: auto` (the dialog stuck to the top like a sheet). Padding stays layered, so `p-0` still works. */
+.dialog {
     position: fixed;
     inset: 0;
     margin: auto;
     height: fit-content;
     max-height: calc(100dvh - 5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+/* Space the floating tab bar takes at the bottom (`body.has-tab-bar`: tab pages, keyboard closed): the page's bottom
+   padding, toasts, the install hint and the update notice add it, so the bar never covers them. Bar: 3.5rem high,
+   0.5rem above the bottom edge (plus the safe area), 0.5rem gap above it. */
+:root {
+    --tab-bar-space: 0px;
+}
+body.has-tab-bar {
+    --tab-bar-space: 4.5rem;
+}
+
+/* Number fields without the browser's up/down arrows (Firefox shows them always, WebKit on hover); the keyboard
+   (`inputmode`) and the arrow keys stay. */
+input[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
 }
 
 /* Links to server pages are unavailable offline. */
@@ -47,16 +69,41 @@ html.row-held body {
         @apply mb-1 block text-sm font-medium text-stone-600;
     }
 
+    /* Buttons: at least 44 px high (touch target); inline-flex so links and labels styled as buttons get it too. */
     .button {
-        @apply rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 disabled:opacity-50;
+        @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 disabled:opacity-50;
     }
 
     .button-secondary {
-        @apply rounded-lg border border-stone-300 bg-white px-4 py-2 font-medium hover:bg-stone-50 disabled:opacity-50;
+        @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-stone-300 bg-white px-4 py-2 font-medium hover:bg-stone-50 disabled:opacity-50;
     }
 
     .button-danger {
-        @apply rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800 disabled:opacity-50;
+        @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800 disabled:opacity-50;
+    }
+
+    /* Small text links and buttons inside text (e.g. «Region wählen», «Ausschliessen»): a 44 px hit area around
+       them without changing the line height. */
+    .touch-target {
+        position: relative;
+    }
+    .touch-target::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: max(100%, 2.75rem);
+        height: max(100%, 2.75rem);
+        transform: translate(-50%, -50%);
+    }
+
+    /* Group headings of the Vorrat (places), the planner and the Menüplan (like Chorelist's): small, medium weight,
+       optionally with a count badge (`.section-count`). */
+    .section-title {
+        @apply flex items-center gap-2 text-sm font-medium text-stone-600;
+    }
+    .section-count {
+        @apply shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs font-normal tabular-nums text-stone-600;
     }
 
     /* Rows of "Manage account" in the settings (buttons, links and <summary>), dimmed offline. */
@@ -66,23 +113,28 @@ html.row-held body {
 
     /* Toggle chips (week planner: offers/Vorrat, wishes): `aria-pressed` gives the state. */
     .chip {
-        @apply inline-flex min-h-10 items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3 py-1 text-sm text-stone-700 hover:bg-stone-50;
+        @apply inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3 py-1 text-sm text-stone-700 hover:bg-stone-50;
     }
     .chip[aria-pressed='true'] {
         @apply border-emerald-700 bg-emerald-50 font-medium text-emerald-900 hover:bg-emerald-100;
     }
 
+    /* 44 px touch target (the icon stays small). */
     .icon-button {
-        @apply -m-1 grid size-10 shrink-0 place-items-center rounded-full text-stone-700 hover:bg-stone-100;
+        @apply -m-1 grid size-11 shrink-0 place-items-center rounded-full text-stone-700 hover:bg-stone-100;
     }
 
-    /* Overview tabs in the header (lists, week planner, recipes), like Chorelist. */
+    /* Floating tab bar at the bottom (lists, Vorrat, planner, Menüplan; app.blade.php `[data-tab-bar]`): a translucent
+       rounded bar, each tab an icon over a small label, 48 px high; the active one a tinted pill. z-[15]: above the page
+       and the sticky header (z-10), below suggestion lists and tooltips (z-20), menus and toasts. */
+    .tab-bar {
+        @apply fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-[15] mx-auto flex h-14 max-w-xl items-stretch gap-1 rounded-full border border-stone-200/80 bg-white/80 p-1 shadow-lg shadow-stone-900/10 backdrop-blur-md;
+    }
     .tab {
-        @apply flex-1 rounded-lg px-3 py-1.5 text-center text-sm font-medium text-stone-600 hover:bg-stone-100;
+        @apply flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[0.6875rem] leading-none font-medium text-stone-600 hover:bg-stone-100/80;
     }
-
     .tab-active {
-        @apply bg-emerald-700 text-white hover:bg-emerald-700;
+        @apply bg-emerald-100 text-emerald-900 hover:bg-emerald-100;
     }
 
     .menu-item {
@@ -126,9 +178,10 @@ html.row-held body {
         @apply border-emerald-600 bg-emerald-600 text-white;
     }
 
-    /* Scrolls inside when the window is too low (suggestion lists then scroll with the content). */
+    /* Scrolls inside when the window is too low (suggestion lists then scroll with the content). Centered in the
+       viewport by the unlayered `.dialog` rule at the top. */
     .dialog {
-        @apply m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100%-2rem))] overflow-y-auto overscroll-contain rounded-xl p-5 shadow-xl backdrop:bg-stone-900/40;
+        @apply w-[min(28rem,calc(100%-2rem))] overflow-y-auto overscroll-contain rounded-xl p-5 shadow-xl backdrop:bg-stone-900/40;
     }
 
     /* Light switch (role="switch", aria-checked gives the state), e.g. the planner's «Auch neue Ideen (KI)». */

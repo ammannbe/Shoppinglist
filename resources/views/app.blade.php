@@ -17,9 +17,9 @@
     App shell: cached by the service worker and used offline. It must not contain user data
     or server side translations, the UI translates itself ($t) and reads the local database.
 --}}
-<body class="min-h-dvh bg-stone-50 text-stone-900 antialiased" :class="$store.sync.online || 'is-offline'" x-data="shoppinglist" x-cloak>
+<body class="min-h-dvh bg-stone-50 text-stone-900 antialiased" :class="{ 'is-offline': !$store.sync.online, 'has-tab-bar': showTabBar }" x-data="shoppinglist" x-cloak>
     <header class="sticky top-0 z-10 border-b border-stone-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
-        <div class="mx-auto flex h-14 max-w-xl items-center gap-2 px-3">
+        <div class="mx-auto flex h-12 max-w-xl items-center gap-2 px-3">
             <a :href="backLink" @click.prevent="goBack()" x-show="!tab && route.view !== 'offline'" class="icon-button" :aria-label="$t('Back')">
                 <svg viewBox="0 0 24 24" class="size-6"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </a>
@@ -97,14 +97,6 @@
                 <svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10.3 4.3c.4-1.7 3-1.7 3.4 0a1.7 1.7 0 0 0 2.6 1.1c1.5-.9 3.3.8 2.4 2.4a1.7 1.7 0 0 0 1 2.5c1.8.4 1.8 3 0 3.4a1.7 1.7 0 0 0-1 2.6c.9 1.5-.9 3.3-2.4 2.4a1.7 1.7 0 0 0-2.6 1c-.4 1.8-3 1.8-3.4 0a1.7 1.7 0 0 0-2.5-1c-1.6.9-3.3-.9-2.4-2.4a1.7 1.7 0 0 0-1.1-2.6c-1.7-.4-1.7-3 0-3.4a1.7 1.7 0 0 0 1.1-2.5c-.9-1.6.8-3.3 2.4-2.4a1.7 1.7 0 0 0 2.5-1.1z"/><circle cx="12" cy="12" r="3"/></svg>
             </a>
         </div>
-
-        {{-- Overview tabs (resources/js/navigation.js): lists and Vorrat always, Menüplan for verified accounts, the week planner
-             with the assistant; before /me answers the flags cached on the device (no jumping); switching goes via the lists --}}
-        <nav x-show="showTabs" class="mx-auto flex max-w-xl gap-1 px-3 pb-2" :aria-label="$t('Overview')">
-            <template x-for="entry in tabs" :key="entry.tab">
-                <a :href="entry.href" @click.prevent="openTab(entry.href)" class="tab min-w-0 truncate px-2 min-[400px]:px-3" :class="tab === entry.tab && 'tab-active'" :aria-current="tab === entry.tab && 'page'" x-text="$t(entry.label)"></a>
-            </template>
-        </nav>
     </header>
 
     {{-- Account hints --}}
@@ -135,7 +127,8 @@
         @include('partials.announcement-banner')
     </div>
 
-    <main x-show="$store.sync.status !== 'broken'" class="mx-auto max-w-xl px-3 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom))]">
+    {{-- Bottom padding: room for the floating tab bar (--tab-bar-space, app.css), so the last element stays visible above it --}}
+    <main x-show="$store.sync.status !== 'broken'" class="mx-auto max-w-xl px-3 pt-4 pb-[calc(2rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]">
         {{-- Shopping lists (the places of the Vorrat are in #/pantry, partials/pantry.blade.php) --}}
         <section x-show="route.view === 'lists'">
             <form @submit.prevent="createList()" class="mb-4 flex gap-2">
@@ -265,9 +258,9 @@
 
                     <div x-show="doneItems.length" class="mt-6">
                         <div class="mb-2 flex items-center justify-between">
-                            <button type="button" class="text-sm font-medium text-stone-600" @click="showDone = !showDone"
+                            <button type="button" class="min-h-11 text-sm font-medium text-stone-600" @click="showDone = !showDone"
                                 x-text="`${inPantry ? $t('Used up') : $t('Done')} (${doneItems.length}) ${showDone ? '▾' : '▸'}`"></button>
-                            <button type="button" class="text-sm text-stone-600 underline" @click="clearDone()" x-text="inPantry ? $t('Clear used up') : $t('Clear done')"></button>
+                            <button type="button" class="min-h-11 text-sm text-stone-600 underline" @click="clearDone()" x-text="inPantry ? $t('Clear used up') : $t('Clear done')"></button>
                         </div>
                         <ul x-show="showDone" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
                             <template x-for="item in doneItems" :key="item.id">
@@ -388,9 +381,27 @@
         </section>
     </main>
 
-    {{-- First visit: install hint for the current platform --}}
-    <div x-show="$store.install.showHint && route.view === 'lists' && !$store.undo.toast && !$store.notice.text" x-transition
-        class="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-xl rounded-lg bg-stone-900 p-4 text-sm text-white shadow-lg">
+    {{-- Overview tabs (resources/js/navigation.js), a floating bar at the bottom: lists and Vorrat always, Menüplan for
+         verified accounts, the planner with the assistant; before /me answers the flags cached on the device (no jumping);
+         switching goes via the lists. Hidden while the on-screen keyboard is open (watchKeyboard, tab-bar.js). Toasts,
+         the install hint and the update notice sit above it (--tab-bar-space); dialogs are in the top layer above it. --}}
+    <nav x-show="showTabBar" data-tab-bar class="tab-bar" :aria-label="$t('Overview')">
+        <template x-for="entry in tabs" :key="entry.tab">
+            <a :href="entry.href" @click.prevent="openTab(entry.href)" class="tab" :class="tab === entry.tab && 'tab-active'" :aria-current="tab === entry.tab && 'page'">
+                <svg viewBox="0 0 24 24" class="size-[1.375rem] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <g x-show="entry.tab === 'lists'"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2 2.3-2.2M4 18l1.2 1.2 2.3-2.2"/></g>
+                    <g x-show="entry.tab === 'pantry'"><rect x="3" y="4" width="18" height="4.5" rx="1"/><path d="M4.5 8.5V19a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V8.5"/><path d="M10 12.5h4"/></g>
+                    <g x-show="entry.tab === 'planner'"><path d="M11 3.5l1.9 4.6 4.6 1.9-4.6 1.9L11 16.5l-1.9-4.6L4.5 10l4.6-1.9z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></g>
+                    <g x-show="entry.tab === 'recipes'"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></g>
+                </svg>
+                <span class="max-w-full truncate" x-text="$t(entry.label)"></span>
+            </a>
+        </template>
+    </nav>
+
+    {{-- First visit: install hint for the current platform (above the tab bar) --}}
+    <div x-show="$store.install.showHint && route.view === 'lists' && !$store.undo.toast && !$store.notice.text && !$store.update.visible" x-transition
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-20 mx-auto max-w-xl rounded-lg bg-stone-900 p-4 text-sm text-white shadow-lg">
         <p class="mb-1 font-semibold" x-text="$t('Install :app as an app')"></p>
         <p x-show="$store.install.prompt" x-text="$t('Works offline and starts from your home screen.')"></p>
         <p x-show="!$store.install.prompt" x-text="$t($store.install.current.steps[0]) + ' ' + ($store.install.current.steps[1] ? $t($store.install.current.steps[1]) : '')"></p>
@@ -403,9 +414,10 @@
     </div>
 
     {{-- Edit item --}}
-    <dialog x-ref="editDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'" @close="editing = null">
+    <dialog x-ref="editDialog" class="dialog" @close="editing = null">
         <template x-if="editing">
             <form @submit.prevent="saveItem()" class="space-y-4">
+                <x-dialog-header close="closeEdit()" x-text="$t('Edit item')" />
                 <label class="block">
                     <span class="label" x-text="$t('Name')"></span>
                     <span class="relative block" @click.outside="close()" x-data="suggestField({ source: 'product', get: () => editing.name, set: (value) => editing.name = value })">
@@ -507,8 +519,9 @@
                     </div>
                 </div>
                 <p x-show="editing.creator_email" class="text-xs text-stone-500" x-text="$t('Added by :email', { email: editing.creator_email })"></p>
-                <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-                    <button type="button" class="text-sm text-red-700 underline" @click="deleteItem()" x-text="$t('Delete')"></button>
+                {{-- Footer: at 390 px «Löschen» left and the buttons on one line; the text button has a 44 px target --}}
+                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-2">
+                    <button type="button" class="min-h-11 text-sm text-red-700 underline" @click="deleteItem()" x-text="$t('Delete')"></button>
                     <span class="ml-auto flex gap-2">
                         <button type="button" class="button-secondary" @click="closeEdit()" x-text="$t('Cancel')"></button>
                         <button class="button" x-text="$t('Save')"></button>
@@ -519,17 +532,17 @@
     </dialog>
 
     {{-- Share list (owner only, needs a connection) --}}
-    <dialog x-ref="shareDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'">
+    <dialog x-ref="shareDialog" class="dialog">
         <template x-if="shareList">
             <div class="space-y-4">
-                <h2 class="text-lg font-semibold" x-text="$t('Share')"></h2>
+                <x-dialog-header close="$refs.shareDialog.close()" x-text="$t('Share')" />
                 <p x-show="!$store.sync.online" class="notice" x-text="$t('This needs an internet connection.')"></p>
 
                 <ul x-show="shareList.members?.length" class="divide-y divide-stone-200 rounded-lg border border-stone-200">
                     <template x-for="email in shareList.members" :key="email">
                         <li class="flex items-center justify-between gap-2 px-3 py-2">
                             <span class="min-w-0 truncate" x-text="email"></span>
-                            <button type="button" class="text-sm text-red-700 underline" @click="removeMember(email)" :disabled="busy" x-text="$t('Remove')"></button>
+                            <button type="button" class="min-h-11 text-sm text-red-700 underline" @click="removeMember(email)" :disabled="busy" x-text="$t('Remove')"></button>
                         </li>
                     </template>
                 </ul>
@@ -540,8 +553,8 @@
                     <ul x-show="households.length" class="divide-y divide-stone-200 rounded-lg border border-stone-200">
                         <template x-for="household in households" :key="household.id">
                             <li>
-                                <label class="flex cursor-pointer items-center gap-3 px-3 py-2">
-                                    <input type="checkbox" class="accent-emerald-700" :checked="sharedWithHousehold(household)" :disabled="busy" @change="toggleHousehold(household)">
+                                <label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2">
+                                    <input type="checkbox" class="size-5 shrink-0 accent-emerald-700" :checked="sharedWithHousehold(household)" :disabled="busy" @change="toggleHousehold(household)">
                                     <span class="min-w-0 truncate" x-text="household.name"></span>
                                 </label>
                             </li>
@@ -569,9 +582,10 @@
     </dialog>
 
     {{-- Rename list (overview), product, unit or shop (with code) --}}
-    <dialog x-ref="renameDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'" @close="renamingDoc = null">
+    <dialog x-ref="renameDialog" class="dialog" @close="renamingDoc = null">
         <template x-if="renamingDoc">
             <form @submit.prevent="saveRename()" class="space-y-4">
+                <x-dialog-header close="$refs.renameDialog.close()" x-text="renamingDoc.collection === 'lists' ? $t('Rename') : $t('Edit')" />
                 <label class="block">
                     <span class="label" x-text="$t('Name')"></span>
                     <input x-model="renamingDoc.name" class="field w-full" required>
@@ -613,7 +627,7 @@
         <template x-if="addingOffer">
             <div class="space-y-4">
                 <div>
-                    <h2 class="font-semibold" x-text="$t('Add “:name” to', { name: addingOffer.name })"></h2>
+                    <x-dialog-header close="$refs.offerToListDialog.close()" x-text="$t('Add “:name” to', { name: addingOffer.name })" />
                     <p x-show="addingOffer.note" class="mt-1 text-sm text-stone-500" x-text="addingOffer.note"></p>
                 </div>
                 <template x-if="!offerMergeList">
@@ -634,34 +648,34 @@
                     </div>
                 </template>
                 <div class="flex justify-end">
-                    <button type="button" class="button-secondary" @click="$refs.offerToListDialog.close()" x-text="$t('Cancel')"></button>
+                    <button type="button" class="button-secondary" @click="$refs.offerToListDialog.close()" x-text="$t('Close')"></button>
                 </div>
             </div>
         </template>
     </dialog>
 
     {{-- Move an item to another list --}}
-    <dialog x-ref="moveDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'" @close="moving = null">
+    <dialog x-ref="moveDialog" class="dialog" @close="moving = null">
         <template x-if="moving">
             <div class="space-y-4">
-                <h2 class="font-semibold" x-text="$t('Move “:name” to', { name: moving.name })"></h2>
+                <x-dialog-header close="$refs.moveDialog.close()" x-text="$t('Move “:name” to', { name: moving.name })" />
                 <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200">
                     <template x-for="target in lists.filter((list) => list.id !== moving.shopping_list_id)" :key="target.id">
                         <li><button type="button" class="block w-full truncate px-4 py-3 text-left hover:bg-stone-50" @click="moveItem(target.id)" x-text="target.name"></button></li>
                     </template>
                 </ul>
                 <div class="flex justify-end">
-                    <button type="button" class="button-secondary" @click="$refs.moveDialog.close()" x-text="$t('Cancel')"></button>
+                    <button type="button" class="button-secondary" @click="$refs.moveDialog.close()" x-text="$t('Close')"></button>
                 </div>
             </div>
         </template>
     </dialog>
 
     {{-- Category of a product (products view) --}}
-    <dialog x-ref="categoryDialog" class="dialog" :class="centeredDialogs && 'dialog-centered'" @close="pickingCategory = null">
+    <dialog x-ref="categoryDialog" class="dialog" @close="pickingCategory = null">
         <template x-if="pickingCategory">
             <div class="space-y-4">
-                <h2 class="font-semibold" x-text="$t('Category for all “:name”', { name: pickingCategory.name })"></h2>
+                <x-dialog-header close="$refs.categoryDialog.close()" x-text="$t('Category for all “:name”', { name: pickingCategory.name })" />
                 <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200">
                     <template x-for="key in categoryOrder" :key="key">
                         <li>
@@ -674,7 +688,7 @@
                     </template>
                 </ul>
                 <div class="flex justify-end">
-                    <button type="button" class="button-secondary" @click="$refs.categoryDialog.close()" x-text="$t('Cancel')"></button>
+                    <button type="button" class="button-secondary" @click="$refs.categoryDialog.close()" x-text="$t('Close')"></button>
                 </div>
             </div>
         </template>
@@ -712,21 +726,26 @@
         </template>
     </div>
 
-    {{-- New version available --}}
-    <div x-show="$store.update.apply && !$store.undo.toast" x-transition role="status" aria-live="polite"
-        class="fixed inset-x-3 top-[calc(4rem+env(safe-area-inset-top))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-emerald-800 px-4 py-3 text-sm text-white shadow-lg">
-        <span class="min-w-0 flex-1" x-text="$t('A new version is available.')"></span>
-        <button type="button" class="shrink-0 font-semibold underline" @click="$store.update.reload()" x-text="$t('Reload')"></button>
+    {{-- New version available (update-notice.js): a small pill above the tab bar, only while the server is reachable
+         (not offline, no sync error); «Später» hides it for this session (~12 h). Not while a toast shows; the install hint
+         waits while it shows. The wrapper lets taps through, only the pill takes them. --}}
+    <div x-show="$store.update.visible && !$store.undo.toast && !$store.notice.text" x-transition.opacity
+        data-update-notice class="pointer-events-none fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-xl justify-center">
+        <div role="status" aria-live="polite" class="pointer-events-auto flex max-w-full items-center gap-1 rounded-full bg-emerald-800 py-0.5 pr-1 pl-4 text-sm text-white shadow-lg">
+            <span class="min-w-0 truncate" x-text="$t('New version available')"></span>
+            <button type="button" class="min-h-11 shrink-0 rounded-full px-3 font-semibold underline" @click="$store.update.reload()" x-text="$t('Reload')"></button>
+            <button type="button" class="min-h-11 shrink-0 rounded-full px-3 text-emerald-100" @click="$store.update.later()" x-text="$t('Later')"></button>
+        </div>
     </div>
 
     {{-- Short notices (e.g. offline) --}}
     <div x-show="$store.notice.text" x-transition role="alert"
-        class="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg"
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg"
         x-text="$store.notice.text" @click="$store.notice.text = null"></div>
 
     {{-- Undo deletion --}}
     <div x-show="$store.undo.toast" x-transition role="status" aria-live="polite"
-        class="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg">
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg">
         <span class="min-w-0 flex-1 truncate" x-text="$store.undo.toast?.message"></span>
         <button type="button" class="shrink-0 font-semibold text-emerald-300 uppercase" @click="$store.undo.undo()" x-text="$t('Undo')"></button>
     </div>

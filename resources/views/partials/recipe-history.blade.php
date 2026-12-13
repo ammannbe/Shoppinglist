@@ -1,11 +1,13 @@
 {{--
     Menüplan tab (#/recipes, resources/js/recipe-history.js) = the shared recipe week plan («Rezepte-Wochenplan»):
-    plan switcher and «Teilen» on top, «Vorgemerkt» (saved entries), «Diese Woche» (the calendar week Monday–Sunday,
-    ‹ › by a week, one card per day with zMorge / zMittag / zNacht side by side) and «Verlauf» (done, or scheduled
-    before this week's Monday). Entries live
+    plan switcher and «…» (rename, share, delete or leave) on top, «Vorgemerkt» (saved entries), «Diese Woche» (the calendar week
+    Monday–Sunday, ‹ › by a week, one card per day with zMorge / zMittag / zNacht side by side; in the current week the
+    days before today are folded into «Vergangene Tage (n)») and «Verlauf» (done, or scheduled before this week's
+    Monday; greyed with a check). Entries live
     in RxDB (offline, synced, shared with the plan's members). Tap opens the details (recipe dialog, centered) with day,
     meal, persons and the actions; «+» adds a free text, a bookmarked or earlier entry or an own recipe. «Hinzufügen»
-    («Vorgemerkt») opens the planner (#/planner) for users with the assistant, otherwise the same add dialog.
+    («Vorgemerkt») opens the planner (#/planner) for users with the assistant while online, otherwise (offline, or
+    without the assistant) the same add dialog.
     `#/recipes/<key>` (recipe links of items) opens the dialog of that key.
 --}}
 <section x-show="route.view === 'recipes'" class="space-y-5"
@@ -22,7 +24,7 @@
 
     <p x-show="!accountReady" class="notice" x-text="$t('Log in to plan recipes for the week and share the plan.')"></p>
 
-    {{-- Plan switcher (default: the last chosen one on this device) and sharing (owner, like lists) --}}
+    {{-- Plan switcher (default: the last chosen one on this device) and «…» with sharing (owner, like lists) --}}
     <div x-show="accountReady" class="flex flex-wrap items-center gap-2">
         <label class="min-w-0 flex-1">
             <span class="sr-only" x-text="$t('Week plan')"></span>
@@ -33,14 +35,9 @@
                 <option value="__new" x-text="$t('New week plan …')"></option>
             </select>
         </label>
-        <button type="button" x-show="plan && plan.is_owner !== false" class="button-secondary inline-flex items-center gap-1" @click="sharePlan()" data-online>
-            <span x-text="$t('Share')"></span>
-            <span x-show="plan?.members?.length || plan?.households?.length" class="rounded-full bg-emerald-100 px-1.5 text-xs text-emerald-800"
-                x-text="(plan?.members?.length ?? 0) + (plan?.households?.length ?? 0)"></span>
-        </button>
         {{-- Members with access through a household leave the household, not the plan (like lists) --}}
         <button type="button" x-show="plan && (plan.is_owner !== false || !plan.households?.length)" class="icon-button text-stone-500" @click="openMenu($el, [
-                ...(plan?.is_owner !== false ? [{ label: $t('Rename'), icon: 'edit', run: () => renamePlan() }] : []),
+                ...(plan?.is_owner !== false ? [{ label: $t('Rename'), icon: 'edit', run: () => renamePlan() }, { label: $t('Share'), icon: 'share', online: true, run: () => sharePlan() }] : []),
                 plan?.is_owner === false
                     ? { label: $t('Leave week plan'), icon: 'leave', danger: true, online: true, run: () => deletePlan() }
                     : { label: $t('Delete week plan'), icon: 'delete', danger: true, run: () => deletePlan() },
@@ -57,7 +54,10 @@
             {{-- Vorgemerkt: recipes and texts without a day --}}
             <section class="space-y-2">
                 <div class="flex items-center gap-2">
-                    <h2 class="flex-1 text-sm font-semibold text-stone-600" x-text="`${$t('Bookmarked')} (${groups.saved.length})`"></h2>
+                    <h2 class="section-title flex-1">
+                        <span x-text="$t('Bookmarked')"></span>
+                        <span x-show="groups.saved.length" class="section-count" x-text="groups.saved.length"></span>
+                    </h2>
                     <a x-show="plannerAvailable" href="#/planner" class="inline-flex min-h-11 items-center text-sm font-medium text-emerald-800 underline underline-offset-2"
                         @click.prevent="openPlanner()" x-text="$t('Add')"></a>
                     <button type="button" x-show="!plannerAvailable" class="min-h-11 text-sm font-medium text-emerald-800 underline underline-offset-2" @click="openAdd()" x-text="$t('Add')"></button>
@@ -80,19 +80,27 @@
 
             {{-- Diese Woche: the calendar week Monday–Sunday (‹ › by whole weeks). Each day is a card with zMorge /
                  zMittag / zNacht side by side (three equal columns, also at 390 px): an empty meal is a «+» (adds into
-                 the slot), a filled one shows its entries (tap opens the entry). Today's card is highlighted. --}}
+                 the slot), a filled one shows its entries (tap opens the entry). Today's card is highlighted. In the
+                 current week the days before today are folded into «Vergangene Tage (n)» (n = their entries, collapsed),
+                 so the week starts at today; a browsed week shows all days. --}}
             <section class="space-y-2" :aria-label="$t('This week')">
                 <div class="flex items-center gap-1">
-                    <h2 class="min-w-0 flex-1 truncate text-sm font-semibold text-stone-600">
-                        <span x-text="thisWeek ? $t('This week') : windowLabel"></span>
-                        <span x-show="thisWeek" class="font-normal text-stone-500" x-text="`· ${windowLabel}`"></span>
+                    <h2 class="section-title min-w-0 flex-1 gap-1">
+                        <span class="truncate" x-text="thisWeek ? $t('This week') : windowLabel"></span>
+                        <span x-show="thisWeek" class="truncate font-normal text-stone-500" x-text="`· ${windowLabel}`"></span>
                     </h2>
                     <button type="button" x-show="!thisWeek" class="min-h-11 px-2 text-sm font-medium text-emerald-800 underline underline-offset-2" @click="moveWindow(0)" x-text="$t('This week')"></button>
                     <button type="button" class="icon-button" @click="moveWindow(-1)" :aria-label="$t('Previous week')" :title="$t('Previous week')">‹</button>
                     <button type="button" class="icon-button" @click="moveWindow(1)" :aria-label="$t('Next week')" :title="$t('Next week')">›</button>
                 </div>
+                <button type="button" x-show="weekDays.past.length" class="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left text-sm font-medium text-stone-600 hover:bg-stone-100"
+                    @click="pastShown = !pastShown" :aria-expanded="pastShown ? 'true' : 'false'">
+                    <span aria-hidden="true" class="w-3" x-text="pastShown ? '▾' : '▸'"></span>
+                    <span x-text="$t('Past days')"></span>
+                    <span class="section-count" x-text="weekDays.pastEntries" :aria-label="$t(':count entries', { count: weekDays.pastEntries })"></span>
+                </button>
                 <ol class="space-y-2">
-                    <template x-for="day in groups.days" :key="day.date">
+                    <template x-for="day in [...(pastShown ? weekDays.past : []), ...weekDays.shown]" :key="day.date">
                         <li class="rounded-xl border p-2.5" :class="day.today ? 'border-emerald-300 bg-emerald-50/50 shadow-sm' : 'border-stone-200 bg-white'"
                             :aria-current="day.today ? 'date' : null">
                             <h3 class="mb-1.5 px-0.5 text-sm font-semibold" :class="day.today ? 'text-emerald-900' : weekend(day.date) ? 'text-stone-800' : 'text-stone-600'" x-text="dayLabel(day.date)"></h3>
@@ -104,7 +112,11 @@
                                             <button type="button" class="min-h-11 w-full min-w-0 rounded-lg border px-2 py-1.5 text-left text-sm leading-snug"
                                                 :class="entry.state === 'done' ? 'border-stone-200 bg-stone-50 text-stone-500' : entry.list_added_at ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-stone-200 bg-white'"
                                                 @click="openEntry(entry)" :title="entryMeta(entry)">
-                                                <span class="line-clamp-3 break-words hyphens-auto" :class="entry.state === 'done' && 'line-through'" x-text="entry.title"></span>
+                                                {{-- Done: greyed with a check (no strikethrough) --}}
+                                                <span class="line-clamp-3 break-words hyphens-auto">
+                                                    <x-done-check x-show="entry.state === 'done'" class="mr-0.5 inline-block align-[-0.15em]" />
+                                                    <span x-text="entry.title"></span>
+                                                </span>
                                                 <span x-show="entry.persons" class="mt-0.5 block truncate text-xs text-stone-500" x-text="$t(':count pers.', { count: entry.persons })"></span>
                                             </button>
                                         </template>
@@ -122,13 +134,17 @@
                 </ol>
             </section>
 
-            {{-- Verlauf: done, or scheduled before this week's Monday (derived) --}}
+            {{-- Verlauf: done, or scheduled before this week's Monday (derived); greyed with a check --}}
             <section x-show="groups.history.length" class="space-y-2">
-                <h2 class="text-sm font-semibold text-stone-600" x-text="`${$t('History')} (${groups.history.length})`"></h2>
+                <h2 class="section-title">
+                    <span x-text="$t('History')"></span>
+                    <span class="section-count" x-text="groups.history.length"></span>
+                </h2>
                 <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
                     <template x-for="entry in groups.history" :key="entry.id">
                         <li x-show="!$store.undo.hidden(entry.id)">
-                            <button type="button" class="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-stone-50" @click="openEntry(entry)">
+                            <button type="button" class="flex w-full items-center gap-3 px-4 py-2.5 text-left text-stone-500 hover:bg-stone-50" @click="openEntry(entry)">
+                                <x-done-check />
                                 <span class="min-w-0 flex-1">
                                     <span class="block truncate" x-text="entry.title"></span>
                                     <span class="block truncate text-xs text-stone-500" x-text="entryMeta(entry, { withDate: true })"></span>
@@ -191,8 +207,9 @@
                         <template x-for="entry in linked(detail)" :key="entry.item.id">
                             <li>
                                 <a :href="`#/list/${entry.list.id}`" @click.prevent="openLinkedList(entry.list.id)" class="flex items-center gap-2 px-3 py-2 hover:bg-stone-50">
+                                    <x-done-check x-show="entry.item.done" />
                                     <span class="min-w-0 flex-1">
-                                        <span class="block truncate" :class="entry.item.done && 'text-stone-400 line-through'" x-text="[amount(entry.item), entry.item.name].filter(Boolean).join(' ')"></span>
+                                        <span class="block truncate" :class="entry.item.done && 'text-stone-400'" x-text="[amount(entry.item), entry.item.name].filter(Boolean).join(' ')"></span>
                                         <span class="block truncate text-xs text-stone-500" x-text="entry.list.name"></span>
                                     </span>
                                     <span class="shrink-0 rounded-full px-2 py-0.5 text-xs" :class="entry.item.done ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-600'"
@@ -208,9 +225,9 @@
         {{-- Entry of the plan --}}
         <template x-if="detailEntry">
             <span class="contents">
-                <button type="button" class="mr-auto text-stone-600 underline" @click="remove(detailEntry)" x-text="$t('Remove')"></button>
+                <button type="button" class="mr-auto min-h-11 text-stone-600 underline" @click="remove(detailEntry)" x-text="$t('Remove')"></button>
                 <button type="button" x-show="detailEntry.state === 'done'" class="button-secondary" @click="again(detail)" x-text="$t('Plan again')"></button>
-                <button type="button" class="button" @click="openList(detailEntry)" x-text="$t('Onto a list …')"></button>
+                <button type="button" class="button max-sm:w-full" @click="openList(detailEntry)" x-text="$t('Onto a list …')"></button>
             </span>
         </template>
         {{-- A saved recipe outside the plans (item link): bookmark it again; AI ideas can be imported --}}
@@ -227,14 +244,14 @@
                     </span>
                 </template>
                 <button type="button" class="button-secondary" @click="$refs.recipeDialog.close()" x-text="$t('Close')"></button>
-                <button type="button" x-show="!detail.unavailable && accountReady" class="button" @click="again(detail)" x-text="$t('Plan again')"></button>
+                <button type="button" x-show="!detail.unavailable && accountReady" class="button max-sm:w-full" @click="again(detail)" x-text="$t('Plan again')"></button>
             </span>
         </template>
         <template x-if="detailEntry && ownRecipe(detail) && detail.source === 'ai' && $store.sync.user?.recipes?.connected">
             <span class="w-full">
-                <a x-show="draftUrl(detail)" :href="draftUrl(detail)" target="_blank" rel="noopener" class="text-stone-600 underline"
+                <a x-show="draftUrl(detail)" :href="draftUrl(detail)" target="_blank" rel="noopener" class="inline-flex min-h-11 items-center text-stone-600 underline"
                     x-text="$t('Check and import in :name', { name: $store.sync.user.recipes.name })"></a>
-                <button x-show="!draftUrl(detail)" type="button" class="inline-flex items-center gap-2 text-stone-600 underline" :disabled="busy" @click="importIdea(detail)">
+                <button x-show="!draftUrl(detail)" type="button" class="inline-flex min-h-11 items-center gap-2 text-stone-600 underline" :disabled="busy" @click="importIdea(detail)">
                     <x-spinner x-show="busyKey === `idea:${detail.id}`" />
                     <span x-text="label(`idea:${detail.id}`, $t('Import into :name', { name: $store.sync.user.recipes.name }))"></span>
                 </button>
@@ -244,10 +261,10 @@
     </x-recipe-dialog>
 
     {{-- Add into a slot (or «Vorgemerkt»): free text, a bookmarked entry (moved), an earlier one (copied), an own recipe --}}
-    <dialog x-ref="addDialog" class="dialog dialog-centered" @close="adding = null">
+    <dialog x-ref="addDialog" class="dialog" @close="adding = null">
         <template x-if="adding">
             <div class="space-y-4">
-                <h2 class="text-lg font-semibold" x-text="adding.date ? `${dayLabel(adding.date)} · ${mealLabel(adding.meal)}` : $t('Bookmark')"></h2>
+                <x-dialog-header close="$refs.addDialog.close()" x-text="adding.date ? `${dayLabel(adding.date)} · ${mealLabel(adding.meal)}` : $t('Bookmark')" />
                 <form @submit.prevent="addText()" class="space-y-2">
                     <label class="block">
                         <span class="label" x-text="$t('Dish or text')"></span>
@@ -276,12 +293,17 @@
                 {{-- Own recipes of the recipe app by name (online, no AI) --}}
                 <section x-show="recipeApp?.connected" class="space-y-2">
                     <h3 class="label" x-text="$t('Own recipe from :name', { name: recipeApp?.name ?? '' })"></h3>
+                    {{-- Needs a connection: offline greyed out, a tap shows the tooltip (like the planner's search) --}}
                     <form @submit.prevent="searchOwn()" class="flex gap-2">
                         <input x-model="adding.query" class="field min-w-0 flex-1" :placeholder="$t('Recipe name')">
-                        <button class="button-secondary inline-flex items-center gap-2" :disabled="adding.searching || adding.query.trim().length < 2">
-                            <x-spinner x-show="adding.searching" />
-                            <span x-text="$t('Search')"></span>
-                        </button>
+                        <div class="relative flex shrink-0" data-offline-anchor>
+                            <x-offline-tip key="own" align="end" />
+                            <button class="button-secondary inline-flex items-center gap-2" :class="!$store.sync.online && 'opacity-50'" :aria-disabled="$store.sync.online ? null : 'true'"
+                                :disabled="adding.searching || ($store.sync.online && adding.query.trim().length < 2)">
+                                <x-spinner x-show="adding.searching" />
+                                <span x-text="$t('Search')"></span>
+                            </button>
+                        </div>
                     </form>
                     <p x-show="adding.searchError" class="text-sm text-red-700" x-text="adding.searchError"></p>
                     <ul x-show="adding.results.length" class="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200">
@@ -310,16 +332,16 @@
     </dialog>
 
     {{-- Onto a shopping list: the ingredients scaled to the persons (or the title), merge question like the planner --}}
-    <dialog x-ref="listDialog" class="dialog dialog-centered" @close="listing = null">
+    <dialog x-ref="listDialog" class="dialog" @close="listing = null">
         <template x-if="listing">
             <form class="space-y-4" @submit.prevent="addToList()">
-                <h2 class="text-lg font-semibold" x-text="$t('“:name” onto a list', { name: listing.title })"></h2>
+                <x-dialog-header close="$refs.listDialog.close()" x-text="$t('“:name” onto a list', { name: listing.title })" />
                 <p x-show="!listing.withIngredients" class="text-sm text-stone-600" x-text="$t('No ingredients saved: the name goes onto the list.')"></p>
                 <ul class="max-h-64 divide-y divide-stone-100 overflow-y-auto rounded-lg border border-stone-200">
                     <template x-for="(item, index) in listing.items" :key="index">
                         <li>
-                            <label class="flex cursor-pointer items-center gap-3 px-3 py-2">
-                                <input type="checkbox" class="accent-emerald-700" x-model="item.selected">
+                            <label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2">
+                                <input type="checkbox" class="size-5 shrink-0 accent-emerald-700" x-model="item.selected">
                                 <span class="min-w-0 flex-1 truncate" x-text="listItemText(item)"></span>
                             </label>
                         </li>

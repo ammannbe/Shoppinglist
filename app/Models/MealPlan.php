@@ -25,7 +25,7 @@ class MealPlan extends Model
     use Syncable;
 
     /** Name of the plan created on first use (translated on the client). */
-    public const DEFAULT_NAME = 'Wochenplan';
+    public const DEFAULT_NAME = 'Menüplan';
 
     /**
      * Tolerance after the end of a user's access (seconds): changes of the plan's entries up to then still

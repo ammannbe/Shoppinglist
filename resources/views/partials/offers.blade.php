@@ -26,11 +26,11 @@
         <div class="space-y-3">
             <input x-model="search" type="search" class="field w-full" autocomplete="off" :placeholder="$t('Search offers')" :aria-label="$t('Search offers')">
             <div x-show="stores.length > 1" class="flex flex-wrap gap-1.5" role="group" :aria-label="$t('Filter by shop')">
-                <button type="button" class="rounded-full border px-3 py-1 text-sm" :aria-pressed="!storeFilter.length"
+                <button type="button" class="min-h-11 rounded-full border px-3 py-1 text-sm" :aria-pressed="!storeFilter.length"
                     :class="storeFilter.length ? 'border-stone-300 bg-white' : 'border-emerald-700 bg-emerald-700 text-white'"
                     @click="storeFilter = []" x-text="$t('All shops')"></button>
                 <template x-for="store in stores" :key="store">
-                    <button type="button" class="max-w-40 truncate rounded-full border px-3 py-1 text-sm" :aria-pressed="storeFilter.includes(store)"
+                    <button type="button" class="min-h-11 max-w-40 truncate rounded-full border px-3 py-1 text-sm" :aria-pressed="storeFilter.includes(store)"
                         :class="storeFilter.includes(store) ? 'border-orange-600 bg-orange-600 text-white' : 'border-stone-300 bg-white'"
                         @click="toggleStore(store)" x-text="storeLabel(store)"></button>
                 </template>
@@ -41,7 +41,7 @@
     <p x-show="regionHint.length" x-cloak class="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <span x-text="$t('Offers of all regions are shown for :shops.', { shops: regionHint.join(', ') })"></span>
         <span x-text="$t('The week planner only uses the national ones until you choose your region.')"></span>
-        <a href="#/offer-settings" class="underline" x-text="$t('Choose your region')"></a>
+        <a href="#/offer-settings" class="touch-target underline" x-text="$t('Choose your region')"></a>
     </p>
 
     <p x-show="loaded && !shown.length" class="py-6 text-center text-stone-500" x-text="offers.length ? $t('No offers found.') : $t('No offers yet.')"></p>
@@ -56,7 +56,7 @@
                     {{-- Shop switched off in the settings: the planner leaves its offers out --}}
                     <span x-show="shopOff(group.store)" class="mt-1 inline-block rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600" x-text="$t('Switched off for the planner')"></span>
                 </span>
-                <button type="button" x-show="group.offers.some((offer) => offer.own)" class="inline-flex shrink-0 items-center gap-1.5 text-sm text-stone-500 underline"
+                <button type="button" x-show="group.offers.some((offer) => offer.own)" class="touch-target inline-flex shrink-0 items-center gap-1.5 text-sm text-stone-500 underline"
                     :disabled="busy" @click.prevent.stop="removeStore(group)">
                     <x-spinner x-show="busyKey === `store:${group.store}`" />
                     <span x-text="$t('Delete own')"></span>
@@ -73,7 +73,7 @@
                             <span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs">
                                 <span x-show="stateOf(offer) === 'excluded'" class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900" x-text="$t('Excluded')"></span>
                                 <span x-show="stateOf(offer) === 'other-region'" class="rounded-full bg-stone-100 px-2 py-0.5 text-stone-600" x-text="$t('Not used by the planner')"></span>
-                                <button type="button" class="text-stone-600 underline" @click="toggleExcluded(offer)"
+                                <button type="button" class="touch-target text-stone-600 underline" @click="toggleExcluded(offer)"
                                     :aria-label="(stateOf(offer) === 'excluded' ? $t('Include “:name” again', { name: offer.name }) : $t('Exclude “:name” from the planner', { name: offer.name }))"
                                     x-text="stateOf(offer) === 'excluded' ? $t('Include again') : $t('Exclude')"></button>
                             </span>

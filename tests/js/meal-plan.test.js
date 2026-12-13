@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    activePlan, addDays, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, groupEntries, inHistory,
+    activePlan, addDays, addTarget, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, inHistory,
     householdSize, isOpenEntry, linkKey, listAddedChanges, localDate, localOnly, movedWindow, normalizePersons, openEntryOf, personsDefault, plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, scheduleChanges, snapshotBytes,
     sortPlans, unscheduleChanges, weekStart, windowDays,
 } from '../../resources/js/meal-plan.js';
@@ -55,6 +55,19 @@ describe('groups of the Menüplan tab', () => {
         // Newest first; scheduled entries before this Monday and done ones count as history, nothing is written.
         expect(groups.history.map((each) => each.id)).toEqual(['done-today', 'last-week', 'done-old']);
         expect(groups.days.flatMap((day) => Object.values(day.meals).flat()).map((each) => each.id)).not.toContain('later');
+    });
+
+    it('folds the past days of the current week away and starts at today', () => {
+        const { past, shown, pastEntries } = foldPastDays(groupEntries(entries, { today }).days, today);
+        expect(past.map((day) => day.date)).toEqual(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11']);
+        expect(shown.map((day) => day.date)).toEqual([today, '2026-12-13']);
+        // Only the Thursday has an entry before today.
+        expect(pastEntries).toBe(1);
+        // Another week: all days, nothing folded.
+        const next = foldPastDays(groupEntries(entries, { today, start: '2026-12-14' }).days, today);
+        expect([next.past.length, next.shown.length, next.pastEntries]).toEqual([0, 7, 0]);
+        // Monday: nothing to fold.
+        expect(foldPastDays(groupEntries([], { today: '2026-12-07' }).days, '2026-12-07').past).toEqual([]);
     });
 
     it('can be browsed by whole weeks', () => {
@@ -253,5 +266,14 @@ describe('plans', () => {
         expect(activePlan(plans, 'b').id).toBe('b');
         expect(activePlan(plans, 'gone').id).toBe('a');
         expect(activePlan([], 'x')).toBe(null);
+    });
+});
+
+describe('addTarget', () => {
+    it('opens the planner for assistant users online, the add dialog offline and without the assistant', () => {
+        expect(addTarget(true, true)).toBe('planner');
+        expect(addTarget(true, false)).toBe('dialog');
+        expect(addTarget(false, true)).toBe('dialog');
+        expect(addTarget(false, false)).toBe('dialog');
     });
 });

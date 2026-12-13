@@ -26,7 +26,7 @@
 
     {{-- What the suggestions consider: the offers (all of the shops switched on, settings «Aktionen») and the Vorrat --}}
     <section class="space-y-2" aria-labelledby="planner-consider">
-        <h2 id="planner-consider" class="text-sm font-medium text-stone-600" x-text="$t('Consider')"></h2>
+        <h2 id="planner-consider" class="section-title" x-text="$t('Consider')"></h2>
         <div class="flex flex-wrap items-center gap-2">
             <button type="button" class="chip" :aria-pressed="use_offers ? 'true' : 'false'" @click="use_offers = !use_offers">
                 <span aria-hidden="true" x-text="use_offers ? '✓' : '○'"></span>
@@ -50,11 +50,11 @@
             </a>
         </div>
         <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            <a href="#/offer-settings" class="inline-flex min-h-9 items-center text-emerald-800 underline underline-offset-2" x-text="$t('Manage offers') + ' →'"></a>
+            <a href="#/offer-settings" class="inline-flex min-h-11 items-center text-emerald-800 underline underline-offset-2" x-text="$t('Manage offers') + ' →'"></a>
         </div>
         <p x-show="use_offers && needsRegion.length" class="text-sm text-amber-800">
             <span x-text="$t('Choose your region for :shops to get their regional offers.', { shops: needsRegion.map((tag) => storeLabel(tag)).join(', ') })"></span>
-            <a href="#/offer-settings" class="font-medium underline underline-offset-2" x-text="$t('Choose region')"></a>
+            <a href="#/offer-settings" class="touch-target font-medium underline underline-offset-2" x-text="$t('Choose region')"></a>
         </p>
     </section>
 
@@ -89,7 +89,10 @@
 
     {{-- Name search: recipes of the recipe app, and the typed name as own dish (the AI writes its ingredients) --}}
     <section x-show="searched && searched === query.trim()" class="scroll-mt-28 space-y-2 pt-4" aria-labelledby="planner-found" data-result="found">
-        <h2 id="planner-found" class="text-base font-semibold" x-text="$t('Search results')"></h2>
+        <h2 id="planner-found" class="section-title">
+            <span x-text="$t('Search results')"></span>
+            <span class="section-count" x-text="ownFound.length + 1"></span>
+        </h2>
         <ul class="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200 bg-white">
             <template x-for="recipe in ownFound" :key="recipe.key">
                 <li class="flex items-center gap-2 py-1.5 pl-3 pr-1.5">
@@ -116,7 +119,10 @@
 
     {{-- Suggestions under a heading: tap opens the details; «Auf Liste …» the plan sheet --}}
     <section x-show="suggestions.length" class="space-y-3 pt-4" aria-labelledby="planner-suggestions">
-        <h2 id="planner-suggestions" class="text-base font-semibold" x-text="$t('Suggestions')"></h2>
+        <h2 id="planner-suggestions" class="section-title">
+            <span x-text="$t('Suggestions')"></span>
+            <span class="section-count" x-text="suggestions.length"></span>
+        </h2>
         <template x-for="suggestion in suggestions" :key="suggestion.key">
             <div class="scroll-mt-28 rounded-lg border border-stone-200 bg-white p-4" :data-result="suggestion.key">
                 <button type="button" class="w-full min-w-0 space-y-1 text-left" @click="openDetail(suggestion)" :aria-label="$t('Show “:name”', { name: suggestion.name })">
@@ -140,6 +146,8 @@
         </template>
     </section>
     <p x-show="warning && suggestions.length" class="notice" x-text="warning"></p>
+    {{-- «Weitere suchen» used every page of the offers once (OfferSelection::page): it starts at the top again --}}
+    <p x-show="offersNotice && suggestions.length" class="notice" role="status" x-text="offersNotice"></p>
 
     {{-- The search at the end of the page, below the results (they appear above it, the button does not jump up):
          the field «Gericht oder Rezept (optional)» (empty = suggestions from offers, Vorrat and season; a name = the
@@ -177,26 +185,26 @@
         </div>
     </form>
 
-    {{-- Details of a suggestion or a found recipe (centered): onto a list, cancel, import an AI idea into the recipe app --}}
+    {{-- Details of a suggestion or a found recipe (centered): onto a list, close, import an AI idea into the recipe app --}}
     <x-recipe-dialog>
         <template x-if="detail.source === 'ai' && recipes?.connected">
             <span class="mr-auto">
-                <a x-show="detail.savedUrl || detail.draft_url" :href="detail.savedUrl || detail.draft_url" target="_blank" rel="noopener" class="button-secondary inline-flex" x-text="$t('Check and import in :name', { name: recipes.name })"></a>
+                <a x-show="detail.savedUrl || detail.draft_url" :href="detail.savedUrl || detail.draft_url" target="_blank" rel="noopener" class="button-secondary inline-flex items-center" x-text="$t('Check and import in :name', { name: recipes.name })"></a>
                 <button x-show="!detail.savedUrl && !detail.draft_url" type="button" class="button-secondary inline-flex items-center gap-2" :disabled="busy" @click="saveIdea(detail)">
                     <x-spinner x-show="busyKey === `idea:${detail.key}`" />
                     <span x-text="label(`idea:${detail.key}`, $t('Import into :name', { name: recipes.name }))"></span>
                 </button>
             </span>
         </template>
-        <button type="button" class="button-secondary ml-auto" @click="$refs.recipeDialog.close()" x-text="$t('Cancel')"></button>
-        <button type="button" class="button" @click="openSheet(detail)" x-text="$t('Onto list …')"></button>
+        <button type="button" class="button-secondary ml-auto" @click="$refs.recipeDialog.close()" x-text="$t('Close')"></button>
+        <button type="button" class="button max-sm:w-full" @click="openSheet(detail)" x-text="$t('Onto list …')"></button>
         <p x-show="error && errorKey === `idea:${detail.key}`" class="w-full rounded-lg bg-red-50 px-3 py-2 text-red-800" role="alert" x-text="error"></p>
     </x-recipe-dialog>
 
     {{-- Plan sheet (centered): persons (stepper; own recipes: the servings check confirms the base), ingredients (in the
          Vorrat: not ticked), list, merge question, and optionally a day + meal of the recipe week plan; «Nur vormerken»
          without a list --}}
-    <dialog x-ref="planSheet" class="dialog dialog-centered p-0" @close="sheet = null" aria-labelledby="plan-sheet-title">
+    <dialog x-ref="planSheet" class="dialog p-0" @close="sheet = null" aria-labelledby="plan-sheet-title">
         <template x-if="sheet">
             <form class="flex flex-col" @submit.prevent="sheetToList()">
                 <div class="sticky top-0 z-10 flex items-start gap-2 border-b border-stone-200 bg-white px-5 py-3">
