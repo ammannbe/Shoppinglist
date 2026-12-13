@@ -731,6 +731,7 @@
             <form @submit.prevent="submitShopProduct()" class="space-y-4">
                 <x-dialog-header close="closeShopProduct()" x-text="$t('Assign product')" />
                 <p class="flex items-center gap-2 font-mono text-sm text-stone-700"><x-barcode-icon class="size-4 shrink-0" /><span class="min-w-0 break-all" x-text="shopProduct.code.display"></span></p>
+                <x-code-suggestion state="shopProduct" changed="shopProductNameChanged()" />
                 <x-scan-product-fields state="shopProduct" changed="shopProductNameChanged()" guessed="shopCategoryGuessed()" prefix="shop-product-suggestions" />
                 <label class="flex min-h-11 items-center gap-3 text-sm">
                     <input type="checkbox" x-model="shopProduct.remember" class="size-5 accent-emerald-700" data-scan-product-remember>
@@ -784,6 +785,7 @@
                     <button type="button" class="icon-button text-stone-600" data-scan-assign @click="scanCode((result) => rescanAssign(result))"
                         :aria-label="$t('Scan the code again')" :title="$t('Scan the code again')"><x-scan-icon /></button>
                 </div>
+                <x-code-suggestion state="assigning" />
                 <label class="block">
                     <span class="label" x-text="$t('Product')"></span>
                     <span class="relative block" @click.outside="close()" x-data="suggestField({ source: 'product', get: () => assigning.name, set: (value) => assigning.name = value })">

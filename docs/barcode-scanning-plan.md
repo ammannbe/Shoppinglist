@@ -6,7 +6,13 @@ verbinden», the current shop chip and the ambiguity dialog «Welches Produkt?»
 keyboard-wedge scans; decisions and deviations in sections 4.5 and 4.6 below); **Phase 5 implemented** (2026-12-13,
 same branch: Inventur with a device session, «Gefunden / Neu / Fehlt», «Aufgebraucht» vs. «Aufgebraucht + Nachkaufen»
 per item and in bulk (decision 6), one undo for the whole apply, «Kamera aus» for keyboard-wedge scanners; decisions and
-deviations in section 4.7 below); phase 6 open. Benjamin decided questions 1–5 (see «Decisions» below), open: the Open Food Facts mapping details. Request (Benjamin):
+deviations in section 4.7 below); **Phase 6 implemented** (2026-12-13, same branch: Open Food Facts lookup of unknown
+codes (opt-in, through our server, cached), public standard product codes derived once from the Open Food Facts export
+(1 240 codes for 274 standard products, estimated precision 93–96 %, `docs/standard-product-codes-report.md`), the
+shop of in-store codes asked in the Vorrat/Inventur «Neues Produkt»; `prefix7` for weighed goods NOT done (TODO,
+section 3.6); details and deviations in section 3.9 (superseded), 3.10 and «Phase 6 notes» below). Benjamin decided
+questions 1–5 (see «Decisions» below); the Open Food Facts mapping details were decided with the data (section 3.9).
+Request (Benjamin):
 «Die App mit einem Barcode/QR-Code Scan ergänzen. Produkte erhalten 1..n Codes, diese können dann abgescannt werden
 (bspw. für neue Produkte in den Vorrat, Inventur, beim Einkauf etc. pp.). Ggf. müsste das noch mit dem Laden gekoppelt
 werden, falls die Codes sich überschneiden könnten.»
@@ -26,6 +32,7 @@ Code facts below come from `AGENTS.md` (sync architecture, products/shops, Vorra
    - Use the Open Food Facts data dump (daily export) for a one-time/rare import command (`products:import-codes --dry-run`), not per-product API calls (rate limits).
    - Do not sync the whole dataset to every device: ship a curated subset as public codes (like public products) and resolve the rest online on a scan miss.
    - Licence: ODbL (attribution and share-alike for the derived database): add attribution in the app and keep the imported dataset marked as OFF-derived.
+   - **Done in phase 6** (2026-12-13), see section 3.9: the CSV export (1.57 GB) instead of the API; mapped by OFF category tags (reviewed list per standard product) and, without one, by German product names, top 5 per standard product by Swiss popularity; a separate public collection `standardcodes` (not part of `productcodes`); the import command is `shoppinglist:standard-codes` (not `products:import-codes`); the online lookup on a miss is the opt-in of section 3.10.
 5. **Scan behaviour:** as in section 8, question 5 (shopping: unlisted product only added on tap; Inventur: missing items marked used up with undo; Vorrat: «+1» silent for piece units, ask for weight/volume).
 6. **Scan mode «aufgebraucht» vs. «nachkaufen» (Vorrat, Inventur):** the user must be able to choose what a scan or an inventory result does to an item that is gone: **«Aufgebraucht»** (only mark it used up) or **«Nachkaufen»** (mark it used up AND put it on a shopping list, like the existing «Nachkaufen» action; the list is the last restock list, otherwise ask, never created silently). Design: a mode switch at the top of the scan dialog (Einlagern | Aufbrauchen | Aufbrauchen + Nachkaufen, remembered on the device), and in the Inventur result a per-item and bulk choice for missing items (default «Aufgebraucht», one tap «Alle nachkaufen»). The same choice (a small «Nachkaufen?» offer with undo) is the candidate for ticking an item as used up by hand (planned separately, not part of this plan's phases).
 Phase 6 therefore becomes «shop coupling + Open Food Facts cache + standard codes import» (L).
@@ -69,7 +76,8 @@ Products get 1..n codes. Scanning a code finds the product and does the right th
 ### 1.3 Non-goals
 
 - No price tracking, no receipt scanning, no nutrition data, no product photos from external databases.
-- No central, curated code database shipped with the app (section 3.9); no sharing of codes beyond households.
+- ~~No central, curated code database shipped with the app (section 3.9)~~ superseded by decision 4 (phase 6: public
+  standard product codes derived from Open Food Facts, section 3.9); no sharing of the users' codes beyond households.
 - No automatic network lookup: Open Food Facts only on explicit opt-in (section 3.10), and never needed for the flows.
 - No scanning of payment, loyalty (Cumulus, Supercard) or coupon codes; no self-checkout integration.
 - No generating/printing codes (place stickers) in the phases below.
@@ -240,7 +248,7 @@ standard product ids are shared, so a name is the only key that means the same t
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid primary | client generated (UUID v7) |
-| `owner_id` | FK users, cascade on delete | always set (no public codes in v1, see 3.9) |
+| `owner_id` | FK users, cascade on delete | always set (public standard codes live in their own table `standard_product_codes`, phase 6, see 3.9) |
 | `kind` | string(8) | `gtin` / `other` |
 | `code` | string(255) | normalised (3.1) |
 | `format` | string(20) null | as read |
@@ -288,6 +296,9 @@ one from the start (every synced field in schema, resource document and push val
    household members.
 2. Rows without shop: own, then household members.
 3. Rows of other shops: used only when they all name the same product; otherwise ambiguous.
+4. (Phase 6) the public standard codes (`standardcodes`, section 3.9): only when tiers 1–3 have nothing; the result is
+   marked `standard` (the product dialog shows the code as «Standard · <brand>»). Assigning the code to any product
+   creates an own row, which wins from then on.
 
 Within the first tier that has results: one distinct `product_name` (`sameName`) → resolved; several → **ambiguous**
 (dialog 4.6: pick one; «Nur noch diese Zuordnung» deletes the user's own other rows of that code). Nothing → unknown.
@@ -320,6 +331,13 @@ Within the first tier that has results: one distinct `product_name` (`sameName`)
   when an in-store code of a shop was scanned before with the same first 7 digits. **Only after checking real
   Migros/Coop/Denner labels** (question 6); until then such codes resolve only when the exact code repeats (rare) and
   the flows fall back to «unknown → pick the product», which is still useful in the Vorrat.
+- **Phase 6 status: `prefix7` is NOT implemented (TODO, Benjamin has not decided, question 6).** The column, the push
+  validation (`ProductCode::MATCHES`) and the schema field exist; what is missing: the resolver tier for
+  `match = 'prefix7'`, the proposal after a second in-store code of the same shop with the same first 7 digits, and the
+  check of real Migros/Coop/Denner labels. Implemented instead (phase 6): the «Neues Produkt» dialog of the Vorrat and
+  the Inventur asks for the shop of an in-store code («Gilt: Überall | Nur bei <Laden>», preset with the shop last chosen
+  in a scan dialog, `shoppinglist.scan-store`, hint «Ladeninterner Code …» while «Überall» is chosen); before, such
+  codes were stored as «Überall» there (the shopping scan and the codes block had the choice already since phase 4/1).
 
 ### 3.7 Items vs. products: how a scan reaches an item
 
@@ -340,15 +358,43 @@ Within the first tier that has results: one distinct `product_name` (`sameName`)
 - Generic names vs. brands: many users will map several brands' codes to one generic name (three milk codes →
   «Milch»), which is exactly the 1..n model.
 
-### 3.9 A central code database?
+### 3.9 A central code database? (superseded by decision 4, implemented in phase 6)
 
-- Not in v1. A shared table of public codes (owner null, like standard products) would need a curated GTIN → generic
-  name mapping; importing Open Food Facts (ODbL, share-alike for derived databases) for Swiss products would give brand
-  names, not the app's generic names, and the mapping is guesswork. Crowd-sourcing users' codes into a public table
-  would leak what people buy unless anonymised and moderated.
-- Prepared for later: the resolver has a tier for public codes (after household codes), the table can get nullable
-  `owner_id` like products; a seeder from a reviewed CSV (`database/data/standard-codes.csv`) would mirror
-  `shoppinglist:standard-products`.
+~~Not in v1. A shared table of public codes (owner null, like standard products) would need a curated GTIN → generic
+name mapping; importing Open Food Facts … for Swiss products would give brand names, not the app's generic names, and
+the mapping is guesswork.~~ Benjamin wanted the standard products to have codes from the start (decision 4), so:
+
+- **Data**: `database/data/standard-product-codes.csv` (`code,standard_product_name,brand,source`, reviewed,
+  committed), built offline by `scripts/standard-product-codes.py` (Python standard library, `scripts/README.md`) from
+  the Open Food Facts CSV export of 2026-12-12 (1.57 GB gzip; the JSONL 14.1 GB and Parquet 7.9 GB exports were over the
+  4 GB limit), downloaded once, streamed, deleted afterwards. Swiss subset: 85 027 products (`en:switzerland`, valid
+  GTIN-13/8, no in-store code, a name). Mapping: OFF category tags per standard product (a reviewed list, checked
+  against the data; the most specific tag wins) and, without a category match, simple German product names with an
+  agreeing OFF category; exclusions for contradicting tags/words, prepared dishes, processed fresh produce, foreign
+  product families (meat in a muesli …) and names of other standard products; at most 5 codes per standard product,
+  the most popular in Switzerland first. Result: **1 240 codes for 274 of 552 standard products** (no codes for
+  household, personal care and most fresh produce, which mostly carry in-store codes). **Precision** by reading random
+  samples: 56/60 (93 %) before the last rule fixes, 48/50 (96 %, 95 % interval ≈ 87–99 %) on an independent sample
+  after them → about one wrong code in 20. Report: `docs/standard-product-codes-report.md`.
+- **Server**: table `standard_product_codes` (uuid, `code` unique GTIN-14, `product_name`, `brand`, `source`, sync
+  fields; public, no owner), filled by `shoppinglist:standard-codes {--dry-run} {--file=}` (idempotent; changed rows
+  get a new version, dropped ones are soft deleted so devices get the deletion; invalid GTINs, in-store codes and names
+  that are no standard product are skipped), called by the data migration `2026_12_13_110100_add_standard_product_codes`
+  (a changed CSV needs a new migration, like the standard products).
+- **Sync**: a separate public, pull-only collection `standardcodes` (`App\Sync\StandardCodeResource`, RxDB schema
+  version 0, `PULL_ONLY_COLLECTIONS` in `db/index.js`: no push handler). Why not rows of `productcodes`: those have
+  owner-based dedupe, limits, household tombstones and `pruneForeignCodes` (which would drop rows without owner), and
+  the checkpoint pull of one collection cannot union two tables; a separate collection leaves all of that untouched and
+  old cached clients simply do not know it. A push anyway gets the server documents back (unknown ids: a tombstone);
+  the fields are validated like any synced field (`SyncController::standardCodeRules`).
+- **Client**: the resolver's last tier (3.5); the product dialog lists the standard codes of the name read only as
+  «Standard · <brand>» after the own/household ones (not twice); the `#/products` search finds them; the Inventur's
+  «kein Code» rule counts only own and household codes (a standard product has a few brands' codes, the user's package
+  may have another one).
+- **Licence**: the CSV is a derived database of the Open Food Facts database (ODbL 1.0): it stays under the ODbL, the
+  `source` column marks every row (`openfoodfacts:category` / `openfoodfacts:name`), attribution in the settings
+  «Barcode-Scanner» («Daten: Open Food Facts (ODbL). Die Codes der Standardprodukte stammen ebenfalls von Open Food
+  Facts.») and in the report. No crowd-sourcing of users' codes (privacy).
 
 ### 3.10 Open Food Facts lookup (optional, opt-in)
 
@@ -369,6 +415,29 @@ Within the first tier that has results: one distinct `product_name` (`sameName`)
   the dialog and the setting. Offline: the line is not shown.
 - Category: the OFF name goes through the existing `categoryResolver` (keywords), not the OFF categories (different
   taxonomy).
+- **Implemented in phase 6** (`App\Http\Controllers\CodeLookupController`, `App\Models\CodeLookup`,
+  `resources/js/code-lookup.js`, `<x-code-suggestion>`): `GET /codes/lookup/{gtin}` (verified users, `throttle:30,1`,
+  route digits 8–14, then `Gtin::normalize`: wrong check digit, in-store and non-GTIN → 422), OFF
+  `/api/v2/product/<EAN-13/EAN-8>?fields=product_name,product_name_de,product_name_fr,product_name_it,generic_name_de,brands,quantity,categories_tags`,
+  User-Agent `Shoppinglist/1.0 (<services.openfoodfacts.contact>)` (env `OPENFOODFACTS_CONTACT`, default
+  `technik@narrenhaus.ch`), 5 s connect/total timeout, no retries. Cache `code_lookups` (gtin unique, status
+  found/not_found/unavailable, the asked fields as JSON, `fetched_at`, `expires_at`; found 30 days, not found 7 days,
+  unavailable (429, 5xx, timeout) 5 minutes; `model:prune` daily); a cached answer never calls OFF. Server-wide limiter
+  `services.openfoodfacts.per_minute` = 10 requests/min (key `openfoodfacts-lookup`); beyond it the answer is
+  «unavailable» and nothing is cached. The opt-in is a device/user setting, the server does not enforce it (throttled
+  per user). Answer `{ code, status, source, license, url?, suggestion?: { name, label, product_name, brand, quantity } }`:
+  name by the user's locale (de: `product_name_de`, `generic_name_de`, then the main name, fr, it; en: the main name
+  first), the quantity appended unless the name has it («Vollmilch UHT 1 l»), the first brand only in `label`
+  («Vollmilch UHT 1 l (Valflora)»); a found product without any name counts as not found.
+- Client: the «Neues Produkt» dialogs of the Vorrat («Einlagern», «Produkt zuordnen» of «Aufbrauchen»), the Inventur
+  and the shopping scan («Produkt zuordnen») and the «Code zuweisen» dialog of keyboard-wedge scans start the lookup
+  when they open for an unknown code (`suggestCode` in `product-codes-area.js`: setting on, online, logged in, GTIN, no
+  in-store code) and show «Vorschlag: <label> [Übernehmen]» + «Daten: Open Food Facts (ODbL)» when the answer arrives
+  (only while the same dialog is open; offline the line is hidden). «Übernehmen» fills the name field (then
+  «Übernommen»), the category is guessed by `categoryOf`; nothing is created without «Hinzufügen»/«Zuordnen». One
+  request per code and page session (`createCodeLookup`, «unavailable» and errors are asked again later); after the
+  assignment the code resolves locally.
+
 
 ## 4. UX flows (wireframes at 390 px)
 
@@ -499,7 +568,7 @@ decisions and deviations:
 - Several products with the code: the same dialog showed them as chips («Welches Produkt?»); replaced in phase 4 by the
   ambiguity dialog (4.6).
 - Undo of a «neu …» row removes the item; an assigned code stays (it is still right). No separate low «unknown» beep.
-- Open Food Facts: the dialog has the hook (`scanProduct.suggestion`) for phase 6, no lookup yet.
+- Open Food Facts: the dialog has the hook (`scanProduct.suggestion`) for phase 6 — filled since phase 6 (3.10).
 
 ### 4.5 Shopping: «Einkauf»
 
@@ -645,6 +714,13 @@ auto / list of cameras, `shoppinglist.scan-camera`), «Unbekannte Codes bei Open
 with the privacy text), hint «Bluetooth-/USB-Scanner funktionieren wie eine Tastatur» and a link to the codes
 («Produkte» page filter «Mit Code»).
 
+As implemented (phases 2 and 6): the fieldset «Barcode-Scanner» has «USB- und Bluetooth-Scanner» (`scan_wedge`),
+«Ton beim Scannen» (`scan_sound`, vibration follows the device), «Unbekannte Codes bei Open Food Facts nachschlagen»
+(`preferences.code_lookup`, default off, per user, synced like the other preferences, explanation «Schlägt für einen
+Code, den die App noch nicht kennt, einen Namen vor. Es wird nur der Code von unserem Server gesendet.») and the
+attribution «Daten: Open Food Facts (ODbL). Die Codes der Standardprodukte stammen ebenfalls von Open Food Facts.» with
+links. No camera choice or codes link in the settings (the scan dialog switches cameras).
+
 ## 5. Sync, offline, security, privacy
 
 - Sync: one new collection (3.3); conflicts by `version` like the catalog; dedupe on the server (3.3); household
@@ -660,7 +736,9 @@ with the privacy text), hint «Bluetooth-/USB-Scanner funktionieren wie eine Tas
   every field, own rows only, limits per user; the lookup endpoint takes only digits with a valid check digit (no SSRF
   surface: fixed host, path built from the validated GTIN).
 - Privacy: codes visible to household members only (3.4); OFF lookup opt-in, server-side, only the GTIN (3.10);
-  nothing about scans is logged server side beyond the normal sync.
+  nothing about scans is logged server side beyond the normal sync. Phase 6: the lookup cache `code_lookups` stores
+  GTINs and OFF's answers only, without user ids (a cached code does not tell who asked); the standard codes are the same
+  for everybody and pulled by every device (they reveal nothing about a user); no user's codes are made public.
 
 ## 6. Accessibility, performance, tests
 
@@ -698,10 +776,26 @@ with the privacy text), hint «Bluetooth-/USB-Scanner funktionieren wie eine Tas
 | 3 | Vorrat: continuous scan, «Einlagern»/«Aufbrauchen», «Neues Produkt», undo, entry points | M (3–4 d) | Yes — **implemented 2026-12-13** |
 | 4 | Shopping: «Einkauf», counters, not on the list, «Mit offenem Eintrag verbinden», ambiguity dialog, current shop chip | M (3–4 d) | Yes — **implemented 2026-12-13** |
 | 5 | Inventur: session, diff, apply with undo, «kein Code» handling | L (5–7 d) | Yes, after 3 — **implemented 2026-12-13** |
-| 6 | Shop coupling refinements (in-store prompts, `prefix7` for weighed goods after checking real labels) + Open Food Facts opt-in lookup (endpoint, cache, setting, attribution) | M (4–5 d) | Two independent parts |
+| 6 | Shop coupling refinements (in-store prompts, `prefix7` for weighed goods after checking real labels) + Open Food Facts opt-in lookup (endpoint, cache, setting, attribution) + standard product codes from Open Food Facts (decision 4) | L | Independent parts — **implemented 2026-12-13** except `prefix7` (TODO, 3.6) |
 
 Total ≈ 23–30 developer days. Order: 1 → 2 → 3 → 4 → 5; 6 any time after 3. Playwright setup (if OK) ≈ 1 d in phase 2.
 Every phase: `AGENTS.md` section «Barcode scanning», translations `lang/de_CH.json`, tests above.
+
+### Phase 6 notes (2026-12-13)
+
+- Lookup (3.10), standard codes (3.9), in-store shop in the Vorrat/Inventur «Neues Produkt» (3.6) as described there.
+- Tests: `CodeLookupTest` (validation, verified users, per-user throttle without opt-in enforcement, cache hit/miss,
+  not found 7 days, 404/status 0/nameless, 503/429/timeout 5 minutes and asked again, server-wide limit of 10/min not
+  cached, User-Agent and only the GTIN, locale pick, prune), `StandardCodesTest` (migration imports the reviewed CSV
+  without skipped rows, importer idempotent/dry run/invalid rows/update/delete/restore with versions, pull for every
+  user incl. tombstones, pushes refused, older clients: `productcodes` unchanged, preferences without `code_lookup`),
+  Vitest `code-lookup.test.js`, `code-resolver.test.js` (standard tier last), `product-codes.test.js`
+  (`standardCodeRows`, search), `product-codes-area.test.js` (scan lookup, dialog rows, Inventur rule, `suggestCode`),
+  `db-replication.test.js` (pull only), `schemas.test.js`, `prefs.test.js`, `pantry-scan.test.js` (`inStoreShop`),
+  Python `scripts/tests` (extract, mapping rules, top 5, brands), e2e `tests/e2e/barcode-lookup.mjs`
+  (`npm run test:e2e:lookup`: lookup intercepted in the browser).
+- Open: `prefix7` (question 6), real-device checks (phase 2 list), a periodic refresh of the standard codes (rerun the
+  script, new migration) and Benjamin's review of the report (borderline mappings, unmatched standard products).
 
 ## 8. Open questions for Benjamin (with recommended defaults)
 

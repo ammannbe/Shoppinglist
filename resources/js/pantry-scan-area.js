@@ -1,13 +1,14 @@
 import Alpine from 'alpinejs';
-import { displayCode } from './barcodes.js';
+import { displayCode, isInStore, normalizeCode } from './barcodes.js';
 import { sameName, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import { pantryLists } from './pantry.js';
-import { PANTRY_SCAN_EVENT, scanLookup } from './product-codes-area.js';
+import { PANTRY_SCAN_EVENT, scanLookup, suggestCode } from './product-codes-area.js';
 import { openScanner, pauseScanner, resumeScanner, scannerOpen } from './scanner/scan-dialog.js';
 import {
-    changesData, decideStock, decideUse, dialogAmount, MODE_KEY, MODES, rowText, scanMode, scanPlace, stepUp, stockFromDialog,
+    changesData, decideStock, decideUse, dialogAmount, inStoreShop, MODE_KEY, MODES, rowText, scanMode, scanPlace, stepUp, stockFromDialog,
 } from './scanner/pantry-scan.js';
+import { SCAN_STORE_KEY } from './scanner/shopping-scan.js';
 
 // Vorrat scan (docs/barcode-scanning-plan.md 4.1, 4.4, decision 6; phase 3). Mixin of `pantryArea` (pantry-area.js,
 // methods and plain state only: a spread mixin would evaluate getters). Entry points: the scan button next to the
@@ -64,8 +65,9 @@ async function until(condition, timeout = 1000) {
  * @param {(item: object) => string} options.amountText «3 Stk.»
  * @param {(request: { lookup: object }) => Promise<{ name: string }|null>} [options.chooseProduct] «Welches Produkt?»
  *        for a code several products have (product-codes-area.js chooseScanProduct)
+ * @param {() => string[]} [options.storeTags] tags of the choosable shops (an in-store code is bound to one)
  */
-export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, products, addCode, setCategory, categoryOf, amountText, chooseProduct = async () => null }) {
+export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, products, addCode, setCategory, categoryOf, amountText, chooseProduct = async () => null, storeTags = () => [] }) {
     let queue = Promise.resolve();
 
     return {
@@ -315,8 +317,13 @@ export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItem
          */
         openScanProduct({ purpose, code, known, name = '', fixedName = false, separate = false, amount = 1, unit = '', placeId = null }) {
             pauseScanner();
+            const normalized = normalizeCode(code.raw, code.format ?? null);
+            const inStore = normalized?.kind === 'gtin' && isInStore(normalized.code);
             this.scanProduct = {
                 purpose, code, known, name, fixedName, separate, amount, unit,
+                // In-store code (phase 6, plan 3.6): the shop it is remembered for, '' = everywhere (asked in the dialog).
+                inStore,
+                store: inStoreShop(normalized, inStore, stored(SCAN_STORE_KEY), storeTags()),
                 category: categoryOf(name),
                 categoryTouched: false,
                 placeId: placeId ?? this.scanTarget() ?? '',
@@ -324,9 +331,10 @@ export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItem
                 error: '',
                 submitted: false,
                 mode: this.currentScanMode(),
-                // Phase 6: an Open Food Facts suggestion (opt-in, online) goes here ({ name, source }), see the dialog.
+                // Open Food Facts suggestion (phase 6, opt-in, online, unknown GTINs only): code-lookup.js, <x-code-suggestion>.
                 suggestion: null,
             };
+            if (!known) suggestCode(this.scanProduct, code, () => this.scanProduct);
             this.$nextTick(() => {
                 this.$refs.scanProductDialog?.showModal();
                 if (!fixedName) requestAnimationFrame(() => this.$refs.scanProductDialog?.querySelector('[data-scan-product-name]')?.focus());
@@ -379,8 +387,11 @@ export function pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItem
                 product.error = this.$t('Choose a place.');
                 return;
             }
+            // The shop of an in-store code is remembered for the next scan dialogs (like the shop chip of «Einkauf»).
+            if (product.inStore && product.store) store(SCAN_STORE_KEY, product.store);
             if (product.remember && this.scanCanRemember()) {
-                const error = await addCode(name, product.code.raw, null, product.code.format);
+                const shop = product.inStore ? (product.store || null) : null;
+                const error = await addCode(name, product.code.raw, shop, product.code.format);
                 if (error) {
                     product.error = error;
                     return;

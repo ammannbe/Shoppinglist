@@ -8,6 +8,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\AnnouncementUnsubscribeController;
 use App\Http\Controllers\Auth\OidcController;
+use App\Http\Controllers\CodeLookupController;
 use App\Http\Controllers\HouseholdController;
 use App\Http\Controllers\HouseholdInvitationController;
 use App\Http\Controllers\HouseholdMemberController;
@@ -125,6 +126,10 @@ Route::middleware('auth')->group(function () {
     Route::middleware('verified')->group(function () {
         Route::get('sync/{collection}/pull', [SyncController::class, 'pull'])->name('sync.pull');
         Route::post('sync/{collection}/push', [SyncController::class, 'push'])->name('sync.push');
+
+        // Open Food Facts suggestion for an unknown barcode (opt-in on the device, only the GTIN leaves the server).
+        Route::get('codes/lookup/{gtin}', [CodeLookupController::class, 'show'])->where('gtin', '[0-9]{8,14}')
+            ->middleware('throttle:30,1')->name('codes.lookup');
 
         Route::get('images/{image}/{size?}', [ImageController::class, 'show'])->whereIn('size', ['thumb'])->name('images.show');
         Route::post('products/{product}/image', [ImageController::class, 'store'])->name('products.image.store');

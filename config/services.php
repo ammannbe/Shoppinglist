@@ -48,6 +48,16 @@ return [
         'client_secret' => env('RECIPES_CLIENT_SECRET'),
     ],
 
+    // Open Food Facts lookup of unknown barcodes (App\Http\Controllers\CodeLookupController, opt-in per user): only the
+    // GTIN is sent, from our server, with the custom User-Agent OFF requires (`Shoppinglist/1.0 (<contact>)`).
+    'openfoodfacts' => [
+        'url' => rtrim((string) env('OPENFOODFACTS_URL', 'https://world.openfoodfacts.org'), '/'),
+        'contact' => env('OPENFOODFACTS_CONTACT', 'technik@narrenhaus.ch'),
+        'timeout' => 5,
+        // Requests per minute to OFF for the whole server (all users share its IP; OFF allows 15 product reads/min).
+        'per_minute' => 10,
+    ],
+
     // Optional OpenID Connect login (see config/login.php).
     'oidc' => [
         'base_url' => env('AUTH_OIDC_ISSUER'),

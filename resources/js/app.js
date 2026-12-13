@@ -114,7 +114,7 @@ Alpine.store('sync', {
     },
 });
 // `loaded`: the lists of the local database arrived once (the lists and Vorrat tabs then open the remembered view).
-Alpine.store('data', { loaded: false, lists: [], items: [], products: [], units: [], stores: [], mealplans: [], mealentries: [], productcodes: [] });
+Alpine.store('data', { loaded: false, lists: [], items: [], products: [], units: [], stores: [], mealplans: [], mealentries: [], productcodes: [], standardcodes: [] });
 // Active recipe week plan (device only, meal-plan-store.js).
 Alpine.store('menu', createMenuStore());
 Alpine.store('undo', createUndoStore());
@@ -488,8 +488,10 @@ Alpine.data('shoppinglist', () => ({
             entries = [...DEFAULT_UNITS.map((name) => ({ id: `default:${name}`, name, is_public: true })), ...entries];
         }
 
-        // Products also by their codes (4+ digits of a GTIN, or the exact text of another code).
-        const coded = collection === 'products' ? namesWithCode(Alpine.store('data').productcodes, this.catalogSearch) : null;
+        // Products also by their codes (4+ digits of a GTIN, or the exact text of another code), standard codes included.
+        const coded = collection === 'products'
+            ? namesWithCode([...Alpine.store('data').productcodes, ...Alpine.store('data').standardcodes.map((row) => ({ ...row, kind: 'gtin' }))], this.catalogSearch)
+            : null;
 
         return entries
             .filter((entry) => !search || normalizeName(entry.name).includes(search) || normalizeName(entry.code).startsWith(search)
@@ -1872,6 +1874,8 @@ async function boot() {
     db.mealplans.find({ sort: [{ name: 'asc' }] }).$.subscribe((docs) => { data.mealplans = docs.map((doc) => doc.toJSON()); });
     db.mealentries.find({ sort: [{ id: 'asc' }] }).$.subscribe((docs) => { data.mealentries = docs.map((doc) => doc.toJSON()); });
     db.productcodes.find({ sort: [{ id: 'asc' }] }).$.subscribe((docs) => { data.productcodes = docs.map((doc) => doc.toJSON()); });
+    // Public standard codes (read only, ~1 300 rows): frozen, so Alpine does not wrap every row in a proxy.
+    db.standardcodes.find({ sort: [{ id: 'asc' }] }).$.subscribe((docs) => { data.standardcodes = Object.freeze(docs.map((doc) => Object.freeze(doc.toJSON()))); });
     setMealPlanDatabase(db);
     setCodesDatabase(db);
 

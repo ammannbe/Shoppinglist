@@ -2,8 +2,10 @@
 // on the synced `productcodes` (own codes and the ones of the household members).
 //
 // Order (`resolveCode`): 1. codes bound to the current shop, 2. codes without shop, 3. codes of other shops (only
-// when they all name the same product). Within the first tier with codes the user's own win; one product name
-// (sameName) → found, several → ambiguous (the user picks). Nothing → unknown.
+// when they all name the same product), 4. (phase 6) the public standard codes (`standardcodes`, GTINs of the
+// standard products derived from Open Food Facts), only when the user and the household have no code for it. Within
+// the first tier with codes the user's own win; one product name (sameName) → found, several → ambiguous (the user
+// picks). Nothing → unknown. A result of tier 4 has `standard: true` (and the brand in its option).
 
 import { normalizeCode } from './barcodes.js';
 import { sameName } from './helpers.js';
@@ -20,13 +22,34 @@ export function codesIndex(codes) {
     return index;
 }
 
+/**
+ * Public standard codes (synced collection `standardcodes`: { id, code, product_name, brand }) in the shape of the
+ * product codes, by code: the last tier of the resolver.
+ */
+export function standardCodesIndex(standardCodes) {
+    const index = new Map();
+    for (const row of standardCodes ?? []) {
+        if (row._deleted || !row.code || !row.product_name) continue;
+        if (!index.has(row.code)) index.set(row.code, []);
+        index.get(row.code).push({
+            id: row.id, kind: 'gtin', code: row.code, format: null, product_name: row.product_name, store: null, match: null,
+            is_own: false, owner_email: null, standard: true, brand: row.brand ?? null,
+        });
+    }
+
+    return index;
+}
+
 /** Product names of the codes, own ones first, each name once (sameName). */
 function options(rows) {
     const sorted = [...rows].sort((a, b) => Number(Boolean(b.is_own)) - Number(Boolean(a.is_own)));
     const result = [];
     for (const row of sorted) {
         if (result.some((option) => sameName(option.name, row.product_name))) continue;
-        result.push({ name: row.product_name, own: Boolean(row.is_own), store: row.store ?? null, owner_email: row.owner_email ?? null, id: row.id });
+        result.push({
+            name: row.product_name, own: Boolean(row.is_own), store: row.store ?? null, owner_email: row.owner_email ?? null, id: row.id,
+            ...(row.standard ? { standard: true, brand: row.brand ?? null } : {}),
+        });
     }
 
     return result;
@@ -47,9 +70,10 @@ function decide(code, rows, { ownFirst = true } = {}) {
  * @param {Map<string, object[]>} [context.index] codesIndex of the codes (or `codes`)
  * @param {object[]} [context.codes]
  * @param {string|null} [context.store] tag of the current shop
- * @returns {{ status: 'found'|'ambiguous'|'unknown', code: string, name: string|null, options: object[] }}
+ * @param {Map<string, object[]>} [context.standard] standardCodesIndex of the public standard codes (last tier)
+ * @returns {{ status: 'found'|'ambiguous'|'unknown', code: string, name: string|null, options: object[], standard?: boolean }}
  */
-export function resolveCode(code, { index = null, codes = [], store = null } = {}) {
+export function resolveCode(code, { index = null, codes = [], store = null, standard = null } = {}) {
     const rows = (index ?? codesIndex(codes)).get(code) ?? [];
     const here = (row) => Boolean(store && row.store && sameName(row.store, store));
     const tiers = [rows.filter(here), rows.filter((row) => !row.store)];
@@ -58,6 +82,8 @@ export function resolveCode(code, { index = null, codes = [], store = null } = {
     }
     const elsewhere = rows.filter((row) => row.store && !here(row));
     if (elsewhere.length) return decide(code, elsewhere, { ownFirst: false });
+    const standardRows = standard?.get(code) ?? [];
+    if (standardRows.length) return { ...decide(code, standardRows, { ownFirst: false }), standard: true };
 
     return { status: 'unknown', code, name: null, options: [] };
 }
@@ -69,10 +95,10 @@ export function resolveCode(code, { index = null, codes = [], store = null } = {
  * @returns {null|{ normalized: object, status: string, name: string|null, options: object[], product: object|null, items: object[] }}
  *          null when the value is no storable code (wrong check digit)
  */
-export function resolveScan(raw, { codes = [], index = null, products = [], items = [], store = null, format = null } = {}) {
+export function resolveScan(raw, { codes = [], index = null, standard = null, products = [], items = [], store = null, format = null } = {}) {
     const normalized = normalizeCode(raw, format);
     if (!normalized) return null;
-    const result = resolveCode(normalized.code, { index, codes, store });
+    const result = resolveCode(normalized.code, { index, codes, store, standard: normalized.kind === 'gtin' ? standard : null });
     const product = result.name
         ? (products.find((each) => !each.is_public && sameName(each.name, result.name)) ?? products.find((each) => sameName(each.name, result.name)) ?? null)
         : null;

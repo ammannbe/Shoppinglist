@@ -23,6 +23,20 @@ export function codeRows(codes, name) {
         .sort((a, b) => Number(b.own) - Number(a.own) || a.display.localeCompare(b.display));
 }
 
+/**
+ * Public standard codes (`standardcodes`, phase 6) of a product name for the product dialog: read only rows
+ * («Standard» with the brand), sorted by the shown code.
+ */
+export function standardCodeRows(standardCodes, name) {
+    return (standardCodes ?? [])
+        .filter((row) => !row._deleted && row.code && sameName(row.product_name, name))
+        .map((row) => ({
+            id: row.id, own: false, standard: true, brand: row.brand ?? null, kind: 'gtin', code: row.code,
+            display: displayCode(row.code, null), format: formatLabel(row.code, null), store: null, inStore: false, owner_email: null,
+        }))
+        .sort((a, b) => a.display.localeCompare(b.display));
+}
+
 /** Number of codes per product name (normalised), for the badge in #/products. */
 export function codeCounts(codes) {
     const counts = new Map();

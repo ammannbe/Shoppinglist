@@ -113,8 +113,10 @@
         </div>
     </fieldset>
 
-    {{-- «Barcode-Scanner»: keyboard-wedge scanners (scanner/wedge.js, on by default; off as an escape hatch) and the
-         beep of the camera scanner (scanner/scan-dialog.js, `scan_sound`, on by default) --}}
+    {{-- «Barcode-Scanner»: keyboard-wedge scanners (scanner/wedge.js, on by default; off as an escape hatch), the
+         beep of the camera scanner (scanner/scan-dialog.js, `scan_sound`, on by default), the Open Food Facts lookup of
+         unknown codes (code-lookup.js, `code_lookup`, opt-in, off by default) and the ODbL attribution of the lookup and
+         of the standard product codes (database/data/standard-product-codes.csv) --}}
     <fieldset data-settings-scanner>
         <legend class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Barcode scanner')"></legend>
         <div class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
@@ -132,6 +134,19 @@
                     <span class="block text-sm text-stone-500" x-text="$t('A short beep when the camera has read a code. Phones that can vibrate also vibrate briefly.')"></span>
                 </span>
             </label>
+            <label class="flex cursor-pointer items-start gap-3 p-4 hover:bg-stone-50">
+                <input type="checkbox" class="mt-1 size-4 accent-emerald-700" :checked="$store.prefs.code_lookup === true" @change="$store.prefs.set('code_lookup', $event.target.checked)" data-code-lookup>
+                <span>
+                    <span class="block" x-text="$t('Look up unknown codes at Open Food Facts')"></span>
+                    <span class="block text-sm text-stone-500" x-text="$t('Suggests a name for a code the app does not know yet. Only the code is sent, from our server.')"></span>
+                </span>
+            </label>
+            <p class="p-4 text-sm text-stone-500" data-off-attribution>
+                <span x-text="$t('Data:')"></span>
+                <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener noreferrer" class="touch-target underline">Open Food Facts</a>
+                (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer" class="touch-target underline">ODbL</a>).
+                <span x-text="$t('The codes of the standard products also come from Open Food Facts.')"></span>
+            </p>
         </div>
     </fieldset>
 

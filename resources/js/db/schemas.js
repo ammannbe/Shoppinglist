@@ -200,6 +200,27 @@ export const productcodes = {
     indexes: ['code'],
 };
 
+// Public standard product codes (app/Sync/StandardCodeResource.php, phase 6): GTINs of the Swiss market mapped to the
+// NAME of a standard product, derived from Open Food Facts (ODbL, `source`). Pull only, read only on the device (no
+// push handler; a push would get the server document back). The last tier of the code resolver.
+export const standardcodes = {
+    version: 0,
+    primaryKey: 'id',
+    type: 'object',
+    properties: {
+        id: uuid,
+        // GTIN, 14 digits (barcodes.js normalizeCode)
+        code: { type: 'string', maxLength: 14 },
+        product_name: { type: 'string', maxLength: 255 },
+        brand: { type: ['string', 'null'], default: null },
+        // e.g. openfoodfacts:category
+        source: { type: ['string', 'null'], default: null },
+        ...syncFields,
+    },
+    required: ['id', 'code', 'product_name'],
+    indexes: ['code'],
+};
+
 // Schema migrations of the local documents, keyed by collection and schema version.
 export const migrations = {
     lists: {
