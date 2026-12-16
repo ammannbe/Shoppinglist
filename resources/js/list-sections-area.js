@@ -89,12 +89,14 @@ export function listSectionsState({ itemsOf, units, addItem, updateItem, removeI
  *
  * @param {object} options as listSectionsState, plus
  * @param {() => object[]} options.lists shopping lists in the order shown
+ * @param {() => boolean} [options.shown] whether «Alle Listen» is the current view
  */
-export function allLists({ lists, ...options }) {
+export function allLists({ lists, shown = () => true, ...options }) {
     return {
         ...listSectionsState(options),
         get sections() {
-            return this.sectionsOf(lists());
+            // A hidden view builds no rows (app start).
+            return shown() ? this.sectionsOf(lists()) : [];
         },
         get sectionEntries() {
             return lists().length;

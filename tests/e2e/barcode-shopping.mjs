@@ -97,6 +97,8 @@ const itemDone = (page, name) => page.evaluate((wanted) => {
 /** Waits (up to 3 s, the RxDB subscription updates the page asynchronously) until the item is done/open; its state. */
 async function doneState(page, name, wanted) {
     const reached = await page.waitForFunction(([label, state]) => {
+        // Done rows only exist while «Erledigt (n)» is expanded.
+        if (state) [...document.querySelectorAll('main button')].find((button) => button.offsetParent && /^Erledigt \(\d+\) ▸/.test(button.textContent.trim()))?.click();
         const boxes = [...document.querySelectorAll('main [role=checkbox]')].filter((box) => (box.getAttribute('aria-label') ?? '').includes(label));
         return boxes.length > 0 && boxes.every((box) => box.getAttribute('aria-checked') === String(state));
     }, [name, wanted], { timeout: 3000 }).then(() => true).catch(() => false);
