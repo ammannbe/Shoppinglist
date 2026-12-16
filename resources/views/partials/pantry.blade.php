@@ -22,6 +22,7 @@
     removeItems: (ids) => removeItems(ids), createList: (name, kind) => insertList(name, kind),
     getItem: (id) => findItem(id), removeList: (id, removed) => removeUnusedList(id, removed),
     view: () => (route.view === 'pantry' ? route.id : null),
+    shown: () => route.view === 'pantry',
     scan: { products: () => $store.data.products, addCode: (name, raw, store, format) => addProductCode(name, raw, store, format),
         setCategory: (name, category) => setProductCategory(name, category), categoryOf: (name) => categoryOf(name), amountText: (item) => amount(item),
         chooseProduct: (request) => chooseScanProduct(request), storeTags: () => codeStoreOptions().map((option) => option.tag) } })">

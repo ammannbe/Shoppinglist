@@ -134,7 +134,7 @@
              shared and deleted in «Listen verwalten» (#/lists/manage). --}}
         <section x-show="route.view === 'lists' && $store.data.loaded"
             x-data="allLists({
-                lists: () => shownLists, itemsOf: (id) => itemsOf(id), units: () => unitNames,
+                lists: () => shownLists, itemsOf: (id) => itemsOf(id), units: () => unitNames, shown: () => route.view === 'lists',
                 addItem: (listId, fields) => insertItemInto(listId, fields), updateItem: (id, patch) => patchItem(id, patch),
                 removeItems: (ids) => removeItems(ids) })">
             <x-list-sections kind="lists" />
@@ -145,11 +145,12 @@
         {{-- One shopping list (#/list/<id>, chosen in the switcher; its «…» there: rename, share, delete or leave). A list
              unknown on this device (not synced yet) waits for the sync, then the switcher falls back to «Alle Listen». --}}
         <section x-show="route.view === 'list' && $store.data.loaded">
-            <template x-if="!list">
+            <template x-if="!list && route.view === 'list'">
                 <p class="py-8 text-center text-stone-500" x-text="$t('This list does not exist (anymore).')"></p>
             </template>
 
-            <template x-if="list">
+            {{-- Only built while shown: a place (#/pantry/<id>) sets `list` too --}}
+            <template x-if="list && route.view === 'list'">
                 <div>
                     <form @submit.prevent="addItem()" class="mb-4 flex gap-2">
                         {{-- Shop of the new items (native picker on top of the badge), kept until changed --}}
@@ -238,13 +239,15 @@
                                 x-text="`${inPantry ? $t('Used up') : $t('Done')} (${doneItems.length}) ${showDone ? '▾' : '▸'}`"></button>
                             <button type="button" class="min-h-11 text-sm text-stone-600 underline" @click="clearDone()" x-text="inPantry ? $t('Clear used up') : $t('Clear done')"></button>
                         </div>
-                        <ul x-show="showDone" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
-                            <template x-for="item in doneItems" :key="item.id">
-                                <x-swipe-row actions="itemActions(item)" class="text-stone-400">
-                                    <x-item-row done />
-                                </x-swipe-row>
-                            </template>
-                        </ul>
+                        <template x-if="showDone">
+                            <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
+                                <template x-for="item in doneItems" :key="item.id">
+                                    <x-swipe-row actions="itemActions(item)" class="text-stone-400">
+                                        <x-item-row done />
+                                    </x-swipe-row>
+                                </template>
+                            </ul>
+                        </template>
                     </div>
                 </div>
             </template>

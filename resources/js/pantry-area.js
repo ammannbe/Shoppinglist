@@ -67,7 +67,7 @@ function plain(entries) {
  *        setCategory, categoryOf, amountText
  */
 export function pantryArea({
-    lists, itemsOf, units, addItem, updateItem, removeItems, createList, getItem = async () => null, removeList = async () => {}, view = () => null, scan = {},
+    lists, itemsOf, units, addItem, updateItem, removeItems, createList, getItem = async () => null, removeList = async () => {}, view = () => null, shown = () => true, scan = {},
 }) {
     // Resolves the restock list asked for by a scan (askRestockList): the id, '' for a new list, null when closed.
     let restockResolve = null;
@@ -142,6 +142,8 @@ export function pantryArea({
         },
         /** Sections: every place in «Alle Orte» (filtered by the search), the shown place alone in its view. */
         get sections() {
+            // A hidden view builds no rows (app start).
+            if (!shown()) return [];
             if (view()) return this.shownPlace ? this.sectionsOf([this.shownPlace]) : [];
 
             return this.sectionsOf(this.places);

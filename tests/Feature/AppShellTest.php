@@ -73,4 +73,20 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('@row-move="moveRow(\'lists\', $event.detail, manageEntries)"', $html);
         $this->assertStringNotContainsString('verwalten …', $html);
     }
+
+    public function test_hidden_views_and_collapsed_done_items_are_not_built_at_the_start(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // Done (used up) items only exist while shown: sections of both «Alle …» views and the single list.
+        $this->assertSame(2, substr_count($html, '<template x-if="sectionDoneVisible(section.list.id)">'));
+        $this->assertStringContainsString('<template x-if="showDone">', $html);
+        $this->assertStringNotContainsString('x-show="sectionDoneVisible(section.list.id)" class="mt-1', $html);
+        $this->assertStringNotContainsString('<ul x-show="showDone"', $html);
+        // Views that are not shown build no rows.
+        $this->assertStringContainsString("shown: () => route.view === 'lists'", $html);
+        $this->assertStringContainsString("shown: () => route.view === 'pantry'", $html);
+        $this->assertStringContainsString('<template x-if="list && route.view === \'list\'">', $html);
+        $this->assertStringContainsString('<template x-if="accountReady && plan && route.view === \'recipes\'">', $html);
+    }
 }

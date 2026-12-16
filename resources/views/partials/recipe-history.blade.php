@@ -32,7 +32,8 @@
         menu="planMenu" shared="planShared" />
     <x-planner-error key="leave" />
 
-    <template x-if="accountReady && plan">
+    {{-- Only built while shown: the history grows and would slow down the app start --}}
+    <template x-if="accountReady && plan && route.view === 'recipes'">
         <div class="space-y-5">
             {{-- Vorgemerkt: recipes and texts without a day --}}
             <section class="space-y-2">

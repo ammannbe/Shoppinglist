@@ -114,7 +114,8 @@
                 </template>
             @endif
 
-            {{-- Done (used up) items, collapsed (shown while searching) --}}
+            {{-- Done (used up) items, collapsed (shown while searching). Rows are only built while shown (x-if): hidden
+                 ones made the app start slowly, done items pile up. --}}
             <div x-show="section.done.length">
                 <div class="flex items-center justify-between">
                     <button type="button" class="min-h-11 text-sm font-medium text-stone-600" @click="toggleSectionDone(section.list.id)" :aria-expanded="sectionDoneVisible(section.list.id)"
@@ -122,13 +123,15 @@
                     <button type="button" x-show="sectionDoneVisible(section.list.id) && !sectionSearching()" class="min-h-11 text-sm text-stone-600 underline" @click="clearSectionDone(section)"
                         x-text="{{ $pantry ? "\$t('Clear used up')" : "\$t('Clear done')" }}"></button>
                 </div>
-                <ul x-show="sectionDoneVisible(section.list.id)" class="mt-1 divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
-                    <template x-for="item in section.done" :key="item.id">
-                        <x-swipe-row actions="itemActions(item)" class="text-stone-400">
-                            <x-item-row done />
-                        </x-swipe-row>
-                    </template>
-                </ul>
+                <template x-if="sectionDoneVisible(section.list.id)">
+                    <ul class="mt-1 divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
+                        <template x-for="item in section.done" :key="item.id">
+                            <x-swipe-row actions="itemActions(item)" class="text-stone-400">
+                                <x-item-row done />
+                            </x-swipe-row>
+                        </template>
+                    </ul>
+                </template>
             </div>
         </section>
     </template>
