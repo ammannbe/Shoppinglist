@@ -86,6 +86,8 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         meals: MEALS,
         // «Vergangene Tage (n)» of the current week shown (folded by default, device only, not kept).
         pastShown: false,
+        // «Verlauf (n)» shown (collapsed by default like the done items of the lists, device only, not kept).
+        historyShown: false,
         // Offline: «Suchen» of the add dialog is greyed out, a tap shows the tooltip (<x-offline-tip key="own">).
         ...offlineTips(),
 

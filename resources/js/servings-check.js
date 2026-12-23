@@ -57,7 +57,8 @@ export function servingsCheck() {
             if (!recipe?.servings) return null;
             const info = servingsInfo(recipe);
             if (!info || (info.kind === 'portions' && this.servingsUnit(recipe) === this.$t('servings'))) {
-                return this.$t(':count servings', { count: formatServings(recipe.servings) });
+                // «1 Person», «4 Personen» (formerly «1 Personen»)
+                return Number(recipe.servings) === 1 ? this.$t('1 serving') : this.$t(':count servings', { count: formatServings(recipe.servings) });
             }
 
             return [formatServings(recipe.servings), this.servingsUnit(recipe), this.servingsPieces(recipe, recipe.servings)].filter(Boolean).join(' ');

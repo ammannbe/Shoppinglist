@@ -83,6 +83,8 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('<template x-if="showDone">', $html);
         $this->assertStringNotContainsString('x-show="sectionDoneVisible(section.list.id)" class="mt-1', $html);
         $this->assertStringNotContainsString('<ul x-show="showDone"', $html);
+        // The Menüplan's «Verlauf (n)» too (the history keeps growing).
+        $this->assertStringContainsString('<template x-if="historyShown">', $html);
         // Views that are not shown build no rows.
         $this->assertStringContainsString("shown: () => route.view === 'lists'", $html);
         $this->assertStringContainsString("shown: () => route.view === 'pantry'", $html);
