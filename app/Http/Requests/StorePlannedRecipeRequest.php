@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Recipes\RecipeServings;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * A planner suggestion saved into the recipes (history): an own recipe of the recipe app
@@ -33,14 +35,14 @@ class StorePlannedRecipeRequest extends FormRequest
             $prefix.'recipe_id' => ['required_if:'.$prefix.'source,recipes', 'nullable', 'integer', 'min:1'],
             $prefix.'name' => ['required', 'string', 'max:255'],
             $prefix.'url' => ['nullable', 'string', 'max:2048', 'url:http,https'],
-            // Wanted servings (own recipes: portions, or units of a batch like "Blech").
-            $prefix.'servings' => ['nullable', 'numeric', 'min:0.5', 'max:100'],
+            // Wanted servings (own recipes: portions, units of a batch like "Blech", or a multiple of a yield like 92 Stück).
+            $prefix.'servings' => ['nullable', 'numeric', 'min:0.5', 'max:1000'],
             // Own recipes (App\Recipes\RecipeServings): what the recipe app scales by, its serving type,
             // and the base the user confirmed (null: the recipe app's servings, older clients send none).
             $prefix.'recipe_servings' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             $prefix.'serving_type' => ['nullable', 'string', 'max:100'],
             $prefix.'servings_unit' => ['nullable', 'string', 'max:100'],
-            $prefix.'servings_kind' => ['nullable', 'in:portions,batch'],
+            $prefix.'servings_kind' => ['nullable', Rule::in(RecipeServings::KINDS)],
             $prefix.'portions_per_batch' => ['nullable', 'numeric', 'min:0', 'max:10000'],
             $prefix.'base_servings' => ['nullable', 'numeric', 'min:0.5', 'max:1000'],
             $prefix.'servings_checked' => ['nullable', 'boolean'],
