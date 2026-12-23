@@ -13,13 +13,13 @@ import {
 } from './pantry.js';
 
 // Vorrat area (#/pantry, partials/pantry.blade.php): the switcher on top shows «Alle Orte» (#/pantry: all places
-// (pantry lists) with their open items, a quick entry per place, used up items (collapsed) with "Restock" and a search
+// (pantry lists) with their open items, a «+» per place (quick add composer), used up items (collapsed) with "Restock" and a search
 // over all places; the same markup and state as «Alle Listen», `<x-list-sections>` + list-sections-area.js; «…» →
-// «Orte verwalten» #/pantry/manage) or one place (#/pantry/<id>: its quick entry, sorting and dragging, open and used
+// «Orte verwalten» #/pantry/manage) or one place (#/pantry/<id>: sorting and dragging, open and used
 // up items; its «…» with rename, share, delete in the switcher). The view is remembered per device
 // (shoppinglist.pantry-view, navigation.js). Also owns "Restock" from a row of a place (event `pantry-restock`, also used on
-// a place shown alone) with its dialog, and «Aus Foto erfassen» (AI assistant only, the camera icon next to «+» of
-// every place's quick entry): photos of the fridge or pantry are read by POST /planner/pantry and the
+// a place shown alone) with its dialog, and «Aus Foto erfassen» (AI assistant only, the camera icon of the quick add
+// composer, <x-quick-add kind="pantry">): photos of the fridge or pantry are read by POST /planner/pantry and the
 // recognized items saved into that place. Reads and writes the local database only (works offline), except
 // the photos. The scan button next to the switcher (camera scan dialog, continuous) and keyboard-wedge scans in the
 // Vorrat store or use up products by their codes: pantry-scan-area.js (mixin) + scanner/pantry-scan.js; the Inventur
@@ -73,8 +73,8 @@ export function pantryArea({
     let restockResolve = null;
 
     return {
-        // Sections, quick entry per place, used up items and the search (only in «Alle Orte»), shared with «Alle Listen».
-        ...listSectionsState({ itemsOf, units, addItem, updateItem, removeItems, searchable: () => !view() }),
+        // Sections, used up items and the search (only in «Alle Orte»), shared with «Alle Listen».
+        ...listSectionsState({ itemsOf, removeItems, searchable: () => !view() }),
         // Scan button and keyboard-wedge scans of the Vorrat («Einlagern», «Aufbrauchen», «+ Nachkaufen»).
         ...pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, ...scan }),
         // Inventur («Inventur starten» in the «…» of a place and of «Alle Orte»): inventory-area.js + scanner/inventory.js.
@@ -86,7 +86,7 @@ export function pantryArea({
         // Recognized entries waiting for a place (dialog) and the name of a new one.
         pantrySaving: null,
         newSavePlace: '',
-        // «Aus Foto erfassen» (camera icon of a place): id of the place whose photos are read (POST /planner/pantry),
+        // «Aus Foto erfassen» (camera icon of the composer): id of the place whose photos are read (POST /planner/pantry),
         // and the error with its place ({ placeId, message }).
         photoBusy: null,
         photoError: null,

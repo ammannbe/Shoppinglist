@@ -134,8 +134,7 @@
              shared and deleted in «Listen verwalten» (#/lists/manage). --}}
         <section x-show="route.view === 'lists' && $store.data.loaded"
             x-data="allLists({
-                lists: () => shownLists, itemsOf: (id) => itemsOf(id), units: () => unitNames, shown: () => route.view === 'lists',
-                addItem: (listId, fields) => insertItemInto(listId, fields), updateItem: (id, patch) => patchItem(id, patch),
+                lists: () => shownLists, itemsOf: (id) => itemsOf(id), shown: () => route.view === 'lists',
                 removeItems: (ids) => removeItems(ids) })">
             <x-list-sections kind="lists" />
         </section>

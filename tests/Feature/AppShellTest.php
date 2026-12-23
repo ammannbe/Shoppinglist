@@ -42,6 +42,12 @@ class AppShellTest extends TestCase
         // The shop picker of new items is in the composer, the former quick entry of a list is gone.
         $this->assertStringContainsString(':aria-label="$t(\'Shop for new items\')"', $html);
         $this->assertStringNotContainsString('x-model="newItemText"', $html);
+        // The Vorrat has its own composer; the sections of «Alle Listen»/«Alle Orte» open it with their «+» instead of a quick entry each.
+        $this->assertStringContainsString('x-data="quickAdd({ kind: \'pantry\'', $html);
+        $this->assertSame(2, substr_count($html, 'data-section-add'));
+        $this->assertStringContainsString("\$dispatch('quick-add', { kind: 'lists', listId: section.list.id })", $html);
+        $this->assertStringContainsString("\$dispatch('quick-add', { kind: 'pantry', listId: section.list.id })", $html);
+        $this->assertStringNotContainsString('sectionTexts', $html);
     }
 
     public function test_the_update_notice_can_be_postponed_and_does_not_block(): void
@@ -53,12 +59,14 @@ class AppShellTest extends TestCase
         $this->assertMatchesRegularExpression('/data-update-notice class="pointer-events-none fixed/', $html);
     }
 
-    public function test_places_capture_photos_from_their_quick_entry_row_without_a_share_icon(): void
+    public function test_places_capture_photos_from_their_quick_add_composer_without_a_share_icon(): void
     {
         $html = $this->get('/')->getContent();
 
-        $this->assertStringContainsString('@click="photoPicked($event, section.list)"', $html);
-        $this->assertStringContainsString('@change="readPhotos($event, section.list)"', $html);
+        // The camera is in the Vorrat's composer and reads into its place (formerly next to every place's quick entry).
+        $this->assertStringContainsString('@click="photoPicked($event, target)"', $html);
+        $this->assertStringContainsString('@change="readPhotos($event, target); close()"', $html);
+        $this->assertStringNotContainsString('photoPicked($event, section.list)', $html);
         $this->assertStringContainsString(':aria-label="$t(\'Capture from photo\')"', $html);
         $this->assertStringNotContainsString('$t(\'Share :name\'', $html);
         $this->assertStringNotContainsString('$t(\'Share (shared with :count)\'', $html);

@@ -6,8 +6,9 @@
     «Alle Listen» (#/, kind lists) and «Alle Orte» (#/pantry, kind pantry): the items of every shopping list resp. place,
     one section per list like the Menüplan's groups (resources/js/list-sections-area.js: `sections`, `sectionEntries`
     and the state of `listSectionsState`). Search on top, then per section: the name as `.section-title` with the open
-    count (selects the list/place in the switcher), «Geteilt …» line, quick entry (input + «+», 44 px; the slot
-    `actions` adds buttons after «+», e.g. the camera of a place; the default slot goes below the form), the open items
+    count (selects the list/place in the switcher) and a «+» (44 px) that opens the quick add composer for this list
+    (window event `quick-add`, <x-quick-add>; no inline entry per section any more), «Geteilt …» line, the default slot
+    (e.g. the photo progress of a place), the open items
     (shared item row: check, swipe/long press actions, shop badges and recipe links), «Nichts auf der Liste», and the
     done (used up) items collapsed with «Erledigte entfernen» (undo). No dragging here (order in «Listen verwalten»
     and in the list's own view). `all` (JS expression, pantry only): false = one place (#/pantry/<id>) with sorting,
@@ -37,48 +38,26 @@
 
     <template x-for="section in sections" :key="section.list.id">
         <section class="space-y-2" :aria-label="section.list.name">
-            {{-- Name and open count (.section-title): selects the list/place in this tab's switcher --}}
-            <a x-show="{{ $all }}" :href="`{{ $pantry ? '#/pantry/' : '#/list/' }}${section.list.id}`" @click.prevent="chooseView('{{ $tab }}', section.list.id)"
-                class="flex min-h-11 min-w-0 items-center gap-2">
-                <h2 class="section-title min-w-0">
-                    <span class="truncate" x-text="section.list.name"></span>
-                    <span class="section-count" x-text="section.openCount" :aria-label="$t(':count open', { count: section.openCount })"></span>
-                </h2>
-                <svg viewBox="0 0 24 24" class="ml-auto size-5 shrink-0 text-stone-400" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </a>
+            {{-- Name and open count (.section-title): selects the list/place in this tab's switcher; «+» adds to it (composer) --}}
+            <div x-show="{{ $all }}" class="flex items-center gap-1">
+                <a :href="`{{ $pantry ? '#/pantry/' : '#/list/' }}${section.list.id}`" @click.prevent="chooseView('{{ $tab }}', section.list.id)"
+                    class="flex min-h-11 min-w-0 flex-1 items-center gap-2">
+                    <h2 class="section-title min-w-0">
+                        <span class="truncate" x-text="section.list.name"></span>
+                        <span class="section-count" x-text="section.openCount" :aria-label="$t(':count open', { count: section.openCount })"></span>
+                    </h2>
+                    <svg viewBox="0 0 24 24" class="ml-auto size-5 shrink-0 text-stone-400" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </a>
+                <button type="button" class="icon-button m-0 text-emerald-800" data-section-add
+                    @click="$dispatch('quick-add', { kind: '{{ $tab }}', listId: section.list.id })"
+                    :aria-label="$t('Add to :place', { place: section.list.name })" :title="$t('Add to :place', { place: section.list.name })">
+                    <svg viewBox="0 0 24 24" class="size-6" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"/></svg>
+                </button>
+            </div>
             {{-- Shared: by whom (members) or with whom (owner); own line, the name keeps the space --}}
             <p x-show="({{ $all }}) && sharedLine(section.list)" class="-mt-2 truncate text-xs text-stone-500" x-text="sharedLine(section.list)"></p>
 
-            {{-- Quick entry (suggestions; same product open → merge or add anyway), «+» and the slot's buttons; all 44 px --}}
-            <form x-show="!sectionSearching()" @submit.prevent="addToSection(section.list)" class="flex items-start gap-2">
-                <div class="relative min-w-0 flex-1" @click.outside="close()"
-                    x-data="suggestField({ source: 'item', get: () => sectionTexts[section.list.id] ?? '', set: (value) => sectionTexts[section.list.id] = value, units: () => unitNames, onPick: () => addToSection(section.list), openItems: () => section.open })">
-                    <input x-model="sectionTexts[section.list.id]" class="field h-11 w-full" autocomplete="off" autocorrect="off" enterkeyhint="enter"
-                        role="combobox" aria-autocomplete="list" :aria-controls="`section-suggestions-${section.list.id}`" :aria-expanded="visible"
-                        :aria-activedescendant="active >= 0 ? `section-suggestions-${section.list.id}-${active}` : null"
-                        @input="input()" @focus="input()" @blur="blur()" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
-                        @keydown.enter="enter($event)" @keydown.escape="close()"
-                        :placeholder="$t('Add to :place', { place: section.list.name })" :aria-label="$t('Add to :place', { place: section.list.name })">
-                    <x-suggestions id-expr="`section-suggestions-${section.list.id}`" />
-                </div>
-                <button class="button-secondary size-11 shrink-0 px-0 py-0" :aria-label="$t('Add')" :title="$t('Add')">
-                    <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-                </button>
-                {{ $actions ?? '' }}
-            </form>
             {{ $slot }}
-
-            {{-- Same product already open in the list --}}
-            <template x-if="sectionDuplicate?.listId === section.list.id">
-                <div class="notice flex flex-wrap items-center gap-x-4 gap-y-2" role="status">
-                    <span class="min-w-0 flex-1 basis-full min-[400px]:basis-auto"
-                        x-text="$t('“:name” is already on the list.', { name: sectionDuplicate.existing.name }) + (amount(sectionDuplicate.existing) ? ` (${amount(sectionDuplicate.existing)})` : '')"></span>
-                    <button type="button" x-show="sectionDuplicate.merged !== null" class="font-medium underline" @click="mergeSectionDuplicate()"
-                        x-text="$t('Increase to :amount', { amount: amount({ amount: sectionDuplicate.merged, unit: sectionDuplicate.existing.unit ?? sectionDuplicate.parsed.unit }) })"></button>
-                    <button type="button" class="font-medium underline" @click="addSectionDuplicate()" x-text="$t('Add anyway')"></button>
-                    <button type="button" class="ml-auto" @click="sectionDuplicate = null" :aria-label="$t('Close')">✕</button>
-                </div>
-            </template>
 
             <p x-show="!section.open.length && !sectionSearching()" class="py-2 text-sm text-stone-500"
                 x-text="{{ $pantry ? "\$t('Nothing at home yet.')" : "\$t('Nothing on the list.')" }}"></p>

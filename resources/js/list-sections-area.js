@@ -1,12 +1,11 @@
 import Alpine from 'alpinejs';
-import { mergedAmount, parseItemInput, sameName } from './helpers.js';
 import { listSections, sectionsEmptyState } from './list-sections.js';
 import { isPantry } from './pantry.js';
 
 // «Alle Listen» (#/, `allLists`) and «Alle Orte» (#/pantry, pantry-area.js) share one markup (`<x-list-sections>`)
-// and this state: one section per list/place with its open items, a quick entry (input + «+», 44 px; same product
-// open → merge or add anyway), the done (used up) items collapsed per section with «Erledigte entfernen» (undo), and
-// a search over all sections. Reads and writes the local database only (works offline).
+// and this state: one section per list/place with its open items (adding: the «+» of the section opens the quick add
+// composer for that list, <x-quick-add>), the done (used up) items collapsed per section with «Erledigte entfernen»
+// (undo), and a search over all sections. Reads and writes the local database only (works offline).
 
 /**
  * State and actions of the sections. Spread into a component (`...listSectionsState(…)`): methods only, no getters
@@ -14,20 +13,13 @@ import { isPantry } from './pantry.js';
  *
  * @param {object} options
  * @param {(listId: string) => object[]} options.itemsOf items of a list (sorted, without hidden ones)
- * @param {() => string[]} options.units known units
- * @param {(listId: string, fields: object) => Promise<string>} options.addItem new item on a list
- * @param {(id: string, patch: object) => Promise<void>} options.updateItem
  * @param {(ids: string[]) => Promise<void>} options.removeItems
  * @param {() => boolean} [options.searchable] whether the search applies (only in «Alle …»)
  */
-export function listSectionsState({ itemsOf, units, addItem, updateItem, removeItems, searchable = () => true }) {
+export function listSectionsState({ itemsOf, removeItems, searchable = () => true }) {
     return {
         // Search over all sections (device only, not kept).
         sectionSearch: '',
-        // Quick entry text per list: { listId: text }.
-        sectionTexts: {},
-        // Same product already open in the list: { listId, existing, parsed, merged }.
-        sectionDuplicate: null,
         // Done (used up) items shown per list: { listId: true }.
         sectionDoneShown: {},
 
@@ -47,31 +39,6 @@ export function listSectionsState({ itemsOf, units, addItem, updateItem, removeI
         },
         toggleSectionDone(listId) {
             this.sectionDoneShown = { ...this.sectionDoneShown, [listId]: !this.sectionDoneShown[listId] };
-        },
-
-        /** Quick entry of a section: adds the item at the end, asks first when the product is open there already. */
-        async addToSection(list) {
-            const parsed = parseItemInput(this.sectionTexts[list.id] ?? '', units());
-            if (!parsed.name) return;
-            // Clear before awaiting, the next entry may already be typed.
-            this.sectionTexts[list.id] = '';
-            const existing = itemsOf(list.id).find((item) => !item.done && sameName(item.name, parsed.name));
-            if (existing) {
-                this.sectionDuplicate = { listId: list.id, existing, parsed, merged: mergedAmount(existing, parsed) };
-                return;
-            }
-            this.sectionDuplicate = null;
-            await addItem(list.id, parsed);
-        },
-        async addSectionDuplicate() {
-            const { listId, parsed } = this.sectionDuplicate;
-            this.sectionDuplicate = null;
-            await addItem(listId, parsed);
-        },
-        async mergeSectionDuplicate() {
-            const { existing, parsed, merged } = this.sectionDuplicate;
-            this.sectionDuplicate = null;
-            await updateItem(existing.id, { amount: merged, unit: existing.unit ?? parsed.unit });
         },
 
         /** Deletes the done (used up) items of a section's list, undoable. */
