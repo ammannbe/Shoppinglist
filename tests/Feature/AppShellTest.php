@@ -19,9 +19,9 @@ class AppShellTest extends TestCase
         // The tab bar is no longer part of the header.
         $header = substr($html, strpos($html, '<header'), strpos($html, '</header>') - strpos($html, '<header'));
         $this->assertStringNotContainsString('data-tab-bar', $header);
-        // Page and toasts keep room for it.
+        // Page and toasts keep room for it (install hint, update notice, notice, undo toast and the Menüplan's move bar).
         $this->assertStringContainsString('pb-[calc(2rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]', $html);
-        $this->assertSame(4, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]'));
+        $this->assertSame(5, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]'));
     }
 
     public function test_the_update_notice_can_be_postponed_and_does_not_block(): void
@@ -89,4 +89,19 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('<template x-if="list && route.view === \'list\'">', $html);
         $this->assertStringContainsString('<template x-if="accountReady && plan && route.view === \'recipes\'">', $html);
     }
+
+    public function test_the_meals_of_the_menu_plan_take_several_entries_that_move_by_tapping(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // The «+» of a meal stays once the meal has an entry (several dishes per meal).
+        $this->assertStringNotContainsString('x-show="!mealEntries(day, meal).length"', $html);
+        $this->assertStringContainsString('@click="openAdd(day.date, meal)"', $html);
+        // «Verschieben» turns the meals into targets, the bar cancels; ↑/↓ within a meal.
+        $this->assertStringContainsString('@click="startMove(detailEntry)"', $html);
+        $this->assertStringContainsString('@click="moveHere(day.date, meal)"', $html);
+        $this->assertStringContainsString('data-move-bar', $html);
+        $this->assertStringContainsString('@click="shift(detailEntry, -1)"', $html);
+    }
+
 }

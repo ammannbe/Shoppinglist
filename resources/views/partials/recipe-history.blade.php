@@ -1,16 +1,16 @@
 {{--
     Menüplan tab (#/recipes, resources/js/recipe-history.js) = the shared recipe week plan («Rezepte-Wochenplan»):
-    plan switcher and «…» (rename, share, delete or leave) on top, «Vorgemerkt» (saved entries), «Diese Woche» (the calendar week
-    Monday–Sunday, ‹ › by a week, one card per day with zMorge / zMittag / zNacht side by side; in the current week the
-    days before today are folded into «Vergangene Tage (n)») and «Verlauf» (done, or scheduled before this week's
-    Monday; greyed with a check). Entries live
-    in RxDB (offline, synced, shared with the plan's members). Tap opens the details (recipe dialog, centered) with day,
-    meal, persons and the actions; «+» adds a free text, a bookmarked or earlier entry or an own recipe. «Hinzufügen»
-    («Vorgemerkt») opens the planner (#/planner) for users with the assistant while online, otherwise (offline, or
-    without the assistant) the same add dialog.
+    plan switcher and «…» (rename, share, delete or leave) on top, «Vorgemerkt» (saved entries), «Diese Woche» (the calendar
+    week Monday–Sunday, ‹ › by a week, one card per day with zMorge / zMittag / zNacht side by side, several entries per
+    meal, every meal with its «+»; in the current week the days before today are folded into «Vergangene Tage (n)») and
+    «Verlauf» (done, or scheduled before this week's Monday; greyed with a check). Entries live in RxDB (offline, synced, shared with the plan's members). Tap opens the details
+    (recipe dialog, centered) with day, meal, order within the meal, persons and the actions; «+» adds a free text, a
+    bookmarked or earlier entry or an own recipe. «Hinzufügen» («Vorgemerkt») opens the planner (#/planner) for users with
+    the assistant while online, otherwise (offline, or without the assistant) the same add dialog. «Verschieben» (dialog)
+    turns the meals into targets: a tap moves the entry there (undo in the toast), the bar at the bottom cancels.
     `#/recipes/<key>` (recipe links of items) opens the dialog of that key.
 --}}
-<section x-show="route.view === 'recipes'" class="space-y-5"
+<section x-show="route.view === 'recipes'" class="space-y-5" :class="moving && 'pb-16'"
     x-data="recipeHistory({
         open: (hash) => openTab(hash),
         replace: (hash) => navigate(hash, { replace: true }),
@@ -46,11 +46,15 @@
                         @click.prevent="openPlanner()" x-text="$t('Add')"></a>
                     <button type="button" x-show="!plannerAvailable" class="min-h-11 text-sm font-medium text-emerald-800 underline underline-offset-2" @click="openAdd()" x-text="$t('Add')"></button>
                 </div>
-                <p x-show="!groups.saved.length" class="text-sm text-stone-500" x-text="$t('Nothing bookmarked. Plan recipes in the week planner or add your own here.')"></p>
+                {{-- Moving an entry of the week: «Vorgemerkt» is a target too --}}
+                <button type="button" x-show="isMoveTarget(null)" class="flex min-h-11 w-full items-center justify-center rounded-lg border-2 border-dashed border-emerald-600 bg-emerald-50 px-3 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
+                    @click="moveHere()" x-text="$t('Move here (no day)')"></button>
+                <p x-show="!groups.saved.length && !moving" class="text-sm text-stone-500" x-text="$t('Nothing bookmarked. Plan recipes in the week planner or add your own here.')"></p>
                 <ul x-show="groups.saved.length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-emerald-200 bg-white">
                     <template x-for="entry in groups.saved" :key="entry.id">
                         <li x-show="!$store.undo.hidden(entry.id)">
-                            <button type="button" class="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-stone-50" @click="openEntry(entry)">
+                            <button type="button" class="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-stone-50"
+                                :class="moving?.id === entry.id ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-600' : moving && 'opacity-60'" :disabled="Boolean(moving)" @click="openEntry(entry)">
                                 <span class="min-w-0 flex-1">
                                     <span class="block truncate font-medium" x-text="entry.title"></span>
                                     <span class="block truncate text-xs text-stone-500" x-text="entryMeta(entry)"></span>
@@ -63,10 +67,12 @@
             </section>
 
             {{-- Diese Woche: the calendar week Monday–Sunday (‹ › by whole weeks). Each day is a card with zMorge /
-                 zMittag / zNacht side by side (three equal columns, also at 390 px): an empty meal is a «+» (adds into
-                 the slot), a filled one shows its entries (tap opens the entry). Today's card is highlighted. In the
-                 current week the days before today are folded into «Vergangene Tage (n)» (n = their entries, collapsed),
-                 so the week starts at today; a browsed week shows all days. --}}
+                 zMittag / zNacht side by side (three equal columns, also at 390 px): a meal shows its entries (several
+                 per meal, in their order; tap opens the entry) and its «+» (adds into the meal: 44 px while empty, a
+                 smaller one below the entries with a 44 px hit area). While an entry is moved, the other meals show
+                 «Hierhin» instead. Today's card is highlighted. In the current week the days before today are folded into
+                 «Vergangene Tage (n)» (n = their entries, collapsed), so the week starts at today; a browsed week shows
+                 all days. --}}
             <section class="space-y-2" :aria-label="$t('This week')">
                 <div class="flex items-center gap-1">
                     <h2 class="section-title min-w-0 flex-1 gap-1">
@@ -94,8 +100,11 @@
                                         <span class="truncate px-0.5 text-xs text-stone-500" x-text="mealLabel(meal)"></span>
                                         <template x-for="entry in mealEntries(day, meal)" :key="entry.id">
                                             <button type="button" class="min-h-11 w-full min-w-0 rounded-lg border px-2 py-1.5 text-left text-sm leading-snug"
-                                                :class="entry.state === 'done' ? 'border-stone-200 bg-stone-50 text-stone-500' : entry.list_added_at ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-stone-200 bg-white'"
-                                                @click="openEntry(entry)" :title="entryMeta(entry)">
+                                                :class="[
+                                                    entry.state === 'done' ? 'border-stone-200 bg-stone-50 text-stone-500' : entry.list_added_at ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-stone-200 bg-white',
+                                                    moving?.id === entry.id ? 'ring-2 ring-emerald-600' : moving && 'opacity-60',
+                                                ]"
+                                                :disabled="Boolean(moving)" @click="openEntry(entry)" :title="entryMeta(entry)">
                                                 {{-- Done: greyed with a check (no strikethrough) --}}
                                                 <span class="line-clamp-3 break-words hyphens-auto">
                                                     <x-done-check x-show="entry.state === 'done'" class="mr-0.5 inline-block align-[-0.15em]" />
@@ -104,12 +113,18 @@
                                                 <span x-show="entry.persons" class="mt-0.5 block truncate text-xs text-stone-500" x-text="$t(':count pers.', { count: entry.persons })"></span>
                                             </button>
                                         </template>
-                                        <button type="button" x-show="!mealEntries(day, meal).length"
-                                            class="grid min-h-11 w-full place-items-center rounded-lg border border-dashed border-stone-300 text-stone-500 hover:border-emerald-600 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:border-emerald-600"
+                                        {{-- «+» of every meal: empty 44 px, below entries 36 px with a 44 px hit area (.touch-target, the 4 px gap above) --}}
+                                        <button type="button" x-show="!moving"
+                                            class="grid w-full place-items-center rounded-lg border border-dashed border-stone-300 text-stone-500 hover:border-emerald-600 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:border-emerald-600"
+                                            :class="mealEntries(day, meal).length ? 'touch-target h-9' : 'min-h-11'"
                                             @click="openAdd(day.date, meal)" :aria-label="$t('Add to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })"
                                             :title="$t('Add to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })">
-                                            <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                                            <svg viewBox="0 0 24 24" :class="mealEntries(day, meal).length ? 'size-4' : 'size-5'" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                                         </button>
+                                        {{-- Moving an entry: every other meal is a target (at its end) --}}
+                                        <button type="button" x-show="isMoveTarget(day.date, meal)"
+                                            class="min-h-11 w-full rounded-lg border-2 border-dashed border-emerald-600 bg-emerald-50 px-1 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
+                                            @click="moveHere(day.date, meal)" :aria-label="$t('Move to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })" x-text="$t('Here')"></button>
                                     </div>
                                 </template>
                             </div>
@@ -174,6 +189,18 @@
                             </select>
                         </label>
                     </div>
+                    {{-- Several entries in the meal (or in «Vorgemerkt»): ↑ / ↓ within it --}}
+                    <div x-show="detailSiblings.length > 1" class="flex items-center gap-2">
+                        <span class="label mb-0 flex-1" x-text="$t('Order')"></span>
+                        <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" :disabled="detailSiblings[0]?.id === detailEntry.id" @click="shift(detailEntry, -1)"
+                            :aria-label="$t('Move :name up', { name: detailEntry.title })" :title="$t('Move :name up', { name: detailEntry.title })">
+                            <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                        </button>
+                        <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" :disabled="detailSiblings.at(-1)?.id === detailEntry.id" @click="shift(detailEntry, 1)"
+                            :aria-label="$t('Move :name down', { name: detailEntry.title })" :title="$t('Move :name down', { name: detailEntry.title })">
+                            <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+                        </button>
+                    </div>
                     {{-- Persons (= the wanted servings; own recipes scale from the base confirmed in the servings check below) --}}
                     <div class="flex items-center gap-2">
                         <span class="label mb-0 flex-1" x-text="$t('Persons')"></span>
@@ -211,6 +238,8 @@
         <x-slot:extra x-show="detailEntry || (ownRecipe(detail) && detail.source === 'ai' && $store.sync.user?.recipes?.connected) || (error && errorKey === `idea:${detail.id}`)">
             <template x-if="detailEntry">
                 <span class="contents">
+                    {{-- Into another meal (or «Vorgemerkt»): the meals of the week become targets --}}
+                    <button type="button" x-show="detailEntry.state !== 'done'" class="min-h-11 text-stone-600 underline" @click="startMove(detailEntry)" x-text="$t('Move')"></button>
                     <button type="button" class="min-h-11 text-stone-600 underline" @click="remove(detailEntry)" x-text="$t('Remove')"></button>
                     <button type="button" x-show="detailEntry.state === 'done'" class="min-h-11 text-stone-600 underline" @click="again(detail)" x-text="$t('Plan again')"></button>
                 </span>
@@ -307,6 +336,14 @@
             </div>
         </template>
     </dialog>
+
+    {{-- Moving an entry («Verschieben»): what is moved and «Abbrechen», above the tab bar like the undo toast
+         (z-30: below the toasts); the meals of the week and «Vorgemerkt» show «Hierhin». Esc and leaving the tab cancel too. --}}
+    <div x-show="moving" x-transition.opacity role="status" aria-live="polite" data-move-bar
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-1 text-sm text-white shadow-lg">
+        <span class="min-w-0 flex-1 py-2 break-words line-clamp-2" x-text="$t('Move “:name”: tap where it goes.', { name: moving?.title ?? '' })"></span>
+        <button type="button" class="-mx-1 min-h-11 shrink-0 px-1 font-semibold text-emerald-300 uppercase" @click="cancelMove()" x-text="$t('Cancel')"></button>
+    </div>
 
     {{-- Onto a shopping list: the ingredients scaled to the persons (or the title), merge question like the planner --}}
     <dialog x-ref="listDialog" class="dialog" @close="listing = null">

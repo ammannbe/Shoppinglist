@@ -1,7 +1,8 @@
 import Alpine from 'alpinejs';
 import { uuid7 } from './helpers.js';
 import {
-    activePlan, capSnapshot, householdSize, localDate, localOnly, nextEntryPosition, openEntryOf, personsDefault, recipeSnapshot, sortPlans,
+    activePlan, capSnapshot, householdSize, localDate, localOnly, MEALS, nextEntryPosition, openEntryOf, orderChanges, personsDefault, recipeSnapshot, sameSlot,
+    scheduleChanges, shiftedOrder, slotEntries, slotOf, sortPlans, unscheduleChanges,
 } from './meal-plan.js';
 
 // Recipe week plan on the device (RxDB `mealplans` + `mealentries`, synced in the background): the active
@@ -162,6 +163,72 @@ export async function removeEntry(id) {
     await (await db.mealentries.findOne(id).exec())?.remove();
 }
 
+// ---- slots: several entries per meal of a day (and in «Vorgemerkt»), ordered by `position`
+
+/** Fields a move changes, as they were (restoreEntries puts them back). */
+const MOVED_FIELDS = ['state', 'date', 'meal', 'position'];
+
+/** Writes the changes ({ id => patch }) and returns the fields they change as they were before. */
+async function writeChanges(all, changes) {
+    const before = [...changes.keys()].map((id) => {
+        const entry = all.find((each) => each.id === id) ?? {};
+
+        return { id, ...Object.fromEntries(MOVED_FIELDS.map((field) => [field, entry[field] ?? null])) };
+    });
+    for (const [id, patch] of changes) await patchEntry(id, patch);
+
+    return before;
+}
+
+/**
+ * Moves an entry into a meal of a day (`date`, `meal`) or into «Vorgemerkt» (`date` null) at `index` (default:
+ * the end) and writes the new order of that slot (orderChanges: appending writes only the entry). Returns
+ * the previous fields of the changed entries (undo: restoreEntries).
+ *
+ * @param {string} id
+ * @param {{ date?: string|null, meal?: string|null, index?: number|null }} target
+ */
+export async function moveEntry(id, { date = null, meal = null, index = null } = {}) {
+    const entry = entries().find((each) => each.id === id);
+    if (!entry) return [];
+    const all = planEntries(entry.meal_plan_id);
+    const slot = date ? { date, meal: MEALS.includes(meal) ? meal : 'dinner' } : { date: null, meal: null };
+    const same = sameSlot(slotOf(entry), slot);
+    const others = slotEntries(all, slot).filter((each) => each.id !== id);
+    const ids = others.map((each) => each.id);
+    ids.splice(Math.max(0, Math.min(index ?? ids.length, ids.length)), 0, id);
+    const changes = new Map(orderChanges([...others, entry], ids, nextEntryPosition(all), same ? [] : [id]).map(({ id: each, position }) => [each, { position }]));
+    if (!same) changes.set(id, { ...(date ? scheduleChanges(slot.date, slot.meal) : unscheduleChanges()), ...changes.get(id) });
+
+    return writeChanges(all, changes);
+}
+
+/** Moves an entry up (−1) or down (+1) within its slot; returns the previous fields (undo), [] at the edge. */
+export async function shiftEntry(id, delta) {
+    const entry = entries().find((each) => each.id === id);
+    const slot = entry ? slotOf(entry) : null;
+    if (!slot) return [];
+    const all = planEntries(entry.meal_plan_id);
+    const siblings = slotEntries(all, slot);
+    const order = shiftedOrder(siblings.map((each) => each.id), id, delta);
+    if (!order) return [];
+
+    return writeChanges(all, new Map(orderChanges(siblings, order, nextEntryPosition(all)).map(({ id: each, position }) => [each, { position }])));
+}
+
+/** Writes the order `ids` of a slot of the plan (dragging the rows of «Vorgemerkt»); returns the previous fields. */
+export async function orderSlot(planId, slot, ids) {
+    const all = planEntries(planId);
+    const siblings = slotEntries(all, slot);
+
+    return writeChanges(all, new Map(orderChanges(siblings, ids, nextEntryPosition(all)).map(({ id, position }) => [id, { position }])));
+}
+
+/** Undo of moveEntry/shiftEntry/orderSlot: the fields as they were (entries removed meanwhile are skipped). */
+export async function restoreEntries(before) {
+    for (const { id, ...fields } of before ?? []) await patchEntry(id, fields);
+}
+
 // ---- the planner (plan sheet) writes into the plan
 
 /**
@@ -177,8 +244,15 @@ export function openRecipeEntry(planId, recipe) {
  * new one) with the outcome of the sheet (planner-state.js sheetOutcome).
  */
 export async function writeRecipeEntry(planId, id, fields) {
-    if (entries().some((entry) => entry.id === id)) await patchEntry(id, fields);
-    else await insertEntry(planId, { ...fields, id });
+    const existing = entries().find((entry) => entry.id === id);
+    if (!existing) {
+        await insertEntry(planId, { ...fields, id });
+        return;
+    }
+    // Into another slot: at its end, like a new entry.
+    const slot = slotOf({ ...existing, ...fields });
+    const moved = slot && !sameSlot(slotOf(existing), slot);
+    await patchEntry(id, moved ? { ...fields, position: nextEntryPosition(planEntries(planId)) } : fields);
 }
 
 /**
