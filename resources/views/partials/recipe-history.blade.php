@@ -70,6 +70,8 @@
                     {{-- Folded like the done items of the lists: «Vergangene Tage (n) ▸» (n = their entries) --}}
                     <button type="button" x-show="weekDays.past.length" class="min-h-11 text-sm font-medium text-stone-600" @click="pastShown = !pastShown"
                         :aria-expanded="pastShown ? 'true' : 'false'" x-text="`${$t('Past days')} (${weekDays.pastEntries}) ${pastShown ? '▾' : '▸'}`"></button>
+                    {{-- Nothing planned in the shown week: how to start (the «+» boxes stay below) --}}
+                    <p x-show="weekEmpty && !moving" class="px-0.5 text-sm text-stone-500" x-text="$t('Nothing planned yet. Tap + at a meal to add a dish.')"></p>
                     <ol class="space-y-2">
                         <template x-for="day in [...(pastShown ? weekDays.past : []), ...weekDays.shown]" :key="day.date">
                             {{-- Cards like the lists' (rounded-lg, stone border, white); today with the app's emerald accent. Title: the
@@ -136,10 +138,11 @@
                 </div>
             </section>
 
-            {{-- Vorgemerkt: recipes and texts without a day. Quick entry like the lists' sections (field + «+», 44 px): the
-                 dish is bookmarked as free text (no planner needed, offline); the magnifier opens the add dialog (own
-                 recipes of the recipe app, earlier dishes). Rows like list rows: tap opens the entry; swipe, long press or
-                 «…»: «Einplanen …» (into a meal), «Auf Liste …», «Entfernen»; hold and move (touch) or drag (mouse) orders them. --}}
+            {{-- Vorgemerkt (below the week): recipes and texts without a day. Quick entry like the lists' sections (field +
+                 «+», 44 px): the dish is bookmarked as free text (no planner needed, offline); the magnifier opens the add
+                 dialog (own recipes of the recipe app, earlier dishes). Rows like list rows, one line each (the title, the
+                 persons and source on the right): tap opens the entry; swipe, long press or «…»: «Einplanen …» (into a
+                 meal), «Auf Liste …», «Entfernen»; hold and move (touch) or drag (mouse) orders them. --}}
             <section class="space-y-2" aria-labelledby="menu-bookmarked">
                 <div class="flex min-h-11 items-center gap-2">
                     <h2 id="menu-bookmarked" class="section-title min-w-0 flex-1">
@@ -163,16 +166,14 @@
                 {{-- Moving an entry of the week: «Vorgemerkt» is a target too --}}
                 <button type="button" x-show="isMoveTarget(null)" class="flex min-h-11 w-full items-center justify-center rounded-lg border-2 border-dashed border-emerald-600 bg-emerald-50 px-3 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
                     @click="moveHere()" x-text="$t('Move here (no day)')"></button>
-                <p x-show="!groups.saved.length && !moving" class="py-2 text-sm text-stone-500" x-text="$t('Nothing bookmarked.')"></p>
+                <p x-show="!groups.saved.length && !moving" class="py-2 text-sm text-stone-500" x-text="`${$t('Nothing bookmarked.')} ${$t('Collect dishes here that have no day yet.')}`"></p>
                 <ul x-show="groups.saved.length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white" @row-move="moveSaved($event.detail)">
                     <template x-for="entry in groups.saved" :key="entry.id">
                         <x-swipe-row actions="entryActions(entry)" x-bind:data-sort-id="entry.id">
-                            <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left pointer-coarse:pr-4 pointer-fine:pr-3"
+                            <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left pointer-coarse:pr-4 pointer-fine:pr-3"
                                 :class="moving?.id === entry.id ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-600' : moving && 'opacity-60'" :disabled="Boolean(moving)" @click="openEntry(entry)">
-                                <span class="min-w-0 flex-1">
-                                    <span class="block truncate font-medium" x-text="entry.title"></span>
-                                    <span class="block truncate text-xs text-stone-500" x-text="entryMeta(entry)"></span>
-                                </span>
+                                <span class="min-w-0 flex-1 truncate" x-text="entry.title"></span>
+                                <span x-show="entryMeta(entry)" class="max-w-[45%] shrink-0 truncate text-xs text-stone-500" x-text="entryMeta(entry)"></span>
                             </button>
                         </x-swipe-row>
                     </template>
@@ -218,7 +219,8 @@
             {{-- Like the plan sheet: no box, rows with a medium label, the persons stepper of the sheet (64 × 40 field) --}}
             <template x-if="detailEntry">
                 <section class="space-y-3">
-                    <div class="grid grid-cols-2 gap-2">
+                    {{-- Stacked on phones (like the plan sheet): the day («Morgen · Fr., 25.12.») is not cut --}}
+                    <div class="grid gap-2 sm:grid-cols-2">
                         <label class="block">
                             <span class="label" x-text="$t('Day')"></span>
                             <select class="field w-full" @change="scheduleDetail($event.target.value, detailEntry.meal)">

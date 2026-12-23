@@ -281,6 +281,11 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return foldPastDays(this.groups.days, this.today);
         },
 
+        /** Nothing planned in the shown week (also not on its past days): the week shows how to start. */
+        get weekEmpty() {
+            return this.groups.days.every((day) => this.meals.every((meal) => !this.mealEntries(day, meal).length));
+        },
+
         /** «7.12. – 13.12.» */
         get windowLabel() {
             const days = this.groups.days;
