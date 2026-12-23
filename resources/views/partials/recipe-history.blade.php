@@ -44,8 +44,10 @@
                  44 px hit area). While an entry is moved, the other meals show «Hierhin» instead. Today's card has the emerald
                  accent and a «Heute» badge, tomorrow a «Morgen» badge. In the current week the days before today are folded
                  into «Vergangene Tage (n)» (n = their entries, collapsed), so the week starts at today; a browsed week shows
-                 all days. --}}
-            <section data-week class="scroll-mt-[calc(3rem+1px+env(safe-area-inset-top))]" :aria-label="weekTitle">
+                 all days. Swiping sideways on the week (bar and days; touch and pen) changes the week like ‹ ›, so do ← →
+                 (resources/js/week-swipe.js: `touch-action: pan-y pinch-zoom` keeps scrolling and zooming the browser's,
+                 direction lock, screen edges left to the back gestures, no swipe with a dialog, a menu or while moving). --}}
+            <section data-week x-init="bindSwipe($el)" class="touch-pan-y touch-pinch-zoom scroll-mt-[calc(3rem+1px+env(safe-area-inset-top))]" :aria-label="weekTitle">
                 {{-- Week bar: sticks below the app header while the days scroll (a hairline once it covers them, `weekStuck`;
                      the sentinel above it tells). The week relative to today («Diese Woche», «Nächste Woche», «In 3 Wochen» …)
                      with the calendar week and its dates below (announced when it changes); «Heute» (only in another week)
@@ -59,82 +61,89 @@
                     </div>
                     <button type="button" x-show="!thisWeek" class="pill mr-1 border-stone-300 bg-white font-medium text-stone-700 hover:bg-stone-50" @click="goToToday()"
                         :title="$t('Back to this week')" x-text="$t('Today')"></button>
-                    <button type="button" class="icon-button" @click="changeWeek(-1)" :aria-label="$t('Previous week')" :title="$t('Previous week')">
+                    <button type="button" class="icon-button" @click="changeWeek(-1)" aria-keyshortcuts="ArrowLeft" :aria-label="$t('Previous week')" :title="`${$t('Previous week')} (←)`">
                         <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                     </button>
-                    <button type="button" class="icon-button" @click="changeWeek(1)" :aria-label="$t('Next week')" :title="$t('Next week')">
+                    <button type="button" class="icon-button" @click="changeWeek(1)" aria-keyshortcuts="ArrowRight" :aria-label="$t('Next week')" :title="`${$t('Next week')} (→)`">
                         <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                     </button>
                 </div>
-                <div class="mt-2 space-y-2">
-                    {{-- Folded like the done items of the lists: «Vergangene Tage (n) ▸» (n = their entries) --}}
-                    <button type="button" x-show="weekDays.past.length" class="min-h-11 text-sm font-medium text-stone-600" @click="pastShown = !pastShown"
-                        :aria-expanded="pastShown ? 'true' : 'false'" x-text="`${$t('Past days')} (${weekDays.pastEntries}) ${pastShown ? '▾' : '▸'}`"></button>
-                    {{-- Nothing planned in the shown week: how to start (the «+» boxes stay below) --}}
-                    <p x-show="weekEmpty && !moving" class="px-0.5 text-sm text-stone-500" x-text="$t('Nothing planned yet. Tap + at a meal to add a dish.')"></p>
-                    <ol class="space-y-2">
-                        <template x-for="day in [...(pastShown ? weekDays.past : []), ...weekDays.shown]" :key="day.date">
-                            {{-- Cards like the lists' (rounded-lg, stone border, white); today with the app's emerald accent. Title: the
-                                 weekday and the date («Mittwoch 23.12.»), muted for the past days of the current week --}}
-                            <li class="rounded-lg border p-2.5" :class="day.today ? 'border-emerald-300 bg-emerald-50/50' : 'border-stone-200 bg-white'"
-                                :aria-current="day.today ? 'date' : null">
-                                <div class="mb-1.5 flex items-center gap-2 px-0.5">
-                                    <h3 class="min-w-0 flex-1 truncate text-sm">
-                                        <span class="font-medium" :class="day.today ? 'text-emerald-900' : day.date < today ? 'text-stone-500' : 'text-stone-800'" x-text="weekdayLong(day.date)"></span>
-                                        <span class="text-stone-500" x-text="shortDay(day.date)"></span>
-                                    </h3>
-                                    <span x-show="day.today" class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800" x-text="$t('Today')"></span>
-                                    <span x-show="day.date === tomorrow" class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600" x-text="$t('Tomorrow')"></span>
-                                </div>
-                                <div class="grid grid-cols-3 gap-1.5">
-                                    <template x-for="meal in meals" :key="meal">
-                                        <div class="flex min-w-0 flex-col gap-1" role="group" :aria-label="`${dayDate(day.date)} · ${mealLabel(meal)}`">
-                                            <span class="truncate px-0.5 text-xs text-stone-500" x-text="mealLabel(meal)"></span>
-                                            {{-- The dishes of a meal in one box (one meal of several dishes), divided like list rows --}}
-                                            <ul x-show="mealEntries(day, meal).length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
-                                                <template x-for="entry in mealEntries(day, meal)" :key="entry.id">
-                                                    <li>
-                                                        <button type="button" class="block min-h-11 w-full min-w-0 px-2 py-1.5 text-left text-sm leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600 enabled:hover:bg-stone-50"
-                                                            :class="[
-                                                                entry.state === 'done' && 'bg-stone-50 text-stone-500',
-                                                                moving?.id === entry.id ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-600' : moving && 'opacity-60',
-                                                            ]"
-                                                            :disabled="Boolean(moving)" @click="openEntry(entry)" :title="entryMeta(entry)">
-                                                            {{-- Done: greyed with a check (no strikethrough) --}}
-                                                            <span class="line-clamp-3 break-words hyphens-auto">
-                                                                <x-done-check x-show="entry.state === 'done'" class="mr-0.5 inline-block align-[-0.15em]" />
-                                                                <span x-text="entry.title"></span>
-                                                            </span>
-                                                            {{-- Persons and, once on a shopping list, a cart (an icon with a text, not a colour only) --}}
-                                                            <span x-show="entry.persons || entry.list_added_at" class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-stone-500">
-                                                                <svg x-show="entry.list_added_at" viewBox="0 0 24 24" class="size-3.5 shrink-0 text-emerald-700" fill="none" stroke="currentColor" stroke-width="2"
-                                                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></svg>
-                                                                <span x-show="entry.list_added_at" class="sr-only" x-text="$t('On a list')"></span>
-                                                                <span class="truncate" x-text="personsText(entry.recipe, entry.persons)"></span>
-                                                            </span>
-                                                        </button>
-                                                    </li>
-                                                </template>
-                                            </ul>
-                                            {{-- «+» of every meal: an empty meal is a dashed 44 px box (a free slot); below dishes a calm «+» without a box,
-                                                 36 px with a 44 px hit area (.touch-target, the 4 px gap above) --}}
-                                            <button type="button" x-show="!moving"
-                                                class="grid w-full place-items-center rounded-lg text-stone-500 hover:bg-emerald-50 hover:text-emerald-800"
-                                                :class="mealEntries(day, meal).length ? 'touch-target h-9' : 'min-h-11 border border-dashed border-stone-300 hover:border-emerald-600 focus-visible:border-emerald-600'"
-                                                @click="openAdd(day.date, meal)" :aria-label="$t('Add to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })"
-                                                :title="$t('Add to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })">
-                                                <svg viewBox="0 0 24 24" :class="mealEntries(day, meal).length ? 'size-4' : 'size-5'" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                                            </button>
-                                            {{-- Moving an entry: every other meal is a target (at its end) --}}
-                                            <button type="button" x-show="isMoveTarget(day.date, meal)"
-                                                class="min-h-11 w-full rounded-lg border-2 border-dashed border-emerald-600 bg-emerald-50 px-1 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
-                                                @click="moveHere(day.date, meal)" :aria-label="$t('Move to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })" x-text="$t('Here')"></button>
-                                        </div>
-                                    </template>
-                                </div>
-                            </li>
-                        </template>
-                    </ol>
+                {{-- The days (swiped and sliding in: `slideStyle`); clipped sideways so a swipe never scrolls the page --}}
+                <div class="mt-2 overflow-x-clip">
+                    <div class="space-y-2" :style="slideStyle">
+                        {{-- Folded like the done items of the lists: «Vergangene Tage (n) ▸» (n = their entries) --}}
+                        <button type="button" x-show="weekDays.past.length" class="min-h-11 text-sm font-medium text-stone-600" @click="pastShown = !pastShown"
+                            :aria-expanded="pastShown ? 'true' : 'false'" x-text="`${$t('Past days')} (${weekDays.pastEntries}) ${pastShown ? '▾' : '▸'}`"></button>
+                        {{-- Nothing planned in the shown week: how to start (the «+» boxes stay below) and how to change the week --}}
+                        <p x-show="weekEmpty && !moving" class="px-0.5 text-sm text-stone-500">
+                            <span x-text="$t('Nothing planned yet. Tap + at a meal to add a dish.')"></span>
+                            <span class="pointer-fine:hidden" x-text="$t('Swipe sideways for another week.')"></span>
+                            <span class="pointer-coarse:hidden" x-text="$t('The arrow keys ← → change the week.')"></span>
+                        </p>
+                        <ol class="space-y-2">
+                            <template x-for="day in [...(pastShown ? weekDays.past : []), ...weekDays.shown]" :key="day.date">
+                                {{-- Cards like the lists' (rounded-lg, stone border, white); today with the app's emerald accent. Title: the
+                                     weekday and the date («Mittwoch 23.12.»), muted for the past days of the current week --}}
+                                <li class="rounded-lg border p-2.5" :class="day.today ? 'border-emerald-300 bg-emerald-50/50' : 'border-stone-200 bg-white'"
+                                    :aria-current="day.today ? 'date' : null">
+                                    <div class="mb-1.5 flex items-center gap-2 px-0.5">
+                                        <h3 class="min-w-0 flex-1 truncate text-sm">
+                                            <span class="font-medium" :class="day.today ? 'text-emerald-900' : day.date < today ? 'text-stone-500' : 'text-stone-800'" x-text="weekdayLong(day.date)"></span>
+                                            <span class="text-stone-500" x-text="shortDay(day.date)"></span>
+                                        </h3>
+                                        <span x-show="day.today" class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800" x-text="$t('Today')"></span>
+                                        <span x-show="day.date === tomorrow" class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600" x-text="$t('Tomorrow')"></span>
+                                    </div>
+                                    <div class="grid grid-cols-3 gap-1.5">
+                                        <template x-for="meal in meals" :key="meal">
+                                            <div class="flex min-w-0 flex-col gap-1" role="group" :aria-label="`${dayDate(day.date)} · ${mealLabel(meal)}`">
+                                                <span class="truncate px-0.5 text-xs text-stone-500" x-text="mealLabel(meal)"></span>
+                                                {{-- The dishes of a meal in one box (one meal of several dishes), divided like list rows --}}
+                                                <ul x-show="mealEntries(day, meal).length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
+                                                    <template x-for="entry in mealEntries(day, meal)" :key="entry.id">
+                                                        <li>
+                                                            <button type="button" class="block min-h-11 w-full min-w-0 px-2 py-1.5 text-left text-sm leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600 enabled:hover:bg-stone-50"
+                                                                :class="[
+                                                                    entry.state === 'done' && 'bg-stone-50 text-stone-500',
+                                                                    moving?.id === entry.id ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-600' : moving && 'opacity-60',
+                                                                ]"
+                                                                :disabled="Boolean(moving)" @click="openEntry(entry)" :title="entryMeta(entry)">
+                                                                {{-- Done: greyed with a check (no strikethrough) --}}
+                                                                <span class="line-clamp-3 break-words hyphens-auto">
+                                                                    <x-done-check x-show="entry.state === 'done'" class="mr-0.5 inline-block align-[-0.15em]" />
+                                                                    <span x-text="entry.title"></span>
+                                                                </span>
+                                                                {{-- Persons and, once on a shopping list, a cart (an icon with a text, not a colour only) --}}
+                                                                <span x-show="entry.persons || entry.list_added_at" class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-stone-500">
+                                                                    <svg x-show="entry.list_added_at" viewBox="0 0 24 24" class="size-3.5 shrink-0 text-emerald-700" fill="none" stroke="currentColor" stroke-width="2"
+                                                                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></svg>
+                                                                    <span x-show="entry.list_added_at" class="sr-only" x-text="$t('On a list')"></span>
+                                                                    <span class="truncate" x-text="personsText(entry.recipe, entry.persons)"></span>
+                                                                </span>
+                                                            </button>
+                                                        </li>
+                                                    </template>
+                                                </ul>
+                                                {{-- «+» of every meal: an empty meal is a dashed 44 px box (a free slot); below dishes a calm «+» without a box,
+                                                     36 px with a 44 px hit area (.touch-target, the 4 px gap above) --}}
+                                                <button type="button" x-show="!moving"
+                                                    class="grid w-full place-items-center rounded-lg text-stone-500 hover:bg-emerald-50 hover:text-emerald-800"
+                                                    :class="mealEntries(day, meal).length ? 'touch-target h-9' : 'min-h-11 border border-dashed border-stone-300 hover:border-emerald-600 focus-visible:border-emerald-600'"
+                                                    @click="openAdd(day.date, meal)" :aria-label="$t('Add to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })"
+                                                    :title="$t('Add to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })">
+                                                    <svg viewBox="0 0 24 24" :class="mealEntries(day, meal).length ? 'size-4' : 'size-5'" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                                                </button>
+                                                {{-- Moving an entry: every other meal is a target (at its end) --}}
+                                                <button type="button" x-show="isMoveTarget(day.date, meal)"
+                                                    class="min-h-11 w-full rounded-lg border-2 border-dashed border-emerald-600 bg-emerald-50 px-1 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
+                                                    @click="moveHere(day.date, meal)" :aria-label="$t('Move to :day :meal', { day: dayDate(day.date), meal: mealLabel(meal) })" x-text="$t('Here')"></button>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </li>
+                            </template>
+                        </ol>
+                    </div>
                 </div>
             </section>
 

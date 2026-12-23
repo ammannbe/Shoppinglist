@@ -17,6 +17,7 @@ import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.j
 import { offlineTips } from './offline-tip.js';
 import { requests } from './requests.js';
 import { servingsCheck } from './servings-check.js';
+import { bindWeekSwipe, keyDirection } from './week-swipe.js';
 
 // Menüplan tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
 // meal-plan-store.js): plan switcher and sharing on top, then the week first (the calendar week Monday–Sunday,
@@ -31,6 +32,9 @@ import { servingsCheck } from './servings-check.js';
 // saved recipe (GET /planned-recipes, cached), else a stand-in from the items. Usable without the assistant.
 
 const api = createApi();
+// Days of the week at rest (no swipe, no slide).
+const RESTING = { x: 0, fade: 0, animate: false };
+const reducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 // The user's saved recipes as last loaded (GET /planned-recipes), removed with the local data.
 const CACHE_KEY = 'shoppinglist.recipes';
 // Shopping list entries were last put on (device only), shared with the planner's plan sheet.
@@ -91,6 +95,12 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         // The week bar is stuck below the header (watchStuck): a hairline separates it from the days below.
         weekStuck: false,
         stuckObserver: null,
+        // The days of the week while swiped or sliding in (`slideStyle`): offset (px), fading (0–1), animated.
+        slide: RESTING,
+        slideTimer: null,
+        slideFrame: null,
+        // Removes the swipe listeners of the week (bindSwipe).
+        unbindSwipe: null,
         // Offline: «Suchen» of the add dialog is greyed out, a tap shows the tooltip (<x-offline-tip key="own">).
         ...offlineTips(),
 
@@ -123,6 +133,14 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             // Esc ends moving (a dialog on top closes first).
             window.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && this.moving && !document.querySelector('dialog[open]')) this.cancelMove();
+            });
+            // ← / → change the week like ‹ › (not while typing, in a select, a menu or a dialog; Alt+← stays the browser's back).
+            window.addEventListener('keydown', (event) => {
+                if (this.route?.view !== 'recipes' || !this.accountReady || !this.plan || this.menu || document.querySelector('dialog[open]')) return;
+                const direction = keyDirection(event);
+                if (!direction) return;
+                event.preventDefault();
+                this.changeWeek(direction);
             });
             this.scheduleMidnight();
             // The first plan is created once the device knows the account's plans (synced or offline).
@@ -319,13 +337,78 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         },
 
         /**
-         * Shows the week `weeks` away from the shown one (‹ ›, «Heute»); while scrolled into the days, the new week is
-         * shown from its start.
+         * Shows the week `weeks` away from the shown one (‹ ›, «Heute», ← →, a swipe): the same data as before, read
+         * from RxDB (offline too). While scrolled into the days the new week is shown from its start; its days slide in
+         * from the side they come from (not with reduced motion).
          */
         changeWeek(weeks) {
             if (!weeks) return;
             this.moveWindow(weeks);
             this.revealWeek();
+            this.slideIn(weeks);
+        },
+
+        // ---- swiping between the weeks (resources/js/week-swipe.js): touch and pen on the week (bar and days)
+
+        /** Binds the swipe to the week section (x-init; the section is built again when the tab is shown again). */
+        bindSwipe(element) {
+            this.unbindSwipe?.();
+            this.unbindSwipe = bindWeekSwipe(element, {
+                enabled: () => this.swipeEnabled,
+                onDrag: (dx) => this.dragWeek(dx, element.getBoundingClientRect().width),
+                onEnd: (direction) => (direction ? this.changeWeek(direction) : this.settleWeek()),
+            });
+        },
+
+        /** No swipe while a dialog, a menu or moving an entry is open (‹ › still work while moving). */
+        get swipeEnabled() {
+            return this.route?.view === 'recipes' && !this.moving && !this.menu && !document.querySelector('dialog[open]');
+        },
+
+        /** The days follow the finger and fade a little; with reduced motion they only fade. */
+        dragWeek(dx, width) {
+            clearTimeout(this.slideTimer);
+            cancelAnimationFrame(this.slideFrame);
+            const fade = Math.min(Math.abs(dx) / (width || 1), 1) * 0.5;
+            this.slide = { x: reducedMotion() ? 0 : dx, fade, animate: false };
+        },
+
+        /** A swipe too short for another week: back into place. */
+        settleWeek() {
+            clearTimeout(this.slideTimer);
+            cancelAnimationFrame(this.slideFrame);
+            if (reducedMotion()) {
+                this.slide = RESTING;
+                return;
+            }
+            this.slide = { x: 0, fade: 0, animate: true };
+            this.slideTimer = setTimeout(() => { this.slide = RESTING; }, 220);
+        },
+
+        /** The new week's days come in from the right (later weeks) or the left (earlier ones). */
+        slideIn(weeks) {
+            clearTimeout(this.slideTimer);
+            cancelAnimationFrame(this.slideFrame);
+            if (reducedMotion()) {
+                this.slide = RESTING;
+                return;
+            }
+            this.slide = { x: weeks > 0 ? 48 : -48, fade: 0.6, animate: false };
+            // Two frames: the start position is painted before the transition runs.
+            this.slideFrame = requestAnimationFrame(() => {
+                this.slideFrame = requestAnimationFrame(() => {
+                    this.slide = { x: 0, fade: 0, animate: true };
+                    this.slideTimer = setTimeout(() => { this.slide = RESTING; }, 220);
+                });
+            });
+        },
+
+        /** Style of the days: none at rest (no transform, no stacking context). */
+        get slideStyle() {
+            const { x, fade, animate } = this.slide;
+            if (!x && !fade && !animate) return '';
+
+            return `transform: translate3d(${x}px, 0, 0); opacity: ${1 - fade};${animate ? ' transition: transform 180ms ease-out, opacity 180ms ease-out;' : ''}`;
         },
 
         /** «Heute» of the week bar: back to the current week. */
