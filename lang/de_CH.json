@@ -8,6 +8,7 @@
     ":count offers": ":count Aktionen",
     ":count saved to “:list”": ":count in «:list» gespeichert",
     ":count servings": ":count Personen",
+    "1 serving": "1 Person",
     ":email invited you to the household \":household\". Lists shared with the household are shared with all its members.": ":email hat dich in den Haushalt «:household» eingeladen. Listen, die mit dem Haushalt geteilt sind, sehen alle Mitglieder.",
     ":email is already a member.": ":email ist bereits Mitglied.",
     ":email shared the shopping list \":list\" with you.": ":email hat die Einkaufsliste «:list» mit dir geteilt.",
