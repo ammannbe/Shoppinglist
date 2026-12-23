@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-    activePlan, addDays, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, inHistory,
-    householdSize, isOpenEntry, linkKey, listAddedChanges, localDate, localOnly, movedWindow, nextEntryPosition, normalizePersons, openEntryOf, orderChanges, personsDefault,
-    plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf, snapshotBytes, sortPlans, unscheduleChanges, weekStart,
-    windowDays,
+    activePlan, addDays, againEntry, capSnapshot, daysBetween, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, inHistory,
+    householdSize, isOpenEntry, isoWeek, linkKey, listAddedChanges, localDate, localOnly, movedWindow, nextEntryPosition, normalizePersons, openEntryOf, orderChanges, personsDefault,
+    plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, relativeWeek, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf, snapshotBytes, sortPlans, unscheduleChanges,
+    weekOffset, weekStart, windowDays,
 } from '../../resources/js/meal-plan.js';
 
 const entry = (fields) => ({ id: fields.id ?? 'e', meal_plan_id: 'p', state: 'saved', date: null, meal: null, persons: null, kind: 'recipe', title: 'Suppe', recipe: null, list_added_at: null, ...fields });
@@ -24,6 +24,39 @@ describe('dates and the week', () => {
         expect(weekStart('2026-12-14')).toBe('2026-12-14');
         expect(weekStart('2027-01-01')).toBe('2026-12-28');
         expect(weekStart('2026-03-29')).toBe('2026-03-23');
+    });
+
+    it('counts calendar days across months, years and DST changes', () => {
+        expect(daysBetween('2026-12-21', '2026-12-28')).toBe(7);
+        expect(daysBetween('2026-12-28', '2026-12-21')).toBe(-7);
+        expect(daysBetween('2026-12-30', '2027-01-02')).toBe(3);
+        expect(daysBetween('2026-03-28', '2026-03-30')).toBe(2);
+    });
+
+    it('numbers the calendar weeks like ISO 8601 («KW»)', () => {
+        expect(isoWeek('2026-12-23')).toEqual({ week: 52, year: 2026 });
+        // 2026 starts on a Thursday: 53 weeks, the last one reaches into January.
+        expect(isoWeek('2026-12-28')).toEqual({ week: 53, year: 2026 });
+        expect(isoWeek('2027-01-03')).toEqual({ week: 53, year: 2026 });
+        expect(isoWeek('2027-01-04')).toEqual({ week: 1, year: 2027 });
+        expect(isoWeek('2026-01-01')).toEqual({ week: 1, year: 2026 });
+        // The end of December can be week 1 of the next year.
+        expect(isoWeek('2024-12-30')).toEqual({ week: 1, year: 2025 });
+        expect(isoWeek('2021-01-01')).toEqual({ week: 53, year: 2020 });
+        expect(isoWeek('2026-03-30')).toEqual({ week: 14, year: 2026 });
+    });
+
+    it('names a week relative to the current one', () => {
+        // Wednesday 23.12.: the current week starts on Monday 21.12.
+        expect(weekOffset('2026-12-21', '2026-12-23')).toBe(0);
+        expect(weekOffset('2026-12-28', '2026-12-23')).toBe(1);
+        expect(weekOffset('2026-12-14', '2026-12-23')).toBe(-1);
+        expect(weekOffset('2027-01-11', '2026-12-27')).toBe(3);
+        expect(relativeWeek(0)).toEqual({ key: 'This week' });
+        expect(relativeWeek(1)).toEqual({ key: 'Next week' });
+        expect(relativeWeek(-1)).toEqual({ key: 'Last week' });
+        expect(relativeWeek(3)).toEqual({ key: 'In :count weeks', count: 3 });
+        expect(relativeWeek(-2)).toEqual({ key: ':count weeks ago', count: 2 });
     });
 });
 

@@ -3,9 +3,9 @@ import { createApi, HttpError } from './api.js';
 import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import {
-    againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, linkKey, listAddedChanges,
-    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf, unscheduleChanges,
-    weekday, weekStart,
+    againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, isoWeek, linkKey, listAddedChanges,
+    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, relativeWeek, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf,
+    unscheduleChanges, weekday, weekOffset, weekStart,
 } from './meal-plan.js';
 import {
     createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, moveEntry, orderSlot, patchEntry, planEntries, plans, removeEntry, removePlan,
@@ -88,6 +88,9 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         pastShown: false,
         // «Verlauf (n)» shown (collapsed by default like the done items of the lists, device only, not kept).
         historyShown: false,
+        // The week bar is stuck below the header (watchStuck): a hairline separates it from the days below.
+        weekStuck: false,
+        stuckObserver: null,
         // Offline: «Suchen» of the add dialog is greyed out, a tap shows the tooltip (<x-offline-tip key="own">).
         ...offlineTips(),
 
@@ -290,9 +293,53 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return this.start === weekStart(this.today);
         },
 
+        /** Title of the week bar: the shown week relative to the current one («Diese Woche», «Nächste Woche», «In 3 Wochen»). */
+        get weekTitle() {
+            const { key, count } = relativeWeek(weekOffset(this.start, this.today));
+
+            return this.$t(key, count ? { count } : {});
+        },
+
+        /** «KW 52 · 21.12. – 27.12.»; a week of another year than today's names it («KW 2/2027»). */
+        get weekSubtitle() {
+            const { week, year } = isoWeek(this.start);
+            const number = year === isoWeek(this.today).year ? week : `${week}/${year}`;
+
+            return `${this.$t('Week :number', { number })} · ${this.windowLabel}`;
+        },
+
         /** ‹ › by whole weeks; 0 = back to the current week. */
         moveWindow(weeks) {
             this.start = weeks === 0 ? weekStart(this.today) : addDays(weekStart(this.start), weeks * 7);
+        },
+
+        /**
+         * Shows the week `weeks` away from the shown one (‹ ›, «Heute»); while scrolled into the days, the new week is
+         * shown from its start.
+         */
+        changeWeek(weeks) {
+            if (!weeks) return;
+            this.moveWindow(weeks);
+            this.revealWeek();
+        },
+
+        /** «Heute» of the week bar: back to the current week. */
+        goToToday() {
+            this.changeWeek(-weekOffset(this.start, this.today));
+        },
+
+        /**
+         * The week bar is stuck below the header once the sentinel above it scrolled under the header: then it shows a
+         * hairline. The header's height is measured (safe area on top).
+         */
+        watchStuck(sentinel) {
+            this.stuckObserver?.disconnect();
+            if (!('IntersectionObserver' in window)) return;
+            const header = Math.ceil(document.querySelector('header')?.getBoundingClientRect().height ?? 0);
+            this.stuckObserver = new IntersectionObserver(([entry]) => {
+                this.weekStuck = !entry.isIntersecting && entry.boundingClientRect.top < header;
+            }, { rootMargin: `-${header}px 0px 0px 0px` });
+            this.stuckObserver.observe(sentinel);
         },
 
         /** «7.12.» */
