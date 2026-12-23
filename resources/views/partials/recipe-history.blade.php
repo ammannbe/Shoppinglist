@@ -1,11 +1,11 @@
 {{--
     Menüplan tab (#/recipes, resources/js/recipe-history.js) = the shared recipe week plan («Rezepte-Wochenplan»):
-    plan switcher and «…» (rename, share, delete or leave) on top, «Vorgemerkt» (saved entries: a quick entry bookmarks a
-    dish as free text, the magnifier opens the add dialog for own recipes and earlier dishes, users with the assistant
-    get «Im Planer suchen»), «Diese Woche» (the calendar week Monday–Sunday, ‹ › by a week, one card per day with zMorge /
-    zMittag / zNacht side by side, several entries per meal, every meal with its «+»; in the current week the days
-    before today are folded into «Vergangene Tage (n)») and «Verlauf (n)» (done, or scheduled before this week's Monday;
-    greyed with a check; collapsed like the done items of the lists). Same components and look as the lists and the
+    plan switcher and «…» (rename, share, delete or leave) on top, then the week first (the main content: the calendar
+    week Monday–Sunday, ‹ › by a week, one card per day with zMorge / zMittag / zNacht side by side, several entries per
+    meal, every meal with its «+»; in the current week the days before today are folded into «Vergangene Tage (n)»),
+    «Vorgemerkt» below it (saved entries: a quick entry bookmarks a dish as free text, the magnifier opens the add dialog
+    for own recipes and earlier dishes, users with the assistant get «Im Planer suchen») and «Verlauf (n)» (done, or
+    scheduled before this week's Monday; greyed with a check; collapsed like the done items of the lists). Same components and look as the lists and the
     Vorrat (quick entry, swipe rows, SVG chevrons, stone cards, 44 px targets; the app has no dark mode). Entries live in RxDB (offline, synced, shared with the plan's members). Tap opens the details
     (recipe dialog, centered) with day, meal, order within the meal, persons and the actions; «+» adds a free text, a
     bookmarked or earlier entry or an own recipe. «Verschieben» (dialog) and «Einplanen …» (rows of «Vorgemerkt») turn
@@ -37,49 +37,6 @@
     {{-- Only built while shown: the history grows and would slow down the app start --}}
     <template x-if="accountReady && plan && route.view === 'recipes'">
         <div class="space-y-5">
-            {{-- Vorgemerkt: recipes and texts without a day. Quick entry like the lists' sections (field + «+», 44 px): the
-                 dish is bookmarked as free text (no planner needed, offline); the magnifier opens the add dialog (own
-                 recipes of the recipe app, earlier dishes). Rows like list rows: tap opens the entry; swipe, long press or
-                 «…»: «Einplanen …» (into a meal), «Auf Liste …», «Entfernen»; hold and move (touch) or drag (mouse) orders them. --}}
-            <section class="space-y-2" aria-labelledby="menu-bookmarked">
-                <div class="flex min-h-11 items-center gap-2">
-                    <h2 id="menu-bookmarked" class="section-title min-w-0 flex-1">
-                        <span x-text="$t('Bookmarked')"></span>
-                        <span x-show="groups.saved.length" class="section-count" x-text="groups.saved.length"></span>
-                    </h2>
-                    <a x-show="plannerAvailable" href="#/planner" class="touch-target shrink-0 text-sm font-medium text-emerald-800 underline underline-offset-2"
-                        @click.prevent="openPlanner()" x-text="$t('Find in the planner')"></a>
-                </div>
-                <form x-show="!moving" @submit.prevent="bookmarkText()" class="flex items-start gap-2">
-                    <input x-model="quickText" class="field h-11 min-w-0 flex-1" maxlength="255" autocomplete="off" enterkeyhint="enter"
-                        :placeholder="$t('Bookmark a dish')" :aria-label="$t('Bookmark a dish')">
-                    <button class="button-secondary size-11 shrink-0 px-0 py-0" :aria-label="$t('Bookmark')" :title="$t('Bookmark')">
-                        <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-                    </button>
-                    <button type="button" x-show="recipeApp?.connected || groups.history.length" class="button-secondary size-11 shrink-0 px-0 py-0" @click="openAdd()"
-                        :aria-label="$t('Search recipes and earlier dishes')" :title="$t('Search recipes and earlier dishes')">
-                        <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
-                    </button>
-                </form>
-                {{-- Moving an entry of the week: «Vorgemerkt» is a target too --}}
-                <button type="button" x-show="isMoveTarget(null)" class="flex min-h-11 w-full items-center justify-center rounded-lg border-2 border-dashed border-emerald-600 bg-emerald-50 px-3 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
-                    @click="moveHere()" x-text="$t('Move here (no day)')"></button>
-                <p x-show="!groups.saved.length && !moving" class="py-2 text-sm text-stone-500" x-text="$t('Nothing bookmarked.')"></p>
-                <ul x-show="groups.saved.length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white" @row-move="moveSaved($event.detail)">
-                    <template x-for="entry in groups.saved" :key="entry.id">
-                        <x-swipe-row actions="entryActions(entry)" x-bind:data-sort-id="entry.id">
-                            <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left pointer-coarse:pr-4 pointer-fine:pr-3"
-                                :class="moving?.id === entry.id ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-600' : moving && 'opacity-60'" :disabled="Boolean(moving)" @click="openEntry(entry)">
-                                <span class="min-w-0 flex-1">
-                                    <span class="block truncate font-medium" x-text="entry.title"></span>
-                                    <span class="block truncate text-xs text-stone-500" x-text="entryMeta(entry)"></span>
-                                </span>
-                            </button>
-                        </x-swipe-row>
-                    </template>
-                </ul>
-            </section>
-
             {{-- Diese Woche: the calendar week Monday–Sunday (‹ › by whole weeks). Each day is a card with zMorge /
                  zMittag / zNacht side by side (three equal columns, also at 390 px): a meal shows its entries (several
                  per meal, in their order; tap opens the entry) and its «+» (adds into the meal: 44 px while empty, a
@@ -87,7 +44,7 @@
                  «Hierhin» instead. Today's card is highlighted. In the current week the days before today are folded into
                  «Vergangene Tage (n)» (n = their entries, collapsed), so the week starts at today; a browsed week shows
                  all days. --}}
-            <section class="space-y-2" :aria-label="$t('This week')">
+            <section data-week class="scroll-mt-[calc(3rem+1px+env(safe-area-inset-top))] space-y-2" :aria-label="$t('This week')">
                 <div class="flex items-center gap-1">
                     <h2 class="section-title min-w-0 flex-1 gap-1">
                         <span class="truncate" x-text="thisWeek ? $t('This week') : windowLabel"></span>
@@ -148,6 +105,49 @@
                         </li>
                     </template>
                 </ol>
+            </section>
+
+            {{-- Vorgemerkt: recipes and texts without a day. Quick entry like the lists' sections (field + «+», 44 px): the
+                 dish is bookmarked as free text (no planner needed, offline); the magnifier opens the add dialog (own
+                 recipes of the recipe app, earlier dishes). Rows like list rows: tap opens the entry; swipe, long press or
+                 «…»: «Einplanen …» (into a meal), «Auf Liste …», «Entfernen»; hold and move (touch) or drag (mouse) orders them. --}}
+            <section class="space-y-2" aria-labelledby="menu-bookmarked">
+                <div class="flex min-h-11 items-center gap-2">
+                    <h2 id="menu-bookmarked" class="section-title min-w-0 flex-1">
+                        <span x-text="$t('Bookmarked')"></span>
+                        <span x-show="groups.saved.length" class="section-count" x-text="groups.saved.length"></span>
+                    </h2>
+                    <a x-show="plannerAvailable" href="#/planner" class="touch-target shrink-0 text-sm font-medium text-emerald-800 underline underline-offset-2"
+                        @click.prevent="openPlanner()" x-text="$t('Find in the planner')"></a>
+                </div>
+                <form x-show="!moving" @submit.prevent="bookmarkText()" class="flex items-start gap-2">
+                    <input x-model="quickText" class="field h-11 min-w-0 flex-1" maxlength="255" autocomplete="off" enterkeyhint="enter"
+                        :placeholder="$t('Bookmark a dish')" :aria-label="$t('Bookmark a dish')">
+                    <button class="button-secondary size-11 shrink-0 px-0 py-0" :aria-label="$t('Bookmark')" :title="$t('Bookmark')">
+                        <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+                    </button>
+                    <button type="button" x-show="recipeApp?.connected || groups.history.length" class="button-secondary size-11 shrink-0 px-0 py-0" @click="openAdd()"
+                        :aria-label="$t('Search recipes and earlier dishes')" :title="$t('Search recipes and earlier dishes')">
+                        <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+                    </button>
+                </form>
+                {{-- Moving an entry of the week: «Vorgemerkt» is a target too --}}
+                <button type="button" x-show="isMoveTarget(null)" class="flex min-h-11 w-full items-center justify-center rounded-lg border-2 border-dashed border-emerald-600 bg-emerald-50 px-3 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
+                    @click="moveHere()" x-text="$t('Move here (no day)')"></button>
+                <p x-show="!groups.saved.length && !moving" class="py-2 text-sm text-stone-500" x-text="$t('Nothing bookmarked.')"></p>
+                <ul x-show="groups.saved.length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white" @row-move="moveSaved($event.detail)">
+                    <template x-for="entry in groups.saved" :key="entry.id">
+                        <x-swipe-row actions="entryActions(entry)" x-bind:data-sort-id="entry.id">
+                            <button type="button" class="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left pointer-coarse:pr-4 pointer-fine:pr-3"
+                                :class="moving?.id === entry.id ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-600' : moving && 'opacity-60'" :disabled="Boolean(moving)" @click="openEntry(entry)">
+                                <span class="min-w-0 flex-1">
+                                    <span class="block truncate font-medium" x-text="entry.title"></span>
+                                    <span class="block truncate text-xs text-stone-500" x-text="entryMeta(entry)"></span>
+                                </span>
+                            </button>
+                        </x-swipe-row>
+                    </template>
+                </ul>
             </section>
 
             {{-- Verlauf: done, or scheduled before this week's Monday (derived); greyed with a check. Collapsed like the

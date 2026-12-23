@@ -19,10 +19,10 @@ import { requests } from './requests.js';
 import { servingsCheck } from './servings-check.js';
 
 // Menüplan tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
-// meal-plan-store.js): plan switcher and sharing on top, then «Vorgemerkt» (saved entries; a quick entry
-// bookmarks a dish as free text, no planner needed), «Diese Woche» (the calendar week Monday–Sunday, browsable
-// by weeks; per day a card with zMorge/zMittag/zNacht side by side, several entries per meal, each meal with
-// its «+») and «Verlauf» (done, or scheduled before this week's Monday). Entries are read and written in
+// meal-plan-store.js): plan switcher and sharing on top, then the week first (the calendar week Monday–Sunday,
+// browsable by weeks; per day a card with zMorge/zMittag/zNacht side by side, several entries per meal, each
+// meal with its «+»), «Vorgemerkt» below it (saved entries; a quick entry bookmarks a dish as free text, no
+// planner needed) and «Verlauf» (done, or scheduled before this week's Monday). Entries are read and written in
 // RxDB (offline, synced, shared with the plan's members).
 // A tap opens the details (recipe dialog): day and meal, order within the meal (↑/↓), persons, onto a shopping
 // list, «Verschieben» (the meals become targets, a tap moves it), remove, plan again (no «Erledigt»: `done` comes
@@ -492,10 +492,14 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         // ---- moving an entry into another meal («Verschieben», «Einplanen …»): tap a target, works on touch and offline
 
-        /** The meals of the week (and «Vorgemerkt» for a planned entry) become targets; the bar at the bottom cancels. */
+        /**
+         * The meals of the week (and «Vorgemerkt» for a planned entry) become targets; the bar at the bottom cancels.
+         * Planning a bookmarked dish («Einplanen …» below the week) scrolls the week into view when its start is hidden.
+         */
         startMove(entry) {
             const start = () => {
                 this.moving = { id: entry.id, title: entry.title, slot: slotOf(entry) };
+                if (entry.state === 'saved') this.$nextTick(() => this.revealWeek({ smooth: true }));
             };
             if (this.$refs.recipeDialog?.open) closeDialogThen(this.$refs.recipeDialog, start);
             else start();
@@ -503,6 +507,23 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         cancelMove() {
             this.moving = null;
+        },
+
+        /**
+         * Scrolls the week section to the top (below the header) unless its start is in view already: after a week
+         * change while scrolled into the days, and when a bookmarked dish is planned from «Vorgemerkt».
+         */
+        revealWeek({ smooth = false } = {}) {
+            const section = document.querySelector('[data-week]');
+            if (!section) return;
+            const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+            // The floating tab bar covers the bottom of the window.
+            const bar = document.querySelector('[data-tab-bar]');
+            const bottom = bar && bar.getClientRects().length ? bar.getBoundingClientRect().top : window.innerHeight;
+            const { top } = section.getBoundingClientRect();
+            if (top >= header - 1 && top <= bottom - 160) return;
+            const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            section.scrollIntoView({ block: 'start', behavior: smooth && !reduce ? 'smooth' : 'auto' });
         },
 
         /** A meal of a day (`date` null: «Vorgemerkt») is a target of the move unless the entry is there already. */
