@@ -127,6 +127,38 @@ class MealPlanTest extends TestCase
         $this->assertFalse($entry['_deleted']);
     }
 
+    public function test_the_ingredients_of_a_snapshot_keep_their_amounts_and_units(): void
+    {
+        $user = User::factory()->create();
+        $member = User::factory()->create();
+        $plan = $this->createPlan($user);
+        $plan->addMember($member);
+        $ingredients = [
+            ['name' => 'Kürbis', 'amount' => 500, 'unit' => 'g'],
+            ['name' => 'Rahm', 'amount' => 1.5, 'unit' => 'dl'],
+            ['name' => 'Salz', 'amount' => null, 'unit' => null],
+        ];
+        $entryId = $this->createEntry($user, $plan, ['recipe' => ['source' => 'ai', 'key' => null, 'servings' => 4, 'ingredients' => $ingredients]]);
+
+        // The amounts and units of the plan sheet (AI ideas, typed dishes) reach the server and every member's device.
+        $this->assertSame($ingredients, MealEntry::find($entryId)->recipe['ingredients']);
+        $this->assertSame($ingredients, $this->entryDoc($user, $entryId)['recipe']['ingredients']);
+        $this->assertSame($ingredients, $this->entryDoc($member, $entryId)['recipe']['ingredients']);
+
+        // A later change of the entry (persons) keeps them too.
+        $doc = $this->entryDoc($user, $entryId);
+        $this->push($user, 'mealentries', [['assumedMasterState' => $doc, 'newDocumentState' => [...$doc, 'persons' => 2, 'version' => 2]]])
+            ->assertExactJson([]);
+        $this->assertSame($ingredients, $this->entryDoc($member, $entryId)['recipe']['ingredients']);
+
+        // Invalid amounts and units are refused like the other fields.
+        foreach ([['amount' => -1], ['amount' => 'viel'], ['unit' => str_repeat('g', 256)], ['unit' => ['g']]] as $invalid) {
+            $this->push($user, 'mealentries', [['newDocumentState' => ['id' => (string) Str::uuid(), 'meal_plan_id' => $plan->id, 'title' => 'X',
+                'recipe' => ['source' => 'ai', 'ingredients' => [['name' => 'Rüebli', ...$invalid]]]]]])
+                ->assertUnprocessable();
+        }
+    }
+
     public function test_entry_conflicts_return_the_server_state(): void
     {
         $user = User::factory()->create();

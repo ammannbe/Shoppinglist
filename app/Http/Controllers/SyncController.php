@@ -228,7 +228,11 @@ class SyncController extends Controller
             $recipe.'servings_checked' => ['nullable', 'boolean'],
             $recipe.'ingredients' => ['nullable', 'array', 'max:100'],
             $recipe.'ingredients.*' => ['array'],
+            // Every field of an ingredient needs its own rule: validated() keeps only the validated keys of nested
+            // arrays (without these two, amounts and units were dropped and the pull removed them on every device).
             $recipe.'ingredients.*.name' => ['required', 'string', 'max:255'],
+            $recipe.'ingredients.*.amount' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
+            $recipe.'ingredients.*.unit' => ['nullable', 'string', 'max:255'],
             $recipe.'instructions' => ['nullable', 'string', 'max:20000'],
             $recipe.'reason' => ['nullable', 'string', 'max:1000'],
             $recipe.'category' => ['nullable', 'string', 'max:50'],
