@@ -11,8 +11,8 @@
     (e.g. the photo progress of a place), the open items
     (shared item row: check, swipe/long press actions, shop badges and recipe links), «Nichts auf der Liste», and the
     done (used up) items collapsed with «Erledigte entfernen» (undo). No dragging here (order in «Listen verwalten»
-    and in the list's own view). `all` (JS expression, pantry only): false = one place (#/pantry/<id>) with sorting,
-    category headings and dragging, no header and no search.
+    and in the list's own view). `all` (JS expression, pantry only): false = one place (#/pantry/<id>) with category
+    headings and dragging (the sort is the icon in the switcher row), no header and no search.
 --}}
 <div {{ $attributes->merge(['class' => 'space-y-5']) }}>
     <div x-show="({{ $all }}) && sectionEntries" class="space-y-2">
@@ -71,10 +71,10 @@
                 </template>
             </ul>
             @if ($pantry)
-                {{-- One place: sorting (shared per place) and dragging like a list, category headings when sorted by category --}}
+                {{-- One place: dragging like a list (sorting: the icon in the switcher row, shared per place), category
+                     headings when sorted by category --}}
                 <template x-if="!({{ $all }})">
-                    <div x-show="section.open.length" class="pt-2">
-                        <x-sort-select x-show="section.open.length > 1" value="itemSort" change="setItemSort($event.target.value)" sorts="itemSorts" />
+                    <div x-show="section.open.length">
                         <div class="space-y-4">
                             <template x-for="group in openGroupsOf(section.open)" :key="group.key ?? 'all'">
                                 <div>

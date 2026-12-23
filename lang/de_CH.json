@@ -1221,5 +1221,12 @@
     "Add to the pantry": "Zum Vorrat hinzufügen",
     "List for new items": "Liste für neue Artikel",
     "Place for new items": "Ort für neue Einträge",
-    "In the pantry, e.g. “6 eggs”": "Im Vorrat, z. B. «6 Eier»"
+    "In the pantry, e.g. “6 eggs”": "Im Vorrat, z. B. «6 Eier»",
+    "Sort": "Sortieren",
+    "Sort: :sort": "Sortieren: :sort",
+    "Filter by shop (:count active)": "Nach Laden filtern (:count aktiv)",
+    "No shops on this list yet.": "Auf dieser Liste hat noch kein Eintrag einen Laden.",
+    "Items without a shop stay visible.": "Einträge ohne Laden bleiben sichtbar.",
+    "Show all shops": "Alle Läden zeigen",
+    "Reset sorting": "Sortierung zurücksetzen"
 }

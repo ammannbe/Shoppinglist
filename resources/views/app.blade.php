@@ -124,6 +124,30 @@
             actions="[{ id: 'new', label: $t('New list …'), run: () => startNewList() }]"
             menu="route.view === 'lists' ? allMenu('lists') : list ? listActions(list) : []"
             menu-label="list ? $t('Actions for :name', { name: list.name }) : $t('More')" shared="sharedLine(list)">
+            {{-- One list: filter by shop (this device) and sort (shared per list) as icons with a dropdown (<x-header-popover>),
+                 a dot when they differ from the default; they replace the former pills and «Sortierung: …» line --}}
+            <x-header-popover name="filter" uid="list" x-show="route.view === 'list' && list"
+                label="storeFilter.length ? $t('Filter by shop (:count active)', { count: storeFilter.length }) : $t('Filter by shop')" active="storeFilter.length > 0">
+                <x-slot:icon>
+                    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></svg>
+                </x-slot:icon>
+                <p class="popover-heading" x-text="$t('Filter by shop')"></p>
+                <p x-show="!listStoreTags.length" class="px-4 py-2 text-sm text-stone-500" x-text="$t('No shops on this list yet.')"></p>
+                <template x-for="tag in listStoreTags" :key="tag">
+                    <button type="button" role="menuitemcheckbox" class="popover-item" :aria-checked="storeFilter.includes(tag).toString()" @click="toggleStoreFilter(tag)">
+                        <span class="grid size-5 shrink-0 place-items-center rounded border-2" :class="storeFilter.includes(tag) ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-300'" aria-hidden="true">
+                            <svg x-show="storeFilter.includes(tag)" viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
+                        </span>
+                        <img x-show="storeIcon(tag)" :src="storeIcon(tag)" alt="" class="h-5 w-auto max-w-14 shrink-0 rounded bg-white object-contain">
+                        <span class="min-w-0 truncate" x-text="storeLabel(tag)"></span>
+                    </button>
+                </template>
+                <p x-show="listStoreTags.length" class="px-4 pt-1 pb-2 text-xs text-stone-500" x-text="$t('Items without a shop stay visible.')"></p>
+                <div class="my-1 border-t border-stone-100" role="separator"></div>
+                <button type="button" role="menuitem" data-popover-reset class="popover-item text-stone-600" :aria-disabled="(!storeFilter.length).toString()"
+                    @click="storeFilter.length && (clearStoreFilter(), close(true))" x-text="$t('Show all shops')"></button>
+            </x-header-popover>
+            <x-item-sort-popover uid="list" x-show="route.view === 'list' && list" />
             {{-- Scan while shopping «Einkauf» (shopping-scan-area.js): the scan dialog, continuous, ticks the scanned items --}}
             <button type="button" x-show="shownLists.length" class="icon-button shrink-0 text-stone-600" data-shopping-scan @click="startShoppingScan()"
                 :aria-label="list ? $t('Shopping · :list', { list: list.name }) : $t('Scan while shopping')" :title="$t('Scan')"><x-scan-icon /></button>
@@ -153,24 +177,11 @@
                 <div>
                     <p x-show="!openItems.length" class="py-6 text-center text-stone-500" x-text="inPantry ? $t('Nothing at home yet.') : $t('Nothing to buy.')"></p>
 
-                    <x-sort-select x-show="openItems.length > 1" value="itemSort" change="setItemSort($event.target.value)" sorts="itemSorts" />
-
-                    {{-- Filter by shop (this device): items without a shop are always shown --}}
-                    <div x-show="listStoreTags.length > 1 || storeFilter.length" class="mb-3 flex flex-wrap items-center gap-2" role="group" :aria-label="$t('Filter by shop')">
-                        <button type="button" class="pill" :aria-pressed="!storeFilter.length"
-                            :class="storeFilter.length ? 'border-stone-300 bg-white' : 'border-emerald-700 bg-emerald-700 text-white'"
-                            @click="clearStoreFilter()" x-text="$t('All shops')"></button>
-                        <template x-for="tag in listStoreTags" :key="tag">
-                            <button type="button" class="pill max-w-40" :aria-pressed="storeFilter.includes(tag)"
-                                :class="storeFilter.includes(tag) ? 'border-orange-600 bg-orange-600 text-white' : 'border-stone-300 bg-white'"
-                                :title="storeLabel(tag)" @click="toggleStoreFilter(tag)">
-                                <img x-show="storeIcon(tag)" :src="storeIcon(tag)" alt="" class="-ml-1.5 h-5 w-auto max-w-16 shrink-0 rounded bg-white object-contain">
-                                <span class="truncate" x-text="storeLabel(tag)"></span>
-                            </button>
-                        </template>
-                    </div>
-                    <p x-show="shownOpenItems.length < openItems.length" class="mb-2 text-sm text-stone-500"
-                        x-text="$t('Hidden (other shops): :count', { count: openItems.length - shownOpenItems.length })"></p>
+                    {{-- Filtered by shop (icon in the switcher row): how many are hidden, one tap shows all again --}}
+                    <p x-show="shownOpenItems.length < openItems.length" class="mb-2 flex flex-wrap items-center gap-x-3 text-sm text-stone-500">
+                        <span x-text="$t('Hidden (other shops): :count', { count: openItems.length - shownOpenItems.length })"></span>
+                        <button type="button" class="touch-target font-medium text-stone-700 underline" @click="clearStoreFilter()" x-text="$t('Show all shops')"></button>
+                    </p>
 
                     {{-- Sorted by category: one group per category with its heading, otherwise one group without --}}
                     <div class="space-y-4" x-show="shownOpenItems.length">

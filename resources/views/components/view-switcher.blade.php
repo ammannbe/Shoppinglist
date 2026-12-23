@@ -8,7 +8,8 @@
      `view`, `menu` the actions of openMenu(), `shared` the line below. The slot adds buttons left of the «…». --}}
 <div {{ $attributes->merge(['class' => 'view-switcher']) }}
     x-data="viewSwitcher({ value: () => {{ $value }}, views: () => {{ $views }}, actions: () => {{ $actions }}, choose: (view) => {{ $choose }}, menu: () => {{ $menu }}, shared: () => {{ $shared }} })">
-    <div class="flex items-center gap-2">
+    {{-- relative: the dropdowns of the slot's icons (<x-header-popover>) open below the whole row, right-aligned --}}
+    <div class="relative flex items-center gap-2">
         <label class="min-w-0 flex-1">
             <span class="sr-only" x-text="{{ $label }}"></span>
             <select class="field h-11 w-full font-medium" :value="current" @change="changed($event)">

@@ -32,6 +32,8 @@
         menu="allPlaces ? [...allMenu('pantry'), ...(places.length ? [inventoryMenuAction(null)] : [])] : shownPlace ? [...listActions(shownPlace), inventoryMenuAction(shownPlace.id)] : []"
         menu-label="shownPlace ? $t('Actions for :name', { name: shownPlace.name }) : $t('More')"
         shared="sharedLine(shownPlace)">
+        {{-- One place: «Sortieren» as an icon with a dropdown (<x-item-sort-popover>, like a list; no shop filter in the Vorrat) --}}
+        <x-item-sort-popover uid="place" x-show="shownPlace" />
         {{-- Scan into / out of the Vorrat (pantry-scan-area.js): the scan dialog, continuous, with the mode switch --}}
         <button type="button" x-show="places.length" class="icon-button shrink-0 text-stone-600" data-pantry-scan @click="startPantryScan()"
             :aria-label="shownPlace ? $t('Scan · :place', { place: shownPlace.name }) : $t('Scan pantry')" :title="$t('Scan')"><x-scan-icon /></button>

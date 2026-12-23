@@ -50,6 +50,25 @@ class AppShellTest extends TestCase
         $this->assertStringNotContainsString('sectionTexts', $html);
     }
 
+    public function test_filter_and_sort_are_icons_with_a_dropdown_in_the_switcher_row(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // A list: filter by shop and sort; a place: sort. Menu buttons with aria-expanded, a dot and a reset entry.
+        $this->assertSame(1, substr_count($html, 'data-popover="filter"'));
+        $this->assertSame(2, substr_count($html, 'data-popover="sort"'));
+        $this->assertSame(3, substr_count($html, 'x-ref="trigger" class="icon-button relative text-stone-600" aria-haspopup="menu"'));
+        $this->assertSame(3, substr_count($html, 'data-popover-dot'));
+        $this->assertSame(3, substr_count($html, 'data-popover-reset'));
+        $this->assertStringContainsString('active="', file_get_contents(resource_path('views/components/item-sort-popover.blade.php')));
+        $this->assertStringContainsString(':aria-expanded="open.toString()"', $html);
+        $this->assertStringContainsString('role="menuitemradio"', $html);
+        $this->assertStringContainsString('role="menuitemcheckbox"', $html);
+        // The former controls above the items are gone (the offers page and «Listen verwalten» keep their sort line).
+        $this->assertStringNotContainsString('change="setItemSort($event.target.value)"', $html);
+        $this->assertStringNotContainsString('@click="clearStoreFilter()" x-text="$t(\'All shops\')"', $html);
+    }
+
     public function test_the_update_notice_can_be_postponed_and_does_not_block(): void
     {
         $html = $this->get('/')->getContent();

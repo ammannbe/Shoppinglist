@@ -193,6 +193,15 @@ input[type='number']::-webkit-outer-spin-button {
         @apply block w-full px-4 py-2 text-left hover:bg-stone-50;
     }
 
+    /* Entries of the icon dropdowns «Filtern»/«Sortieren» (<x-header-popover>): 44 px rows, a check (radio) or a box
+       (checkbox) in front, the reset entry last (greyed out while nothing differs from the default). */
+    .popover-heading {
+        @apply px-4 pt-2 pb-1 text-xs font-medium tracking-wide text-stone-500 uppercase;
+    }
+    .popover-item {
+        @apply flex min-h-11 w-full items-center gap-3 px-4 text-left hover:bg-stone-50 focus:bg-stone-100 focus:outline-none aria-disabled:cursor-default aria-disabled:text-stone-400 aria-disabled:hover:bg-transparent;
+    }
+
     /* «+» of the quick add (<x-quick-add>, like Chorelist's «Neue Aufgabe»): bottom right of the content column, above
        the tab bar (`--tab-bar-space`) and the safe area; `.fab-raised` while a toast or the update notice shows. z-20:
        above the page and the tab bar, below menus, toasts and the composer. */
