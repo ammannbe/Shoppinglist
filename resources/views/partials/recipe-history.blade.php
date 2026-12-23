@@ -4,8 +4,9 @@
     dish as free text, the magnifier opens the add dialog for own recipes and earlier dishes, users with the assistant
     get «Im Planer suchen»), «Diese Woche» (the calendar week Monday–Sunday, ‹ › by a week, one card per day with zMorge /
     zMittag / zNacht side by side, several entries per meal, every meal with its «+»; in the current week the days
-    before today are folded into «Vergangene Tage (n)») and «Verlauf» (done, or scheduled before this week's Monday;
-    greyed with a check). Entries live in RxDB (offline, synced, shared with the plan's members). Tap opens the details
+    before today are folded into «Vergangene Tage (n)») and «Verlauf (n)» (done, or scheduled before this week's Monday;
+    greyed with a check; collapsed like the done items of the lists). Same components and look as the lists and the
+    Vorrat (quick entry, swipe rows, SVG chevrons, stone cards, 44 px targets; the app has no dark mode). Entries live in RxDB (offline, synced, shared with the plan's members). Tap opens the details
     (recipe dialog, centered) with day, meal, order within the meal, persons and the actions; «+» adds a free text, a
     bookmarked or earlier entry or an own recipe. «Verschieben» (dialog) and «Einplanen …» (rows of «Vorgemerkt») turn
     the meals into targets: a tap moves the entry there (undo in the toast), the bar at the bottom cancels.
@@ -51,7 +52,7 @@
                 </div>
                 <form x-show="!moving" @submit.prevent="bookmarkText()" class="flex items-start gap-2">
                     <input x-model="quickText" class="field h-11 min-w-0 flex-1" maxlength="255" autocomplete="off" enterkeyhint="enter"
-                        :placeholder="$t('Bookmark a dish, e.g. Lasagne')" :aria-label="$t('Bookmark a dish')">
+                        :placeholder="$t('Bookmark a dish')" :aria-label="$t('Bookmark a dish')">
                     <button class="button-secondary size-11 shrink-0 px-0 py-0" :aria-label="$t('Bookmark')" :title="$t('Bookmark')">
                         <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
                     </button>
@@ -93,20 +94,23 @@
                         <span x-show="thisWeek" class="truncate font-normal text-stone-500" x-text="`· ${windowLabel}`"></span>
                     </h2>
                     <button type="button" x-show="!thisWeek" class="min-h-11 px-2 text-sm font-medium text-emerald-800 underline underline-offset-2" @click="moveWindow(0)" x-text="$t('This week')"></button>
-                    <button type="button" class="icon-button" @click="moveWindow(-1)" :aria-label="$t('Previous week')" :title="$t('Previous week')">‹</button>
-                    <button type="button" class="icon-button" @click="moveWindow(1)" :aria-label="$t('Next week')" :title="$t('Next week')">›</button>
+                    {{-- Chevrons like the sections of «Alle Listen» (SVG, not text glyphs) --}}
+                    <button type="button" class="icon-button" @click="moveWindow(-1)" :aria-label="$t('Previous week')" :title="$t('Previous week')">
+                        <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <button type="button" class="icon-button" @click="moveWindow(1)" :aria-label="$t('Next week')" :title="$t('Next week')">
+                        <svg viewBox="0 0 24 24" class="size-5" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
                 </div>
-                <button type="button" x-show="weekDays.past.length" class="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left text-sm font-medium text-stone-600 hover:bg-stone-100"
-                    @click="pastShown = !pastShown" :aria-expanded="pastShown ? 'true' : 'false'">
-                    <span aria-hidden="true" class="w-3" x-text="pastShown ? '▾' : '▸'"></span>
-                    <span x-text="$t('Past days')"></span>
-                    <span class="section-count" x-text="weekDays.pastEntries" :aria-label="$t(':count entries', { count: weekDays.pastEntries })"></span>
-                </button>
+                {{-- Folded like the done items of the lists: «Vergangene Tage (n) ▸» (n = their entries) --}}
+                <button type="button" x-show="weekDays.past.length" class="min-h-11 text-sm font-medium text-stone-600" @click="pastShown = !pastShown"
+                    :aria-expanded="pastShown ? 'true' : 'false'" x-text="`${$t('Past days')} (${weekDays.pastEntries}) ${pastShown ? '▾' : '▸'}`"></button>
                 <ol class="space-y-2">
                     <template x-for="day in [...(pastShown ? weekDays.past : []), ...weekDays.shown]" :key="day.date">
-                        <li class="rounded-xl border p-2.5" :class="day.today ? 'border-emerald-300 bg-emerald-50/50 shadow-sm' : 'border-stone-200 bg-white'"
+                        {{-- Cards like the lists' (rounded-lg, stone border, white); today with the app's emerald accent --}}
+                        <li class="rounded-lg border p-2.5" :class="day.today ? 'border-emerald-300 bg-emerald-50/50' : 'border-stone-200 bg-white'"
                             :aria-current="day.today ? 'date' : null">
-                            <h3 class="mb-1.5 px-0.5 text-sm font-semibold" :class="day.today ? 'text-emerald-900' : weekend(day.date) ? 'text-stone-800' : 'text-stone-600'" x-text="dayLabel(day.date)"></h3>
+                            <h3 class="mb-1.5 px-0.5 text-sm font-medium" :class="day.today ? 'text-emerald-900' : weekend(day.date) ? 'text-stone-800' : 'text-stone-600'" x-text="dayLabel(day.date)"></h3>
                             <div class="grid grid-cols-3 gap-1.5">
                                 <template x-for="meal in meals" :key="meal">
                                     <div class="flex min-w-0 flex-col gap-1" role="group" :aria-label="`${dayDate(day.date)} · ${mealLabel(meal)}`">
@@ -146,29 +150,30 @@
                 </ol>
             </section>
 
-            {{-- Verlauf: done, or scheduled before this week's Monday (derived); greyed with a check --}}
-            <section x-show="groups.history.length" class="space-y-2">
-                <h2 class="section-title">
-                    <span x-text="$t('History')"></span>
-                    <span class="section-count" x-text="groups.history.length"></span>
-                </h2>
-                <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
-                    <template x-for="entry in groups.history" :key="entry.id">
-                        <li x-show="!$store.undo.hidden(entry.id)">
-                            <button type="button" class="flex w-full items-center gap-3 px-4 py-2.5 text-left text-stone-500 hover:bg-stone-50" @click="openEntry(entry)">
-                                <x-done-check />
-                                <span class="min-w-0 flex-1">
-                                    <span class="block truncate" x-text="entry.title"></span>
-                                    <span class="block truncate text-xs text-stone-500" x-text="entryMeta(entry, { withDate: true })"></span>
-                                </span>
-                                <span x-show="progress(entryRecipeOf(entry)).total" class="shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums"
-                                    :class="progress(entryRecipeOf(entry)).done === progress(entryRecipeOf(entry)).total ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'"
-                                    x-text="$t(':done/:total done', progress(entryRecipeOf(entry)))"></span>
-                                <span class="shrink-0 text-stone-400" aria-hidden="true">›</span>
-                            </button>
-                        </li>
-                    </template>
-                </ul>
+            {{-- Verlauf: done, or scheduled before this week's Monday (derived); greyed with a check. Collapsed like the
+                 done items of the lists («Verlauf (n) ▸», device only); the rows are only built while shown (x-if): the
+                 history keeps growing. --}}
+            <section x-show="groups.history.length">
+                <button type="button" class="min-h-11 text-sm font-medium text-stone-600" @click="historyShown = !historyShown" :aria-expanded="historyShown ? 'true' : 'false'"
+                    x-text="`${$t('History')} (${groups.history.length}) ${historyShown ? '▾' : '▸'}`"></button>
+                <template x-if="historyShown">
+                    <ul class="mt-1 divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
+                        <template x-for="entry in groups.history" :key="entry.id">
+                            <li x-show="!$store.undo.hidden(entry.id)">
+                                <button type="button" class="flex min-h-11 w-full items-center gap-3 py-2.5 pr-3 pl-4 text-left text-stone-500 hover:bg-stone-50" @click="openEntry(entry)">
+                                    <x-done-check />
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block truncate" x-text="entry.title"></span>
+                                        <span class="block truncate text-xs text-stone-500" x-text="entryMeta(entry, { withDate: true })"></span>
+                                    </span>
+                                    <span x-show="progress(entryRecipeOf(entry)).total" class="shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums"
+                                        :class="progress(entryRecipeOf(entry)).done === progress(entryRecipeOf(entry)).total ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'"
+                                        x-text="$t(':done/:total done', progress(entryRecipeOf(entry)))"></span>
+                                </button>
+                            </li>
+                        </template>
+                    </ul>
+                </template>
             </section>
         </div>
     </template>
@@ -181,8 +186,9 @@
             <p x-show="detail.unavailable" class="text-xs text-stone-500" x-text="$t('The details of this recipe are not available (removed, or saved by somebody else).')"></p>
         </x-slot:meta>
         <x-slot:linked>
+            {{-- Like the plan sheet: no box, rows with a medium label, the persons stepper of the sheet (64 × 40 field) --}}
             <template x-if="detailEntry">
-                <section class="space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-3">
+                <section class="space-y-3">
                     <div class="grid grid-cols-2 gap-2">
                         <label class="block">
                             <span class="label" x-text="$t('Day')"></span>
@@ -204,7 +210,7 @@
                     </div>
                     {{-- Several entries in the meal (or in «Vorgemerkt»): ↑ / ↓ within it --}}
                     <div x-show="detailSiblings.length > 1" class="flex items-center gap-2">
-                        <span class="label mb-0 flex-1" x-text="$t('Order')"></span>
+                        <span class="flex-1 font-medium" x-text="$t('Order')"></span>
                         <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" :disabled="detailSiblings[0]?.id === detailEntry.id" @click="shift(detailEntry, -1)"
                             :aria-label="$t('Move :name up', { name: detailEntry.title })" :title="$t('Move :name up', { name: detailEntry.title })">
                             <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
@@ -216,10 +222,10 @@
                     </div>
                     {{-- Persons (= the wanted servings; own recipes scale from the base confirmed in the servings check below) --}}
                     <div class="flex items-center gap-2">
-                        <span class="label mb-0 flex-1" x-text="$t('Persons')"></span>
-                        <button type="button" class="icon-button border border-stone-300" @click="setPersons(detailEntry, (detailEntry.persons ?? 1) - 1)" :aria-label="$t('Fewer')">−</button>
-                        <input type="number" min="1" max="100" inputmode="numeric" class="field w-16 text-center" :value="detailEntry.persons ?? ''" @change="setPersons(detailEntry, $event.target.value)" :aria-label="$t('Persons')">
-                        <button type="button" class="icon-button border border-stone-300" @click="setPersons(detailEntry, (detailEntry.persons ?? 0) + 1)" :aria-label="$t('More')">+</button>
+                        <span class="flex-1 font-medium" x-text="$t('Persons')"></span>
+                        <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" @click="setPersons(detailEntry, (detailEntry.persons ?? 1) - 1)" :disabled="(detailEntry.persons ?? 1) <= 1" :aria-label="$t('Fewer')">−</button>
+                        <input type="number" min="1" max="100" inputmode="numeric" class="field h-10 w-16 px-2 py-1 text-center" :value="detailEntry.persons ?? ''" @change="setPersons(detailEntry, $event.target.value)" :aria-label="$t('Persons')">
+                        <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" @click="setPersons(detailEntry, (detailEntry.persons ?? 0) + 1)" :disabled="(detailEntry.persons ?? 0) >= 100" :aria-label="$t('More')">+</button>
                     </div>
                     <p x-show="detailEntry.creator_email && detailEntry.creator_email !== $store.sync.user?.email" class="text-xs text-stone-500" x-text="$t('Added by :email', { email: detailEntry.creator_email })"></p>
                 </section>
@@ -279,7 +285,8 @@
         </template>
     </x-recipe-dialog>
 
-    {{-- Add into a slot (or «Vorgemerkt»): free text, a bookmarked entry (moved), an earlier one (copied), an own recipe --}}
+    {{-- Add into a slot (or «Vorgemerkt»): free text, a bookmarked entry (moved), an earlier one (copied), an own recipe;
+         fields and rows 44 px like the rest of the app --}}
     <dialog x-ref="addDialog" class="dialog" @close="adding = null">
         <template x-if="adding">
             <div class="space-y-4">
@@ -287,12 +294,12 @@
                 <form @submit.prevent="addText()" class="space-y-2">
                     <label class="block">
                         <span class="label" x-text="$t('Dish or text')"></span>
-                        <input x-ref="addText" x-model="adding.text" class="field w-full" maxlength="255" :placeholder="$t('e.g. Müesli')">
+                        <input x-ref="addText" x-model="adding.text" class="field h-11 w-full" maxlength="255" :placeholder="$t('e.g. Müesli')">
                     </label>
                     <div class="flex items-center gap-2">
                         <label class="flex flex-1 items-center gap-2">
                             <span class="label mb-0" x-text="$t('Persons')"></span>
-                            <input type="number" min="1" max="100" inputmode="numeric" class="field w-20 text-center" x-model.number="adding.persons">
+                            <input type="number" min="1" max="100" inputmode="numeric" class="field h-11 w-16 px-2 text-center" x-model.number="adding.persons">
                         </label>
                         <button class="button" :disabled="!adding.text.trim()" x-text="$t('Add')"></button>
                     </div>
@@ -303,7 +310,7 @@
                         <h3 class="label" x-text="$t('From bookmarked')"></h3>
                         <ul class="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200">
                             <template x-for="entry in addCandidates.saved" :key="entry.id">
-                                <li><button type="button" class="block w-full truncate px-3 py-2 text-left hover:bg-stone-50" @click="addFrom(entry)" x-text="entry.title"></button></li>
+                                <li><button type="button" class="block min-h-11 w-full truncate px-3 py-2.5 text-left hover:bg-stone-50" @click="addFrom(entry)" x-text="entry.title"></button></li>
                             </template>
                         </ul>
                     </section>
@@ -314,7 +321,7 @@
                     <h3 class="label" x-text="$t('Own recipe from :name', { name: recipeApp?.name ?? '' })"></h3>
                     {{-- Needs a connection: offline greyed out, a tap shows the tooltip (like the planner's search) --}}
                     <form @submit.prevent="searchOwn()" class="flex gap-2">
-                        <input x-model="adding.query" class="field min-w-0 flex-1" :placeholder="$t('Recipe name')">
+                        <input x-model="adding.query" class="field h-11 min-w-0 flex-1" :placeholder="$t('Recipe name')">
                         <div class="relative flex shrink-0" data-offline-anchor>
                             <x-offline-tip key="own" align="end" />
                             <button class="button-secondary inline-flex items-center gap-2" :class="!$store.sync.online && 'opacity-50'" :aria-disabled="$store.sync.online ? null : 'true'"
@@ -327,7 +334,7 @@
                     <p x-show="adding.searchError" class="text-sm text-red-700" x-text="adding.searchError"></p>
                     <ul x-show="adding.results.length" class="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200">
                         <template x-for="recipe in adding.results" :key="recipe.key ?? recipe.recipe_id">
-                            <li><button type="button" class="block w-full truncate px-3 py-2 text-left hover:bg-stone-50" @click="addOwn(recipe)" x-text="recipe.name"></button></li>
+                            <li><button type="button" class="block min-h-11 w-full truncate px-3 py-2.5 text-left hover:bg-stone-50" @click="addOwn(recipe)" x-text="recipe.name"></button></li>
                         </template>
                     </ul>
                 </section>
@@ -337,7 +344,7 @@
                         <h3 class="label" x-text="$t('From the history')"></h3>
                         <ul class="max-h-48 divide-y divide-stone-100 overflow-y-auto rounded-lg border border-stone-200">
                             <template x-for="entry in addCandidates.history" :key="entry.id">
-                                <li><button type="button" class="block w-full truncate px-3 py-2 text-left hover:bg-stone-50" @click="addFrom(entry)" x-text="entry.title"></button></li>
+                                <li><button type="button" class="block min-h-11 w-full truncate px-3 py-2.5 text-left hover:bg-stone-50" @click="addFrom(entry)" x-text="entry.title"></button></li>
                             </template>
                         </ul>
                     </section>
