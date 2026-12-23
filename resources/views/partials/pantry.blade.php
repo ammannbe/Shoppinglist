@@ -57,6 +57,29 @@
         <p x-show="photoErrorOf(section.list.id)" class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert" x-text="photoErrorOf(section.list.id)"></p>
     </x-list-sections>
 
+    {{-- Adding to the Vorrat: the «+» opens the composer on top of the keyboard (<x-quick-add kind="pantry">, the same as on the
+         lists tab); a place shown alone is the target, «Alle Orte» offers a chip «Ort …» (last used
+         `shoppinglist.quick-add-place`, else the place of the newest item). «Aus Foto erfassen» (camera, AI assistant
+         only, needs a connection) reads photos into the composer's place; progress and errors show at its section. --}}
+    <x-quick-add kind="pantry" shown="route.view === 'pantry' && $store.data.loaded" targets="places"
+        fixed="shownPlace ? shownPlace.id : null" add="insertItemInto(listId, parsed)">
+        <x-slot:actions>
+            <span x-show="$store.sync.user?.assistant && target" class="relative inline-flex shrink-0" data-offline-anchor>
+                <x-offline-tip key-expr="`photo-${target?.id}`" align="end" />
+                <label class="button-secondary w-11 cursor-pointer px-0 py-0" :class="(photoBusy && 'pointer-events-none opacity-50') || (!$store.sync.online && 'opacity-50')"
+                    role="button" tabindex="0" :aria-disabled="($store.sync.online && !photoBusy) ? null : 'true'"
+                    :aria-label="$t('Capture from photo')" :title="$t('Photos of the fridge, freezer or pantry')"
+                    @click="photoPicked($event, target)" @keydown.enter.prevent="$el.click()" @keydown.space.prevent="$el.click()">
+                    <input type="file" accept="image/*" multiple class="sr-only" tabindex="-1" :disabled="Boolean(photoBusy)" @change="readPhotos($event, target); close()">
+                    <x-spinner x-show="photoBusy && photoBusy === target?.id" />
+                    <svg x-show="!photoBusy || photoBusy !== target?.id" viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14.5 4h-5L7.5 6.5H4.5A1.5 1.5 0 0 0 3 8v10a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V8a1.5 1.5 0 0 0-1.5-1.5h-3z"/><circle cx="12" cy="12.5" r="3.5"/>
+                    </svg>
+                </label>
+            </span>
+        </x-slot:actions>
+    </x-quick-add>
+
     {{-- Restock a pantry item: pick the shopping list (several, none used yet) or create one (none exists) --}}
     <dialog x-ref="restockDialog" class="dialog" @close="restockClosed()">
         <template x-if="restocking">
