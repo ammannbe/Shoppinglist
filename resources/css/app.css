@@ -36,6 +36,9 @@ html.row-held body {
    0.5rem above the bottom edge (plus the safe area), 0.5rem gap above it. */
 :root {
     --tab-bar-space: 0px;
+    /* Height of one form control row (44 px touch target): text fields, selects, buttons and icon buttons that stand
+       next to each other share it, so a field is never lower than the «Hinzufügen» button or the shop picker beside it. */
+    --control-height: 2.75rem;
 }
 body.has-tab-bar {
     --tab-bar-space: 4.5rem;
@@ -64,6 +67,11 @@ input[type='number']::-webkit-outer-spin-button {
     .field {
         @apply rounded-lg border border-stone-300 bg-white px-3 py-2 text-base focus:border-emerald-600 focus:outline-none;
     }
+    /* Same height as the buttons beside it (`--control-height`; padding + line height alone made 42 px). Compact number
+       fields (planner, servings) keep their own height. */
+    .field:not([type='number']) {
+        min-height: var(--control-height);
+    }
 
     .label {
         @apply mb-1 block text-sm font-medium text-stone-600;
@@ -71,15 +79,15 @@ input[type='number']::-webkit-outer-spin-button {
 
     /* Buttons: at least 44 px high (touch target); inline-flex so links and labels styled as buttons get it too. */
     .button {
-        @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 disabled:opacity-50;
+        @apply inline-flex min-h-(--control-height) items-center justify-center rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 disabled:opacity-50;
     }
 
     .button-secondary {
-        @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-stone-300 bg-white px-4 py-2 font-medium hover:bg-stone-50 disabled:opacity-50;
+        @apply inline-flex min-h-(--control-height) items-center justify-center rounded-lg border border-stone-300 bg-white px-4 py-2 font-medium hover:bg-stone-50 disabled:opacity-50;
     }
 
     .button-danger {
-        @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800 disabled:opacity-50;
+        @apply inline-flex min-h-(--control-height) items-center justify-center rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800 disabled:opacity-50;
     }
 
     /* Small text links and buttons inside text (e.g. «Region wählen», «Ausschliessen»): a 44 px hit area around
