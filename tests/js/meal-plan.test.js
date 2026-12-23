@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    activePlan, addDays, addTarget, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, inHistory,
+    activePlan, addDays, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, inHistory,
     householdSize, isOpenEntry, linkKey, listAddedChanges, localDate, localOnly, movedWindow, nextEntryPosition, normalizePersons, openEntryOf, orderChanges, personsDefault,
     plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf, snapshotBytes, sortPlans, unscheduleChanges, weekStart,
     windowDays,
@@ -329,14 +329,5 @@ describe('slots (several entries per meal)', () => {
         expect(shiftedOrder(['a', 'b', 'c'], 'x', 1)).toBe(null);
         // Dragging a row from index 0 to 2.
         expect(shiftedOrder(['a', 'b', 'c'], 'a', 2)).toEqual(['b', 'c', 'a']);
-    });
-});
-
-describe('addTarget', () => {
-    it('opens the planner for assistant users online, the add dialog offline and without the assistant', () => {
-        expect(addTarget(true, true)).toBe('planner');
-        expect(addTarget(true, false)).toBe('dialog');
-        expect(addTarget(false, true)).toBe('dialog');
-        expect(addTarget(false, false)).toBe('dialog');
     });
 });

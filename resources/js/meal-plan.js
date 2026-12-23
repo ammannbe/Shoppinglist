@@ -427,13 +427,3 @@ export function shiftedOrder(ids, id, delta) {
 
     return order;
 }
-
-/**
- * Where «Hinzufügen» of «Vorgemerkt» leads: the planner for users with the assistant while online, otherwise
- * (no assistant, or offline: the planner's searches need the connection) the add dialog of the Menüplan.
- *
- * @returns {'planner'|'dialog'}
- */
-export function addTarget(plannerAvailable, online) {
-    return plannerAvailable && online ? 'planner' : 'dialog';
-}

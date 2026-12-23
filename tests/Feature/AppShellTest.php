@@ -104,4 +104,14 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('@click="shift(detailEntry, -1)"', $html);
     }
 
+    public function test_the_menu_plan_bookmarks_dishes_without_the_planner(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // Quick entry of «Vorgemerkt», rows with actions and dragging like list rows, the planner only as a link.
+        $this->assertStringContainsString('@submit.prevent="bookmarkText()"', $html);
+        $this->assertStringContainsString('@row-menu="openMenu($el, entryActions(entry))"', $html);
+        $this->assertStringContainsString('@row-move="moveSaved($event.detail)"', $html);
+        $this->assertStringContainsString("\$t('Find in the planner')", $html);
+    }
 }

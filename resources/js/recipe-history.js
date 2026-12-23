@@ -3,12 +3,12 @@ import { createApi, HttpError } from './api.js';
 import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import {
-    addTarget, againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, linkKey, listAddedChanges,
-    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, sameSlot, scheduleChanges, slotEntries, slotOf, unscheduleChanges,
+    againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, linkKey, listAddedChanges,
+    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf, unscheduleChanges,
     weekday, weekStart,
 } from './meal-plan.js';
 import {
-    createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, moveEntry, patchEntry, planEntries, plans, removeEntry, removePlan,
+    createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, moveEntry, orderSlot, patchEntry, planEntries, plans, removeEntry, removePlan,
     renamePlan, restoreEntries, shiftEntry, updateRecipeEntries,
 } from './meal-plan-store.js';
 import { currentSelection, sendUsedRecipes } from './planner.js';
@@ -19,13 +19,14 @@ import { requests } from './requests.js';
 import { servingsCheck } from './servings-check.js';
 
 // Menüplan tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
-// meal-plan-store.js): plan switcher and sharing on top, then «Vorgemerkt» (saved entries), «Diese Woche» (the
-// calendar week Monday–Sunday, browsable by weeks; per day a card with zMorge/zMittag/zNacht side by side, several
-// entries per meal, each meal with its «+») and «Verlauf» (done, or scheduled before this week's Monday). Entries
-// are read and written in RxDB (offline, synced, shared with the plan's members).
+// meal-plan-store.js): plan switcher and sharing on top, then «Vorgemerkt» (saved entries; a quick entry
+// bookmarks a dish as free text, no planner needed), «Diese Woche» (the calendar week Monday–Sunday, browsable
+// by weeks; per day a card with zMorge/zMittag/zNacht side by side, several entries per meal, each meal with
+// its «+») and «Verlauf» (done, or scheduled before this week's Monday). Entries are read and written in
+// RxDB (offline, synced, shared with the plan's members).
 // A tap opens the details (recipe dialog): day and meal, order within the meal (↑/↓), persons, onto a shopping
 // list, «Verschieben» (the meals become targets, a tap moves it), remove, plan again (no «Erledigt»: `done` comes
-// from «Auf Liste …» without a day). «Hinzufügen» opens the planner for users with the assistant.
+// from «Auf Liste …» without a day). Users with the assistant also find recipes in the planner (link).
 // `#/recipes/<key>` (recipe links of items) opens the entry of that key, else the user's
 // saved recipe (GET /planned-recipes, cached), else a stand-in from the items. Usable without the assistant.
 
@@ -78,6 +79,8 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         adding: null,
         // Putting an entry on a shopping list (dialog): { entryId, title, items, target, listName, mergeCount }.
         listing: null,
+        // Quick entry of «Vorgemerkt» (a dish as free text).
+        quickText: '',
         // Entry being moved («Verschieben»): { id, title, slot }; the meals of the week (and «Vorgemerkt») are targets.
         moving: null,
         meals: MEALS,
@@ -446,26 +449,45 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         // ---- adding (free text, from «Vorgemerkt» or «Verlauf», an own recipe of the recipe app)
 
-        /** «Hinzufügen» of «Vorgemerkt»: recipes are added in the planner (users with the assistant). */
+        /** «Im Planer suchen» next to «Vorgemerkt» (users with the assistant). */
         get plannerAvailable() {
             const user = Alpine.store('sync').user;
 
             return Boolean(user?.assistant && user?.verified);
         },
 
-        /**
-         * «Hinzufügen» of «Vorgemerkt» for users with the assistant: the planner; offline (its searches need the
-         * connection) the add dialog instead (free text, bookmarked or earlier entries), like without the assistant.
-         */
         openPlanner() {
-            if (addTarget(this.plannerAvailable, navigator.onLine && Alpine.store('sync').online !== false) === 'dialog') {
-                this.openAdd();
-                return;
-            }
             openTab('#/planner');
         },
 
-        // ---- moving an entry into another meal («Verschieben»): tap a target, works on touch and offline
+        // ---- «Vorgemerkt»: quick entry, row actions, order
+
+        /** Quick entry of «Vorgemerkt»: the dish as free text at the end (no planner needed, works offline). */
+        async bookmarkText() {
+            const title = this.quickText.trim().replace(/\s+/g, ' ').slice(0, 255);
+            if (!title) return;
+            this.quickText = '';
+            const plan = await ensurePlan(this.$t('Week plan'));
+            await insertEntry(plan.id, { kind: 'text', title, persons: defaultPersons(plan), ...unscheduleChanges() });
+        },
+
+        /** Row actions of a bookmarked entry (swipe, long press, «…»): into a meal of the week, onto a list, remove. */
+        entryActions(entry) {
+            return [
+                { label: this.$t('Plan …'), icon: 'move', run: () => this.startMove(entry) },
+                { label: this.$t('Onto a list …'), icon: 'restock', run: () => this.openList(entry) },
+                { label: this.$t('Remove'), icon: 'delete', danger: true, run: () => this.remove(entry) },
+            ];
+        },
+
+        /** A dragged row of «Vorgemerkt» (<x-swipe-row> `row-move`, indexes of the rows). */
+        async moveSaved({ from, to }) {
+            const ids = this.groups.saved.map((entry) => entry.id);
+            const order = shiftedOrder(ids, ids[from], to - from);
+            if (order && this.plan) await orderSlot(this.plan.id, { date: null, meal: null }, order);
+        },
+
+        // ---- moving an entry into another meal («Verschieben», «Einplanen …»): tap a target, works on touch and offline
 
         /** The meals of the week (and «Vorgemerkt» for a planned entry) become targets; the bar at the bottom cancels. */
         startMove(entry) {
