@@ -5,7 +5,7 @@ import { closeDialogThen } from './layers.js';
 import {
     againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, isoWeek, linkKey, listAddedChanges,
     localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, relativeWeek, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf,
-    unscheduleChanges, weekday, weekOffset, weekStart,
+    unscheduleChanges, weekOffset, weekStart,
 } from './meal-plan.js';
 import {
     createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, moveEntry, orderSlot, patchEntry, planEntries, plans, removeEntry, removePlan,
@@ -349,11 +349,16 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { day: 'numeric', month: 'numeric', timeZone: 'UTC' });
         },
 
-        /** «Sa» */
-        weekdayShort(ymd) {
+        /** «Samstag» (title of a day card, with shortDay) */
+        weekdayLong(ymd) {
             const [year, month, day] = ymd.split('-').map(Number);
 
-            return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { weekday: 'short', timeZone: 'UTC' });
+            return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { weekday: 'long', timeZone: 'UTC' });
+        },
+
+        /** Y-m-d of tomorrow («Morgen» badge of its day card). */
+        get tomorrow() {
+            return addDays(this.today, 1);
         },
 
         /** Entries of a meal of a day card, without the ones waiting for their undo. */
@@ -379,10 +384,6 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             const prefix = ymd === this.today ? this.$t('Today') : ymd === addDays(this.today, 1) ? this.$t('Tomorrow') : null;
 
             return [prefix, this.dayDate(ymd)].filter(Boolean).join(' · ');
-        },
-
-        weekend(ymd) {
-            return [0, 6].includes(weekday(ymd));
         },
 
         /** Short line of an entry row: persons, day (history), on a list. */
