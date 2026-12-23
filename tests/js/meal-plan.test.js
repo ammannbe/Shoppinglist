@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-    activePlan, addDays, addTarget, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, inHistory,
-    householdSize, isOpenEntry, linkKey, listAddedChanges, localDate, localOnly, movedWindow, normalizePersons, openEntryOf, personsDefault, plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, scheduleChanges, snapshotBytes,
-    sortPlans, unscheduleChanges, weekStart, windowDays,
+    activePlan, addDays, againEntry, capSnapshot, doneChanges, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, inHistory,
+    householdSize, isOpenEntry, linkKey, listAddedChanges, localDate, localOnly, movedWindow, nextEntryPosition, normalizePersons, openEntryOf, orderChanges, personsDefault,
+    plannedOfPlan, RECIPE_MAX_BYTES, recipeSnapshot, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf, snapshotBytes, sortPlans, unscheduleChanges, weekStart,
+    windowDays,
 } from '../../resources/js/meal-plan.js';
 
 const entry = (fields) => ({ id: fields.id ?? 'e', meal_plan_id: 'p', state: 'saved', date: null, meal: null, persons: null, kind: 'recipe', title: 'Suppe', recipe: null, list_added_at: null, ...fields });
@@ -269,11 +270,64 @@ describe('plans', () => {
     });
 });
 
-describe('addTarget', () => {
-    it('opens the planner for assistant users online, the add dialog offline and without the assistant', () => {
-        expect(addTarget(true, true)).toBe('planner');
-        expect(addTarget(true, false)).toBe('dialog');
-        expect(addTarget(false, true)).toBe('dialog');
-        expect(addTarget(false, false)).toBe('dialog');
+describe('slots (several entries per meal)', () => {
+    const entries = [
+        entry({ id: 'saved-b', position: 4 }),
+        entry({ id: 'saved-a', position: 1 }),
+        entry({ id: 'dinner-2', state: 'scheduled', date: '2026-12-14', meal: 'dinner', position: 3 }),
+        entry({ id: 'dinner-1', state: 'scheduled', date: '2026-12-14', meal: 'dinner', position: 2 }),
+        entry({ id: 'done', state: 'done', date: '2026-12-14', meal: 'dinner', position: 5 }),
+        entry({ id: 'odd-meal', state: 'scheduled', date: '2026-12-14', meal: 'snack', position: 6 }),
+        entry({ id: 'lunch', state: 'scheduled', date: '2026-12-14', meal: 'lunch', position: 7 }),
+        entry({ id: 'done-no-day', state: 'done', date: null }),
+    ];
+
+    it('knows the slot of an entry: «Vorgemerkt», a meal of a day, none for a done entry without a day', () => {
+        expect(slotOf(entry({ state: 'saved', date: '2026-12-14', meal: 'lunch' }))).toEqual({ date: null, meal: null });
+        expect(slotOf(entry({ state: 'scheduled', date: '2026-12-14', meal: 'lunch' }))).toEqual({ date: '2026-12-14', meal: 'lunch' });
+        expect(slotOf(entry({ state: 'scheduled', date: '2026-12-14', meal: 'snack' }))).toEqual({ date: '2026-12-14', meal: 'dinner' });
+        expect(slotOf(entry({ state: 'done', date: null }))).toBe(null);
+        expect(sameSlot({ date: null, meal: null }, { date: null, meal: 'lunch' })).toBe(true);
+        expect(sameSlot({ date: '2026-12-14', meal: 'lunch' }, { date: '2026-12-14', meal: 'dinner' })).toBe(false);
+        expect(sameSlot(null, { date: null, meal: null })).toBe(false);
+    });
+
+    it('lists the entries of a slot in their order, like the groups of the tab', () => {
+        expect(slotEntries(entries, { date: null, meal: null }).map((each) => each.id)).toEqual(['saved-a', 'saved-b']);
+        expect(slotEntries(entries, { date: '2026-12-14', meal: 'dinner' }).map((each) => each.id)).toEqual(['dinner-1', 'dinner-2', 'done', 'odd-meal']);
+        expect(slotEntries(entries, { date: '2026-12-14', meal: 'lunch' }).map((each) => each.id)).toEqual(['lunch']);
+        expect(slotEntries(entries, { date: '2026-12-15', meal: 'lunch' })).toEqual([]);
+        // The groups of the tab show the same order.
+        const day = groupEntries(entries, { today: '2026-12-14' }).days[0];
+        expect(day.meals.dinner.map((each) => each.id)).toEqual(['dinner-1', 'dinner-2', 'done', 'odd-meal']);
+    });
+
+    it('appends an entry moved in from another slot by writing only that entry', () => {
+        const slot = [entry({ id: 'a', position: 2 }), entry({ id: 'b', position: 3 }), entry({ id: 'moved', position: 1 })];
+        expect(orderChanges(slot, ['a', 'b', 'moved'], 8, ['moved'])).toEqual([{ id: 'moved', position: 8 }]);
+        // In front: the slot's positions are handed out in the new order, the last one gets a new one.
+        expect(orderChanges(slot, ['moved', 'a', 'b'], 8, ['moved'])).toEqual([{ id: 'moved', position: 2 }, { id: 'a', position: 3 }, { id: 'b', position: 8 }]);
+        // Into an empty slot.
+        expect(orderChanges([entry({ id: 'moved', position: 1 })], ['moved'], 8, ['moved'])).toEqual([{ id: 'moved', position: 8 }]);
+    });
+
+    it('reorders within a slot with the positions it has (only changed ones)', () => {
+        const slot = [entry({ id: 'a', position: 2 }), entry({ id: 'b', position: 5 }), entry({ id: 'c', position: 9 })];
+        expect(orderChanges(slot, ['b', 'a', 'c'], 12)).toEqual([{ id: 'b', position: 2 }, { id: 'a', position: 5 }]);
+        expect(orderChanges(slot, ['a', 'b', 'c'], 12)).toEqual([]);
+        // Older entries without a position, and equal positions, get new ones after the plan's last.
+        expect(orderChanges([entry({ id: 'a', position: null }), entry({ id: 'b', position: 3 })], ['a', 'b'], 12)).toEqual([{ id: 'a', position: 3 }, { id: 'b', position: 12 }]);
+        expect(orderChanges([entry({ id: 'a', position: 3 }), entry({ id: 'b', position: 3 })], ['b', 'a'], 12)).toEqual([{ id: 'b', position: 12 }, { id: 'a', position: 13 }]);
+        expect(nextEntryPosition([entry({ position: 4 }), entry({ position: null })])).toBe(5);
+    });
+
+    it('moves an id up or down, not past the edges', () => {
+        expect(shiftedOrder(['a', 'b', 'c'], 'b', -1)).toEqual(['b', 'a', 'c']);
+        expect(shiftedOrder(['a', 'b', 'c'], 'b', 1)).toEqual(['a', 'c', 'b']);
+        expect(shiftedOrder(['a', 'b', 'c'], 'a', -1)).toBe(null);
+        expect(shiftedOrder(['a', 'b', 'c'], 'c', 1)).toBe(null);
+        expect(shiftedOrder(['a', 'b', 'c'], 'x', 1)).toBe(null);
+        // Dragging a row from index 0 to 2.
+        expect(shiftedOrder(['a', 'b', 'c'], 'a', 2)).toEqual(['b', 'c', 'a']);
     });
 });

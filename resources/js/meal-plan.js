@@ -369,12 +369,61 @@ export function nextEntryPosition(entries) {
     return entries.reduce((max, entry) => Math.max(max, entry.position ?? 0), 0) + 1;
 }
 
+// ---- slots: «Vorgemerkt» or a meal of a day (several entries each, ordered by `position`)
+
 /**
- * Where «Hinzufügen» of «Vorgemerkt» leads: the planner for users with the assistant while online, otherwise
- * (no assistant, or offline: the planner's searches need the connection) the add dialog of the Menüplan.
+ * Slot of an entry: «Vorgemerkt» (`date` null) for saved ones, else its day and meal (an unknown meal counts as
+ * dinner, like groupEntries); null for a done entry without a day (only in the history).
  *
- * @returns {'planner'|'dialog'}
+ * @returns {{ date: string|null, meal: string|null }|null}
  */
-export function addTarget(plannerAvailable, online) {
-    return plannerAvailable && online ? 'planner' : 'dialog';
+export function slotOf(entry) {
+    if (entry.state === 'saved') return { date: null, meal: null };
+    if (!entry.date) return null;
+
+    return { date: entry.date, meal: MEALS.includes(entry.meal) ? entry.meal : 'dinner' };
+}
+
+/** Both «Vorgemerkt», or the same day and meal. */
+export function sameSlot(a, b) {
+    return Boolean(a && b) && a.date === b.date && (a.date === null || a.meal === b.meal);
+}
+
+/** Entries of a slot (`{ date, meal }`, date null: «Vorgemerkt») in their order, like the groups of the Menüplan tab. */
+export function slotEntries(entries, slot) {
+    return entries.filter((entry) => sameSlot(slotOf(entry), slot)).sort(byPosition);
+}
+
+/**
+ * Positions that put the entries of a slot into the order `ids`: they get the positions they have among
+ * themselves (ascending), handed out in the new order. Entries without a position (older ones) and the ones
+ * in `fresh` (moved in from another slot, their position belongs there) get positions after every entry of
+ * the plan (`next`, `next + 1` …), so appending an entry writes only that one. Equal positions are handed out
+ * anew. Only changed positions are returned.
+ *
+ * @param {{ id: string, position?: number|null }[]} entries the entries of the slot after the change
+ * @param {string[]} ids their new order
+ * @param {number} next nextEntryPosition() of the plan
+ * @param {string[]} [fresh] ids moved in from another slot
+ * @returns {{ id: string, position: number }[]}
+ */
+export function orderChanges(entries, ids, next, fresh = []) {
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    let kept = ids.map((id) => byId.get(id)).filter((entry) => entry && entry.position != null && !fresh.includes(entry.id)).map((entry) => entry.position);
+    if (new Set(kept).size !== kept.length) kept = [];
+    kept.sort((a, b) => a - b);
+    const positions = ids.map((_, index) => (index < kept.length ? kept[index] : next + index - kept.length));
+
+    return ids.map((id, index) => ({ id, position: positions[index] })).filter(({ id, position }) => byId.get(id)?.position !== position);
+}
+
+/** The order `ids` with `id` moved by `delta` places (−1 up, +1 down); null when it cannot move that way. */
+export function shiftedOrder(ids, id, delta) {
+    const from = ids.indexOf(id);
+    const to = from + delta;
+    if (from < 0 || delta === 0 || to < 0 || to >= ids.length) return null;
+    const order = [...ids];
+    order.splice(to, 0, ...order.splice(from, 1));
+
+    return order;
 }
