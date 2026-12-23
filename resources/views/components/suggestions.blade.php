@@ -1,13 +1,18 @@
-@props(['id' => null, 'idExpr' => null])
+@props(['id' => null, 'idExpr' => null, 'placement' => 'below'])
 
 {{--
     Dropdown of a suggestField (resources/js/suggest.js), placed next to its input
     (role="combobox", aria-controls = $id) inside a relative wrapper. $idExpr: a JS expression for the id
-    instead (one field per row of an x-for).
+    instead (one field per row of an x-for). $placement `above`: opens upwards (the quick add composer sits on top of
+    the keyboard), as high as the visible viewport allows (`--composer-room`, set by the composer).
     pointerdown/mousedown are prevented so the input keeps the focus (and the keyboard stays open).
 --}}
 <ul @if ($idExpr) :id="{{ $idExpr }}" @else id="{{ $id }}" @endif role="listbox" x-show="visible" x-cloak
-    class="absolute inset-x-0 top-full z-20 mt-1 max-h-[min(22rem,50dvh)] overflow-y-auto rounded-lg border border-stone-200 bg-white py-1 shadow-lg">
+    @class([
+        'absolute inset-x-0 z-20 overflow-y-auto rounded-lg border border-stone-200 bg-white py-1 shadow-lg',
+        'top-full mt-1 max-h-[min(22rem,50dvh)]' => $placement !== 'above',
+        'bottom-full mb-1 max-h-[min(18rem,calc(var(--composer-room,100dvh)-9rem))]' => $placement === 'above',
+    ])>
     <template x-for="(option, index) in options" :key="`${option.kind}:${option.name}`">
         <li @if ($idExpr) :id="`${ {{ $idExpr }} }-${index}`" @else :id="`{{ $id }}-${index}`" @endif role="option" :aria-selected="index === active"
             class="flex cursor-pointer items-center gap-2 px-3 py-2.5"

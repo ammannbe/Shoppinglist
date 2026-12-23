@@ -118,11 +118,14 @@ async function createViaSwitcher(page, actionLabel, name) {
     await dialog.waitFor({ state: 'detached' }).catch(() => {});
     await page.waitForFunction((label) => [...document.querySelectorAll('.view-switcher select option:checked')].some((each) => each.textContent.startsWith(label)), name, { timeout: 5000 });
 }
+// Adding goes through the quick add composer (the «+» at the bottom right, <x-quick-add>), closed again afterwards.
 async function addItem(page, entry) {
-    const input = page.locator('input[x-model="newItemText"]');
+    await page.locator('[data-quick-add-fab]:visible').click();
+    const input = page.locator('[data-quick-input]:visible');
     await input.fill(entry);
     await input.evaluate((field) => field.form.requestSubmit());
     await page.waitForTimeout(300);
+    await page.locator('[data-quick-close]:visible').click();
 }
 async function deleteShown(page) {
     await page.locator('.view-switcher:visible button[aria-label^="Menü für"]').click();

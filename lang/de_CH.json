@@ -1215,5 +1215,11 @@
     "Look up unknown codes at Open Food Facts": "Unbekannte Codes bei Open Food Facts nachschlagen",
     "Suggests a name for a code the app does not know yet. Only the code is sent, from our server.": "Schlägt für einen Code, den die App noch nicht kennt, einen Namen vor. Es wird nur der Code von unserem Server gesendet.",
     "The codes of the standard products also come from Open Food Facts.": "Die Codes der Standardprodukte stammen ebenfalls von Open Food Facts.",
-    "This code cannot be looked up.": "Dieser Code kann nicht nachgeschlagen werden."
+    "This code cannot be looked up.": "Dieser Code kann nicht nachgeschlagen werden.",
+    "“:name” added to “:place”": "«:name» in «:place» eingeräumt",
+    "“:name” now :amount (“:list”)": "«:name» jetzt :amount («:list»)",
+    "Add to the pantry": "Zum Vorrat hinzufügen",
+    "List for new items": "Liste für neue Artikel",
+    "Place for new items": "Ort für neue Einträge",
+    "In the pantry, e.g. “6 eggs”": "Im Vorrat, z. B. «6 Eier»"
 }

@@ -19,9 +19,29 @@ class AppShellTest extends TestCase
         // The tab bar is no longer part of the header.
         $header = substr($html, strpos($html, '<header'), strpos($html, '</header>') - strpos($html, '<header'));
         $this->assertStringNotContainsString('data-tab-bar', $header);
-        // Page and toasts keep room for it (install hint, update notice, notice, undo toast and the Menüplan's move bar).
-        $this->assertStringContainsString('pb-[calc(2rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]', $html);
-        $this->assertSame(5, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]'));
+        // Page and toasts keep room for it (update notice, notice, undo toast and the Menüplan's move bar); the page and
+        // the install hint also for the «+» of the quick add.
+        $this->assertStringContainsString('pb-[calc(2rem+var(--tab-bar-space)+var(--fab-space,0px)+env(safe-area-inset-bottom))]', $html);
+        $this->assertSame(4, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]'));
+        $this->assertSame(1, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+var(--fab-space,0px)+env(safe-area-inset-bottom))]'));
+    }
+
+    public function test_items_are_added_with_the_quick_add_composer(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // The «+» and the composer (a non-modal dialog on top of the keyboard) of the lists tab.
+        $this->assertStringContainsString('x-data="quickAdd({ kind: \'lists\'', $html);
+        $this->assertStringContainsString('data-quick-add-fab class="fab"', $html);
+        $this->assertStringContainsString('x-ref="composer" class="composer"', $html);
+        // The buttons do not take the focus from the field, so the keyboard stays open.
+        $this->assertStringContainsString('data-quick-submit @pointerdown.prevent @mousedown.prevent', $html);
+        $this->assertStringContainsString('enterkeyhint="send"', $html);
+        $this->assertStringContainsString('<x-suggestions', file_get_contents(resource_path('views/components/quick-add.blade.php')));
+        $this->assertStringContainsString('bottom-full mb-1', $html);
+        // The shop picker of new items is in the composer, the former quick entry of a list is gone.
+        $this->assertStringContainsString(':aria-label="$t(\'Shop for new items\')"', $html);
+        $this->assertStringNotContainsString('x-model="newItemText"', $html);
     }
 
     public function test_the_update_notice_can_be_postponed_and_does_not_block(): void

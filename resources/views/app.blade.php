@@ -17,7 +17,7 @@
     App shell: cached by the service worker and used offline. It must not contain user data
     or server side translations, the UI translates itself ($t) and reads the local database.
 --}}
-<body class="min-h-dvh bg-stone-50 text-stone-900 antialiased" :class="{ 'is-offline': !$store.sync.online, 'has-tab-bar': showTabBar }" x-data="shoppinglist" x-cloak>
+<body class="min-h-dvh bg-stone-50 text-stone-900 antialiased" :class="{ 'is-offline': !$store.sync.online, 'has-tab-bar': showTabBar, 'has-fab': ['lists', 'list', 'pantry'].includes(route.view) }" x-data="shoppinglist" x-cloak>
     <header class="sticky top-0 z-10 border-b border-stone-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div class="mx-auto flex h-12 max-w-xl items-center gap-2 px-3">
             <a :href="backLink" @click.prevent="goBack()" x-show="!tab && route.view !== 'offline'" class="icon-button" :aria-label="$t('Back')">
@@ -113,7 +113,7 @@
     </div>
 
     {{-- Bottom padding: room for the floating tab bar (--tab-bar-space, app.css), so the last element stays visible above it --}}
-    <main x-show="$store.sync.status !== 'broken'" class="mx-auto max-w-xl px-3 pt-4 pb-[calc(2rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]">
+    <main x-show="$store.sync.status !== 'broken'" class="mx-auto max-w-xl px-3 pt-4 pb-[calc(2rem+var(--tab-bar-space)+var(--fab-space,0px)+env(safe-area-inset-bottom))]">
         {{-- Lists tab: the switcher (<x-view-switcher>) shows «Alle Listen» (#/) or one shopping list (#/list/<id>), remembered
              on this device (shoppinglist.list-view, navigation.js); switching replaces the tab's history entry. «Neue Liste …»
              opens the name popup (<x-name-dialog>). The «…» on the right: in «Alle Listen» only «Listen verwalten»
@@ -152,49 +152,6 @@
             {{-- Only built while shown: a place (#/pantry/<id>) sets `list` too --}}
             <template x-if="list && route.view === 'list'">
                 <div>
-                    <form @submit.prevent="addItem()" class="mb-4 flex gap-2">
-                        {{-- Shop of the new items (native picker on top of the badge), kept until changed --}}
-                        <label x-show="!inPantry" class="field relative flex shrink-0 cursor-pointer items-center px-2" :title="newItemStore ? storeLabel(newItemStore) : $t('Shop')">
-                            <template x-if="newItemStore"><x-store-badge tag="newItemStore" class="!mr-0" /></template>
-                            <svg x-show="!newItemStore" viewBox="0 0 24 24" class="size-5 text-stone-500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M4 9l1.5-5h13L20 9M4 9h16v11H4zM9 20v-6h6v6"/>
-                            </svg>
-                            <select x-model="newItemStore" class="absolute inset-0 cursor-pointer opacity-0" :aria-label="$t('Shop for new items')">
-                                <option value="" x-text="$t('No shop')"></option>
-                                <template x-for="store in quickStores" :key="store.id">
-                                    <option :value="storeTag(store)" x-text="store.name" :selected="storeTag(store) === newItemStore"></option>
-                                </template>
-                            </select>
-                        </label>
-                        {{-- Picking a suggestion adds the item right away, the amount typed before is kept. --}}
-                        <div class="relative min-w-0 flex-1" @click.outside="close()"
-                            x-data="suggestField({ source: 'item', get: () => newItemText, set: (value) => newItemText = value, units: () => unitNames, onPick: () => addItem(), openItems: () => openItems })">
-                            <input x-model="newItemText" class="field w-full" autocomplete="off" autocorrect="off" enterkeyhint="enter"
-                                role="combobox" aria-autocomplete="list" aria-controls="item-suggestions" :aria-expanded="visible"
-                                :aria-activedescendant="active >= 0 ? `item-suggestions-${active}` : null"
-                                @input="input()" @focus="input()" @blur="blur()" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
-                                @keydown.enter="enter($event)" @keydown.escape="close()"
-                                :placeholder="$t('Add item, e.g. “2 l milk”')" :aria-label="$t('Add item')">
-                            <x-suggestions id="item-suggestions" />
-                        </div>
-                        <button class="button shrink-0 px-3 min-[400px]:px-4" :aria-label="$t('Add')">
-                    <span class="hidden min-[400px]:inline" x-text="$t('Add')"></span>
-                    <svg viewBox="0 0 24 24" class="size-6 min-[400px]:hidden"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-                </button>
-                    </form>
-
-                    {{-- Same product already open on the list --}}
-                    <template x-if="duplicate">
-                        <div class="notice -mt-2 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2" role="status">
-                            <span class="min-w-0 flex-1 basis-full min-[400px]:basis-auto"
-                                x-text="$t('“:name” is already on the list.', { name: duplicate.existing.name }) + (amount(duplicate.existing) ? ` (${amount(duplicate.existing)})` : '')"></span>
-                            <button type="button" x-show="duplicate.merged !== null" class="font-medium underline" @click="mergeDuplicate()"
-                                x-text="$t('Increase to :amount', { amount: amount({ amount: duplicate.merged, unit: duplicate.existing.unit ?? duplicate.parsed.unit }) })"></button>
-                            <button type="button" class="font-medium underline" @click="addDuplicate()" x-text="$t('Add anyway')"></button>
-                            <button type="button" class="ml-auto" @click="duplicate = null" :aria-label="$t('Close')">✕</button>
-                        </div>
-                    </template>
-
                     <p x-show="!openItems.length" class="py-6 text-center text-stone-500" x-text="inPantry ? $t('Nothing at home yet.') : $t('Nothing to buy.')"></p>
 
                     <x-sort-select x-show="openItems.length > 1" value="itemSort" change="setItemSort($event.target.value)" sorts="itemSorts" />
@@ -252,6 +209,28 @@
                 </div>
             </template>
         </section>
+
+        {{-- Adding items on the lists tab: the «+» opens the composer on top of the keyboard (<x-quick-add>); a list shown
+             alone is the target, «Alle Listen» offers a chip (last used, else the list of the newest item). The shop
+             picker (native select on top of the badge) sets the shop of new items until changed (`newItemStore`). --}}
+        <x-quick-add kind="lists" shown="['lists', 'list'].includes(route.view) && $store.data.loaded" targets="shownLists"
+            fixed="route.view === 'list' && list ? list.id : null"
+            add="insertItemInto(listId, { ...parsed, stores: newItemStore ? [newItemStore] : [] })">
+            <x-slot:store>
+                <label class="field relative flex shrink-0 cursor-pointer items-center px-2" :title="newItemStore ? storeLabel(newItemStore) : $t('Shop')">
+                    <template x-if="newItemStore"><x-store-badge tag="newItemStore" class="!mr-0" /></template>
+                    <svg x-show="!newItemStore" viewBox="0 0 24 24" class="size-5 text-stone-500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 9l1.5-5h13L20 9M4 9h16v11H4zM9 20v-6h6v6"/>
+                    </svg>
+                    <select x-model="newItemStore" class="absolute inset-0 cursor-pointer opacity-0" :aria-label="$t('Shop for new items')" @change="keepFocus()">
+                        <option value="" x-text="$t('No shop')"></option>
+                        <template x-for="store in quickStores" :key="store.id">
+                            <option :value="storeTag(store)" x-text="store.name" :selected="storeTag(store) === newItemStore"></option>
+                        </template>
+                    </select>
+                </label>
+            </x-slot:store>
+        </x-quick-add>
 
         @include('partials.pantry')
         @include('partials.settings')
@@ -420,9 +399,9 @@
         </template>
     </nav>
 
-    {{-- First visit: install hint for the current platform (above the tab bar) --}}
+    {{-- First visit: install hint for the current platform (above the tab bar and the «+» of the quick add, `--fab-space`) --}}
     <div x-show="$store.install.showHint && ['lists', 'list'].includes(route.view) && !$store.undo.toast && !$store.notice.text && !$store.update.visible" x-transition
-        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-20 mx-auto max-w-xl rounded-lg bg-stone-900 p-4 text-sm text-white shadow-lg">
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+var(--fab-space,0px)+env(safe-area-inset-bottom))] z-20 mx-auto max-w-xl rounded-lg bg-stone-900 p-4 text-sm text-white shadow-lg">
         <p class="mb-1 font-semibold" x-text="$t('Install :app as an app')"></p>
         <p x-show="$store.install.prompt" x-text="$t('Works offline and starts from your home screen.')"></p>
         <p x-show="!$store.install.prompt" x-text="$t($store.install.current.steps[0]) + ' ' + ($store.install.current.steps[1] ? $t($store.install.current.steps[1]) : '')"></p>

@@ -43,6 +43,11 @@ html.row-held body {
 body.has-tab-bar {
     --tab-bar-space: 4.5rem;
 }
+/* Room for the «+» of the quick add (`.fab`, lists tab and Vorrat): the page's bottom padding adds it, so the last row's
+   actions are not under the button. */
+body.has-fab {
+    --fab-space: 4.5rem;
+}
 
 /* Number fields without the browser's up/down arrows (Firefox shows them always, WebKit on hover); the keyboard
    (`inputmode`) and the arrow keys stay. */
@@ -186,6 +191,26 @@ input[type='number']::-webkit-outer-spin-button {
 
     .menu-item {
         @apply block w-full px-4 py-2 text-left hover:bg-stone-50;
+    }
+
+    /* «+» of the quick add (<x-quick-add>, like Chorelist's «Neue Aufgabe»): bottom right of the content column, above
+       the tab bar (`--tab-bar-space`) and the safe area; `.fab-raised` while a toast or the update notice shows. z-20:
+       above the page and the tab bar, below menus, toasts and the composer. */
+    .fab {
+        @apply fixed right-[max(1rem,env(safe-area-inset-right),calc((100vw-36rem)/2+0.75rem))] bottom-[calc(1rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-20 grid size-14 place-items-center rounded-full bg-emerald-700 text-white shadow-lg shadow-stone-900/20 transition-[bottom] hover:bg-emerald-800;
+    }
+    .fab-raised {
+        bottom: calc(5rem + var(--tab-bar-space) + env(safe-area-inset-bottom));
+    }
+
+    /* Quick add composer (<x-quick-add>, a non-modal <dialog>): docked at the bottom, above the tab bar while the
+       keyboard is closed; with the keyboard open the component sets `bottom` to the keyboard inset (quick-add.js).
+       z-30: above the tab bar, the «+» and the page's suggestion lists, below toasts. */
+    .composer {
+        @apply fixed inset-x-0 top-auto bottom-[calc(var(--tab-bar-space)+env(safe-area-inset-bottom))] z-30 m-0 w-full max-w-none overflow-visible border-0 bg-transparent p-0 text-stone-900;
+    }
+    .composer-card {
+        @apply relative mx-auto mb-2 w-[calc(100%-1rem)] max-w-xl rounded-2xl border border-stone-200 bg-white p-3 pt-2 shadow-xl shadow-stone-900/15;
     }
 
     .notice {
