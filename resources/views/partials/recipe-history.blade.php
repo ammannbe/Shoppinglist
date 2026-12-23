@@ -127,7 +127,7 @@
                                                     <x-done-check x-show="entry.state === 'done'" class="mr-0.5 inline-block align-[-0.15em]" />
                                                     <span x-text="entry.title"></span>
                                                 </span>
-                                                <span x-show="entry.persons" class="mt-0.5 block truncate text-xs text-stone-500" x-text="$t(':count pers.', { count: entry.persons })"></span>
+                                                <span x-show="entry.persons" class="mt-0.5 block truncate text-xs text-stone-500" x-text="personsText(entry.recipe, entry.persons)"></span>
                                             </button>
                                         </template>
                                         {{-- «+» of every meal: empty 44 px, below entries 36 px with a 44 px hit area (.touch-target, the 4 px gap above) --}}
@@ -222,10 +222,10 @@
                     </div>
                     {{-- Persons (= the wanted servings; own recipes scale from the base confirmed in the servings check below) --}}
                     <div class="flex items-center gap-2">
-                        <span class="flex-1 font-medium" x-text="$t('Persons')"></span>
-                        <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" @click="setPersons(detailEntry, (detailEntry.persons ?? 1) - 1)" :disabled="(detailEntry.persons ?? 1) <= 1" :aria-label="$t('Fewer')">−</button>
-                        <input type="number" min="1" max="100" inputmode="numeric" class="field h-10 w-16 px-2 py-1 text-center" :value="detailEntry.persons ?? ''" @change="setPersons(detailEntry, $event.target.value)" :aria-label="$t('Persons')">
-                        <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" @click="setPersons(detailEntry, (detailEntry.persons ?? 0) + 1)" :disabled="(detailEntry.persons ?? 0) >= 100" :aria-label="$t('More')">+</button>
+                        <span class="flex-1 font-medium" x-text="wantedLabel(detail, $t('Persons'))"></span>
+                        <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" @click="setPersons(detailEntry, (detailEntry.persons ?? 1) - 1)" :disabled="(detailEntry.persons ?? 1) <= wantedLimits(detail).min" :aria-label="$t('Fewer')">−</button>
+                        <input type="number" :min="wantedLimits(detail).min" :max="wantedLimits(detail).max" inputmode="numeric" class="field h-10 w-16 px-2 py-1 text-center" :value="detailEntry.persons ?? ''" @change="setPersons(detailEntry, $event.target.value)" :aria-label="$t('Persons')">
+                        <button type="button" class="icon-button border border-stone-300 disabled:opacity-40" @click="setPersons(detailEntry, (detailEntry.persons ?? 0) + 1)" :disabled="(detailEntry.persons ?? 0) >= wantedLimits(detail).max" :aria-label="$t('More')">+</button>
                     </div>
                     <p x-show="detailEntry.creator_email && detailEntry.creator_email !== $store.sync.user?.email" class="text-xs text-stone-500" x-text="$t('Added by :email', { email: detailEntry.creator_email })"></p>
                 </section>

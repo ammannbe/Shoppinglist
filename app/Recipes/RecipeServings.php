@@ -25,6 +25,13 @@ class RecipeServings
     public const FIELDS = ['recipe_servings', 'serving_type', 'servings_unit', 'servings_kind', 'portions_per_batch'];
 
     /**
+     * `servings_kind` values: `portions` (scaled by persons), `batch` (whole units: Blech, Form …) and `yield`
+     * (what one batch makes: 46 Stück, 4 Gläser, 1 Liter; never scaled by persons, only as a multiple of the
+     * recipe). The client (servings.js) plans batches and yields as units.
+     */
+    public const KINDS = ['portions', 'batch', 'yield'];
+
+    /**
      * Servings data of a recipe app recipe for the client (only the ones the recipe app sent, so
      * older recipe apps add nothing): `recipe_servings` = what it scales by.
      *
@@ -43,8 +50,12 @@ class RecipeServings
                 $info[$field] = is_string($recipe[$field]) && trim($recipe[$field]) !== '' ? mb_substr(trim($recipe[$field]), 0, 100) : null;
             }
         }
-        if (in_array($recipe['servings_kind'] ?? null, ['portions', 'batch'], true)) {
-            $info['servings_kind'] = $recipe['servings_kind'];
+        $kind = $recipe['servings_kind'] ?? null;
+        if (in_array($kind, self::KINDS, true)) {
+            $info['servings_kind'] = $kind;
+        } elseif (is_string($kind) && trim($kind) !== '') {
+            // A kind of a newer recipe app: never scaled by persons (its contract: treat unknown kinds like batch).
+            $info['servings_kind'] = 'batch';
         }
         if (array_key_exists('portions_per_batch', $recipe)) {
             $info['portions_per_batch'] = is_numeric($recipe['portions_per_batch']) && $recipe['portions_per_batch'] > 0 ? $recipe['portions_per_batch'] + 0 : null;
