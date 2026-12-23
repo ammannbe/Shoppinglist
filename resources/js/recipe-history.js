@@ -20,9 +20,9 @@ import { servingsCheck } from './servings-check.js';
 import { bindWeekSwipe, keyDirection } from './week-swipe.js';
 
 // Menüplan tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
-// meal-plan-store.js): plan switcher and sharing on top, then the week first (the calendar week Monday–Sunday,
-// browsable by weeks; per day a card with zMorge/zMittag/zNacht side by side, several entries per meal, each
-// meal with its «+»), «Vorgemerkt» below it (saved entries; a quick entry bookmarks a dish as free text, no
+// meal-plan-store.js): plan switcher and sharing on top, then the week first (the calendar week Monday–Sunday
+// under a sticky week bar, browsable by weeks with ‹ ›, ← → and a sideways swipe (week-swipe.js); per day a card
+// with zMorge/zMittag/zNacht side by side, several entries per meal, each meal with its «+»), «Vorgemerkt» below it (saved entries; a quick entry bookmarks a dish as free text, no
 // planner needed) and «Verlauf» (done, or scheduled before this week's Monday). Entries are read and written in
 // RxDB (offline, synced, shared with the plan's members).
 // A tap opens the details (recipe dialog): day and meal, order within the meal (↑/↓), persons, onto a shopping
