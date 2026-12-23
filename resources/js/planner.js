@@ -295,7 +295,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             Object.assign(this, shown);
         },
 
-        /** The persons as wanted servings of the suggestions and found recipes (batch recipes keep their units). */
+        /** The persons as wanted servings of the suggestions and found recipes (batches and yields keep their units). */
         applyPersons() {
             const persons = normalizePersons(this.persons);
             if (!persons) return;
@@ -592,8 +592,8 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
                 // The next «Weitere suchen» uses the next offers; past the last page the server starts at the top.
                 this.offers_page = offersPageAfter(request.offers_page, { type: 'suggestions', result });
                 if (result.offers_wrapped) this.offersNotice = this.$t('All offers searched once, starting from the top again.');
-                // Own recipes of a batch (Blech, Form …) start with one batch, not the persons; ideas are
-                // written for the persons (`ingredients_servings`, the plan sheet scales from them).
+                // Own recipes of a batch (Blech, Form …) start with one batch, yields (46 Stück) with one recipe,
+                // not the persons; ideas are written for the persons (`ingredients_servings`, the plan sheet scales from them).
                 const added = newSuggestions(result.suggestions, this).map((suggestion) => ({
                     ...suggestion,
                     servings: defaultWanted(servingsInfo(suggestion), persons),
@@ -773,9 +773,11 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             sheetTimer = setTimeout(() => this.loadSheetItems(), 400);
         },
 
+        /** Persons of the sheet (batches: whole units; yields: multiples of the recipe, the stepper moves by one recipe). */
         setSheetPersons(value) {
-            const persons = normalizePersons(value);
-            if (!this.sheet || !persons) return;
+            if (!this.sheet) return;
+            const persons = this.wantedServings(this.sheet.recipe, value, this.sheet.persons);
+            if (!persons || persons === this.sheet.persons) return;
             this.sheet.persons = persons;
             this.sheet.recipe.servings = persons;
             this.reloadSheet();
@@ -931,7 +933,7 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             await writeRecipeEntry(plan.id, entryId, {
                 kind: 'recipe',
                 title: recipe.name,
-                persons: normalizePersons(sheet.persons),
+                persons: this.wantedServings(recipe, sheet.persons),
                 recipe: snapshot,
                 ...outcome,
             });

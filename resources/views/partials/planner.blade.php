@@ -195,15 +195,17 @@
                 </div>
 
                 <div class="space-y-4 px-5 py-4 text-sm">
-                    {{-- Persons (batch recipes: whole units, e.g. Bleche); own recipes scale from the confirmed base below;
-                         also the persons of the Menüplan entry --}}
+                    {{-- Persons (batch recipes: whole units, e.g. Bleche; yields: multiples of the recipe, e.g. 46 → 92 Stück);
+                         own recipes scale from the confirmed base below; also the persons of the Menüplan entry --}}
                     <div class="space-y-3">
                         <div class="flex items-center gap-2">
                             <span class="flex-1 font-medium" id="plan-sheet-persons"
-                                x-text="servingsInfo(sheet.recipe)?.kind === 'batch' ? $t('How many? (:unit)', { unit: servingsUnit(sheet.recipe) }) : $t('For how many people?')"></span>
-                            <button type="button" class="icon-button border border-stone-300" @click="setSheetPersons(sheet.persons - 1)" :disabled="sheet.persons <= 1" :aria-label="$t('Fewer')">−</button>
-                            <input type="number" min="1" max="100" inputmode="numeric" class="field h-10 w-16 px-2 py-1 text-center" :value="sheet.persons" @input="setSheetPersons($event.target.value)" aria-labelledby="plan-sheet-persons">
-                            <button type="button" class="icon-button border border-stone-300" @click="setSheetPersons(sheet.persons + 1)" :disabled="sheet.persons >= 100" :aria-label="$t('More')">+</button>
+                                x-text="wantedLabel(sheet.recipe, $t('For how many people?'))"></span>
+                            <button type="button" class="icon-button border border-stone-300" @click="setSheetPersons(sheet.persons - 1)" :disabled="sheet.persons <= wantedLimits(sheet.recipe).min" :aria-label="$t('Fewer')">−</button>
+                            {{-- Yields snap to a multiple when the field is left (not while typing «92») --}}
+                            <input type="number" :min="wantedLimits(sheet.recipe).min" :max="wantedLimits(sheet.recipe).max" inputmode="numeric" class="field h-10 w-16 px-2 py-1 text-center" :value="sheet.persons"
+                                @input="servingsInfo(sheet.recipe)?.kind === 'yield' || setSheetPersons($event.target.value)" @change="setSheetPersons($event.target.value); $event.target.value = sheet.persons" aria-labelledby="plan-sheet-persons">
+                            <button type="button" class="icon-button border border-stone-300" @click="setSheetPersons(sheet.persons + 1)" :disabled="sheet.persons >= wantedLimits(sheet.recipe).max" :aria-label="$t('More')">+</button>
                         </div>
                         <x-servings-check recipe="sheet.recipe" />
                     </div>

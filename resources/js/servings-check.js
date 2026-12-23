@@ -1,10 +1,20 @@
 import Alpine from 'alpinejs';
 import { createApi } from './api.js';
 import {
-    formatServings, isPortionUnit, normalizeBase, servingsFactor, servingsInfo, servingsSuspicion,
+    defaultWanted, formatServings, isPortionUnit, normalizeBase, scalesWithPersons, servingsFactor, servingsInfo, servingsSuspicion, wantedLimits, wantedServings, yieldStep,
 } from './servings.js';
 
 const api = createApi();
+
+/** A yield keeps its multiple when its base is corrected (46 → 48 Stück: 92 wanted become 96), else nothing. */
+export function rebasedYield(recipe, base) {
+    const info = servingsInfo(recipe);
+    if (info?.kind !== 'yield' || !recipe.servings) return {};
+    const multiple = Math.max(1, Math.round(Number(recipe.servings) / yieldStep(info)));
+    const servings = wantedServings({ ...info, base }, multiple * yieldStep({ ...info, base }));
+
+    return servings && servings !== Number(recipe.servings) ? { servings } : {};
+}
 
 /**
  * Servings check of own recipes (`<x-servings-check>`, planner and Menüplan tab; see servings.js):
@@ -25,10 +35,11 @@ export function servingsCheck() {
             return Boolean(servingsInfo(recipe) && !recipe.shared && !recipe.unavailable && !this.servingsLocked?.(recipe));
         },
 
-        /** Unit after a number: the batch or piece type of the recipe, else «Portionen». */
+        /** Unit after a number: the batch, yield or piece type of the recipe, else «Portionen» (a yield without type: «Stück»). */
         servingsUnit(recipe) {
             const info = servingsInfo(recipe);
-            if (info?.unit && (info.kind === 'batch' || !isPortionUnit(info.unit))) return info.unit;
+            if (info?.unit && (info.kind !== 'portions' || !isPortionUnit(info.unit))) return info.unit;
+            if (info?.kind === 'yield') return this.$t('pieces');
 
             return this.$t('servings');
         },
@@ -74,10 +85,47 @@ export function servingsCheck() {
             return Math.abs(factor - 1) < 0.005 ? '' : this.$t('Ingredients × :factor', { factor: formatServings(factor) });
         },
 
+        /** Batches and yields are planned as units (whole units, multiples of the yield), not by persons. */
+        servingsFixed(recipe) {
+            return !scalesWithPersons(servingsInfo(recipe));
+        },
+
+        /** Label of the wanted servings' stepper: «Wie viele? (Stück)» for batches and yields, else the persons. */
+        wantedLabel(recipe, persons) {
+            return this.servingsFixed(recipe) ? this.$t('How many? (:unit)', { unit: this.servingsUnit(recipe) }) : persons;
+        },
+
+        /**
+         * Wanted servings of a new entry or suggestion of an own batch or yield recipe: one batch or one recipe
+         * (46 Stück), never the persons of the household or the planner; null for recipes that follow the persons.
+         */
+        fixedWanted(recipe) {
+            const info = servingsInfo(recipe);
+
+            return scalesWithPersons(info) ? null : defaultWanted(info, null);
+        },
+
+        /** Short text of an entry's persons: «4 pers.», for batches and yields the unit («92 Stück», «2 Bleche»). */
+        personsText(recipe, persons) {
+            if (!persons) return null;
+
+            return this.servingsFixed(recipe) ? `${formatServings(persons)} ${this.servingsUnit(recipe)}` : this.$t(':count pers.', { count: persons });
+        },
+
+        /** { min, max } of the wanted servings (yields: one recipe up to 1000, else 1–100). */
+        wantedLimits(recipe) {
+            return wantedLimits(servingsInfo(recipe));
+        },
+
+        /** A stepper's or field's wanted servings (yields: multiples of the recipe's yield), null when invalid. */
+        wantedServings(recipe, value, current = null) {
+            return wantedServings(servingsInfo(recipe), value, current);
+        },
+
         setServingsBase(recipe, value) {
             const base = normalizeBase(value);
             if (base === null) return;
-            this.saveServings(recipe, { base_servings: base, servings_checked: true });
+            this.saveServings(recipe, { base_servings: base, servings_checked: true, ...rebasedYield(recipe, base) });
         },
 
         /** «Stimmt so»: the recipe's base is right. */

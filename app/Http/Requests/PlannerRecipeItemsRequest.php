@@ -18,8 +18,8 @@ class PlannerRecipeItemsRequest extends FormRequest
     {
         return [
             ...StorePlannedRecipeRequest::recipe(),
-            // Wanted servings (persons, or units of a batch like "Blech").
-            'servings' => ['required', 'numeric', 'min:0.5', 'max:100'],
+            // Wanted servings (persons, units of a batch like "Blech", or a multiple of a yield like 92 Stück).
+            'servings' => ['required', 'numeric', 'min:0.5', 'max:1000'],
             // Not needed for the items: ideas may come without their preparation.
             'instructions' => ['nullable', 'string', 'max:20000'],
             // Servings the sent ingredients are written for (ideas: the planner's persons when suggested).

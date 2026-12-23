@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\MealEntry;
 use App\Models\ProductCode;
 use App\Models\ShoppingList;
+use App\Recipes\RecipeServings;
 use App\Support\Gtin;
 use App\Support\ProductCategories;
 use App\Sync\ItemResource;
@@ -206,7 +207,8 @@ class SyncController extends Controller
             $doc.'state' => ['nullable', Rule::in(MealEntry::STATES)],
             $doc.'date' => ['nullable', 'date_format:Y-m-d'],
             $doc.'meal' => ['nullable', Rule::in(MealEntry::MEALS)],
-            $doc.'persons' => ['nullable', 'integer', 'min:1', 'max:100'],
+            // Persons = wanted servings; yields (46 Stück) are multiples of the recipe, up to 1000.
+            $doc.'persons' => ['nullable', 'integer', 'min:1', 'max:1000'],
             $doc.'kind' => ['nullable', Rule::in(MealEntry::KINDS)],
             $doc.'title' => ['required_unless:*.newDocumentState._deleted,true', 'nullable', 'string', 'max:255'],
             $doc.'list_added_at' => ['nullable', 'integer', 'min:0'],
@@ -222,7 +224,7 @@ class SyncController extends Controller
             $recipe.'recipe_servings' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             $recipe.'serving_type' => ['nullable', 'string', 'max:100'],
             $recipe.'servings_unit' => ['nullable', 'string', 'max:100'],
-            $recipe.'servings_kind' => ['nullable', 'in:portions,batch'],
+            $recipe.'servings_kind' => ['nullable', Rule::in(RecipeServings::KINDS)],
             $recipe.'portions_per_batch' => ['nullable', 'numeric', 'min:0', 'max:10000'],
             $recipe.'base_servings' => ['nullable', 'numeric', 'min:0', 'max:1000'],
             $recipe.'servings_checked' => ['nullable', 'boolean'],

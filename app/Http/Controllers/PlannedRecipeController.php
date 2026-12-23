@@ -108,7 +108,8 @@ class PlannedRecipeController extends Controller
     {
         abort_unless($plannedRecipe->user_id === $request->user()->id, 403);
         $data = $request->validate([
-            'servings' => ['required', 'numeric', 'min:0.5', 'max:100'],
+            // Yields (46 Stück) are planned as multiples of the recipe, up to 1000.
+            'servings' => ['required', 'numeric', 'min:0.5', 'max:1000'],
             'base_servings' => ['nullable', 'numeric', 'min:0.5', 'max:1000'],
             'servings_checked' => ['nullable', 'boolean'],
         ]);

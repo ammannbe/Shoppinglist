@@ -1,7 +1,7 @@
 @props(['recipe'])
 {{--
     Servings of an own recipe (recipe app; resources/js/servings-check.js, servings.js): the recipe's base
-    («Rezept für [n] Portionen» / «Rezept ergibt [1] Blech», 0.5 steps) and the factor of the amounts.
+    («Rezept für [n] Portionen» / «Rezept ergibt [1] Blech» / «Rezept ergibt [46] Stück», 0.5 steps) and the factor of the amounts.
     The wanted servings are not asked here: they are the persons of the planner («Für wie viele Personen?»),
     of the plan sheet or of the week plan entry (`recipe.servings`). A warning while the base looks wrong
     (none, <= 1, >= 20, …) with «Stimmt so» and a link to the recipe in the recipe app.
@@ -14,7 +14,7 @@
         {{-- Reads as a sentence: «Rezept für [4] Portionen · Zutaten × 2»; the label wraps the field --}}
         <p class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
             <label class="inline-flex flex-wrap items-center gap-x-1.5">
-                <span x-text="servingsInfo({{ $recipe }}).kind === 'batch' ? $t('Recipe makes') : $t('Recipe made for')"></span>
+                <span x-text="servingsFixed({{ $recipe }}) ? $t('Recipe makes') : $t('Recipe made for')"></span>
                 <input type="number" min="0.5" max="1000" step="0.5" inputmode="decimal"
                     class="field h-8 w-14 px-1 py-0 text-center text-stone-800 disabled:bg-transparent"
                     :class="servingsWarning({{ $recipe }}) && 'border-amber-400'"
@@ -26,6 +26,8 @@
         </p>
         <p x-show="servingsInfo({{ $recipe }}).kind === 'batch'" class="text-xs"
             x-text="$t('Baking recipe (:unit): planned in whole units, not in servings.', { unit: servingsInfo({{ $recipe }}).unit })"></p>
+        <p x-show="servingsInfo({{ $recipe }}).kind === 'yield'" class="text-xs"
+            x-text="$t('Yield (:unit): planned as a multiple of the recipe, not per person.', { unit: servingsUnit({{ $recipe }}) })"></p>
         <p x-show="servingsWarning({{ $recipe }})" class="text-amber-800" x-text="servingsWarning({{ $recipe }})"></p>
         <p x-show="servingsWarning({{ $recipe }}) && servingsEditable({{ $recipe }})" class="flex flex-wrap items-center gap-x-4">
             <button type="button" class="min-h-9 font-medium text-emerald-800 underline underline-offset-2 disabled:opacity-50"

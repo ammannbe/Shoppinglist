@@ -340,7 +340,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         entryMeta(entry, { withDate = false } = {}) {
             return [
                 withDate && entry.date ? [this.dayDate(entry.date), entry.meal ? this.mealLabel(entry.meal) : null].filter(Boolean).join(' ') : null,
-                entry.persons ? this.$t(':count pers.', { count: entry.persons }) : null,
+                this.personsText(entry.recipe, entry.persons),
                 entry.list_added_at ? this.$t('On a list') : null,
                 entry.kind === 'recipe' ? this.$recipeSource(entry.recipe?.source ?? 'custom').label : null,
             ].filter(Boolean).join(' · ');
@@ -397,7 +397,8 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         /** Persons of an entry; of an own recipe they are its wanted servings (also saved on the server). */
         async setPersons(entry, value) {
-            const persons = normalizePersons(value);
+            // Batches in whole units, yields as multiples of the recipe (the stepper's ± 1 moves by one recipe).
+            const persons = this.wantedServings(this.detail?.entryId === entry.id ? this.detail : entry.recipe, value, entry.persons);
             if (!persons) return;
             if (this.detail?.entryId === entry.id && this.servingsInfo(this.detail)) await this.saveServings(this.detail, { servings: persons });
             else await this.change(entry, { persons });
@@ -425,8 +426,8 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             const plan = await ensurePlan(this.$t('Week plan'));
             const id = uuid7();
             const fields = entry
-                ? againEntry(entry, { id, persons: defaultPersons(plan) })
-                : { id, kind: 'recipe', title: recipe.name, persons: defaultPersons(plan), recipe: recipeSnapshot(recipe, recipe.id ?? null) };
+                ? againEntry(entry, { id, persons: this.fixedWanted(entry.recipe) ?? defaultPersons(plan) })
+                : { id, kind: 'recipe', title: recipe.name, persons: this.fixedWanted(recipe) ?? defaultPersons(plan), recipe: recipeSnapshot(recipe, recipe.id ?? null) };
             await insertEntry(plan.id, { ...fields, meal_plan_id: plan.id });
             closeDialogThen(recipeDialog, () => Alpine.store('notice').show(this.$t('Bookmarked in “:name”', { name: plan.name })));
             const own = recipe.id && this.recipes.find((each) => each.id === recipe.id);
@@ -596,7 +597,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             const dialog = this.$refs.addDialog;
             const plan = await ensurePlan(this.$t('Week plan'));
             await insertEntry(plan.id, {
-                kind: 'recipe', title: recipe.name, persons: normalizePersons(this.adding.persons),
+                kind: 'recipe', title: recipe.name, persons: this.fixedWanted(recipe) ?? normalizePersons(this.adding.persons),
                 recipe: recipeSnapshot({ ...recipe, suggestion_key: recipe.key ?? `recipe-${recipe.recipe_id}` }, null), ...this.slotFields(),
             });
             dialog.close();

@@ -849,6 +849,8 @@
     "Please check: the recipe says :count serving. Is that right?": "Bitte prüfen: Das Rezept ist für :count Person angegeben. Stimmt das?",
     "Please check: the recipe says :count servings. Is that right?": "Bitte prüfen: Das Rezept ist für :count Personen angegeben. Stimmt das?",
     "Baking recipe (:unit): planned in whole units, not in servings.": "Backrezept (:unit): Geplant wird in ganzen Einheiten, nicht in Portionen.",
+    "Yield (:unit): planned as a multiple of the recipe, not per person.": "Ausbeute (:unit): Geplant wird ein Vielfaches des Rezepts, nicht pro Person.",
+    "pieces": "Stück",
     "Ingredients × :factor": "Zutaten × :factor",
     "That is right": "Stimmt so",
     "Correct in :name": "In :name korrigieren",
