@@ -101,7 +101,7 @@
                                                     <x-done-check x-show="entry.state === 'done'" class="mr-0.5 inline-block align-[-0.15em]" />
                                                     <span x-text="entry.title"></span>
                                                 </span>
-                                                <span x-show="entry.persons" class="mt-0.5 block truncate text-xs text-stone-500" x-text="$t(':count pers.', { count: entry.persons })"></span>
+                                                <span x-show="entry.persons" class="mt-0.5 block truncate text-xs text-stone-500" x-text="personsText(entry.recipe, entry.persons)"></span>
                                             </button>
                                         </template>
                                         <button type="button" x-show="!mealEntries(day, meal).length"
@@ -176,7 +176,7 @@
                     </div>
                     {{-- Persons (= the wanted servings; own recipes scale from the base confirmed in the servings check below) --}}
                     <div class="flex items-center gap-2">
-                        <span class="label mb-0 flex-1" x-text="$t('Persons')"></span>
+                        <span class="label mb-0 flex-1" x-text="wantedLabel(detail, $t('Persons'))"></span>
                         <button type="button" class="icon-button border border-stone-300" @click="setPersons(detailEntry, (detailEntry.persons ?? 1) - 1)" :aria-label="$t('Fewer')">−</button>
                         <input type="number" min="1" max="100" inputmode="numeric" class="field w-16 text-center" :value="detailEntry.persons ?? ''" @change="setPersons(detailEntry, $event.target.value)" :aria-label="$t('Persons')">
                         <button type="button" class="icon-button border border-stone-300" @click="setPersons(detailEntry, (detailEntry.persons ?? 0) + 1)" :aria-label="$t('More')">+</button>

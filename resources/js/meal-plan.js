@@ -5,6 +5,8 @@
 // week (entries of earlier days of this week stay in the week). «Diese Woche» is the calendar week
 // Monday–Sunday.
 
+import { servingsInfo, wantedServings } from './servings.js';
+
 export const MEALS = ['breakfast', 'lunch', 'dinner'];
 
 /** Translation keys of the meals (zMorge, zMittag, zNacht in de_CH). */
@@ -335,7 +337,8 @@ export function entryIngredients(entry) {
  */
 export function entryServingsChanges(entry, changes) {
     const patch = {};
-    if (changes.servings != null) patch.persons = normalizePersons(changes.servings) ?? entry.persons ?? null;
+    // Yields (46 Stück) may go above 100 (multiples of the recipe, up to 1000); the rest stays 1–100.
+    if (changes.servings != null) patch.persons = wantedServings(servingsInfo({ ...(entry.recipe ?? {}), ...changes }), changes.servings) ?? entry.persons ?? null;
     const recipe = { ...(entry.recipe ?? {}) };
     let recipeChanged = false;
     for (const field of ['base_servings', 'servings_checked']) {

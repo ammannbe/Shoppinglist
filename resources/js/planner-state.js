@@ -2,7 +2,7 @@
 // (PlannerStateController), the options (preferences.planner) and the plan sheet's rules, without Alpine
 // or the browser so they can be tested (tests/js/planner-state.test.js).
 
-import { servingsInfo } from './servings.js';
+import { scalesWithPersons, servingsInfo } from './servings.js';
 
 /**
  * Parts of the planner state kept on the server (cross-device): the found suggestions, the rejected ones
@@ -343,13 +343,14 @@ export function rejectSuggestion(suggestions, rejected, suggestion) {
 /**
  * The planner's persons («Für wie viele Personen?») as the wanted servings of the shown recipes (suggestions,
  * found ones): the plan sheet starts with them and own recipes scale from their confirmed base. Own batch
- * recipes (Blech, Form …) keep their whole units. The same array when nothing changes.
+ * recipes (Blech, Form …) keep their whole units, yields (46 Stück, 4 Gläser) their multiple of the recipe.
+ * The same array when nothing changes.
  */
 export function withPersons(recipes, persons) {
     if (!Array.isArray(recipes) || !(persons >= 1)) return recipes;
     let changed = false;
     const next = recipes.map((recipe) => {
-        if (servingsInfo(recipe)?.kind === 'batch' || Number(recipe.servings) === persons) return recipe;
+        if (!scalesWithPersons(servingsInfo(recipe)) || Number(recipe.servings) === persons) return recipe;
         changed = true;
 
         return { ...recipe, servings: persons };
