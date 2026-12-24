@@ -16,7 +16,8 @@
     A section's «+» in «Alle …» opens it for its list: window event `quick-add` { kind, listId }.
     Several items at once («Eier, Milch und zwei Packungen Pasta», number words, phone dictation: item-phrase.js) show a
     preview (`batch`): one row per item with a checkbox, «→ 4 Pck.» for an open item of the name, «Abbrechen» and
-    «n hinzufügen».
+    «n hinzufügen». The microphone (voice input, `/me` `voice`) closes the composer and opens <x-voice-sheet> for its
+    target (window event `voice-open`).
 --}}
 <div x-data="quickAdd({ kind: '{{ $kind }}', shown: () => {{ $shown }}, targets: () => {{ $targets }}, fixed: () => {{ $fixed }},
         itemsOf: (id) => itemsOf(id), units: () => unitNames, products: () => $store.data.products.map((product) => product.name), add: (listId, parsed) => {{ $add }}, update: (id, patch) => patchItem(id, patch) })"
@@ -119,6 +120,14 @@
                         :aria-label="target ? $t('Add to :place', { place: target.name }) : $t('Add item')">
                     <x-suggestions id="quick-add-suggestions-{{ $kind }}" placement="above" />
                 </div>
+                {{-- Voice input (AI, opt-in in the sheet): opens <x-voice-sheet> for the composer's target --}}
+                <button x-show="$store.sync.user?.voice && target" type="button" class="button-secondary w-11 shrink-0 px-0 py-0" data-quick-voice
+                    :class="!$store.sync.online && 'opacity-50'" @pointerdown.prevent @mousedown.prevent @click="openVoice()"
+                    :aria-label="$t('Voice input')" :title="$t('Voice input')">
+                    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+                    </svg>
+                </button>
                 {{ $actions ?? '' }}
                 <button class="button shrink-0 px-3 min-[400px]:px-4" data-quick-submit @pointerdown.prevent @mousedown.prevent :aria-label="$t('Add')">
                     <span class="hidden min-[400px]:inline" x-text="$t('Add')"></span>

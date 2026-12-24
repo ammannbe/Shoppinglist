@@ -1,6 +1,7 @@
 import { dismissCheckoffHints } from './checkoff-hint.js';
 import { mergedAmount, sameName } from './helpers.js';
 import { parseItems } from './item-phrase.js';
+import { closeDialogThen } from './layers.js';
 import {
     CONFIRM_DELAY, closesOnBlur, defaultTarget, LIST_TARGET_KEY, PLACE_TARGET_KEY, refocus, revealAndFocus, watchViewport,
 } from './quick-add.js';
@@ -218,6 +219,15 @@ export function quickAdd({
                 this.confirm(this.$t(message, { count: rows.length, list: target.name, place: target.name }));
             }
             this.keepFocus();
+        },
+
+        /** The microphone: the voice sheet for the composer's target (after the composer's layer entry is gone). */
+        openVoice() {
+            const target = this.target;
+            if (!target) return;
+            const open = () => win?.dispatchEvent(new CustomEvent('voice-open', { detail: { kind: kind === 'pantry' ? 'pantry' : 'lists', listId: target.id } }));
+            if (this.$refs.composer?.open) closeDialogThen(this.$refs.composer, open);
+            else open();
         },
 
         async insert(target, parsed) {

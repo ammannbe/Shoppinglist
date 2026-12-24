@@ -603,6 +603,7 @@
 
     {{-- Camera scanner (resources/js/scanner/scan-dialog.js, `openScanner`) --}}
     <x-scan-dialog />
+    <x-voice-sheet />
 
     {{-- Rename list (overview), product, unit or shop (with code) --}}
     <dialog x-ref="renameDialog" class="dialog" @close="renamingDoc = null">
