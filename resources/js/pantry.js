@@ -5,6 +5,7 @@
 // recognized ones into a place. Pure helpers, used by app.js, pantry-area.js and planner.js.
 
 import { parseItemInput, sameName } from './helpers.js';
+import { stockFromDialog } from './scanner/pantry-scan.js';
 
 export const KINDS = ['shopping', 'pantry'];
 
@@ -47,6 +48,72 @@ export function restockTarget(shopping, lastId = null) {
 /** Where the planner's "Save to pantry" saves: a place (`chooseList`, last one `shoppinglist.pantry-place`). */
 export function placeTarget(places, lastId = null) {
     return chooseList(places, lastId);
+}
+
+/**
+ * The place a product is usually kept in: the place of an open item of the name, else of a used up one (in the order
+ * of the places); null when no place has it.
+ */
+export function usualPlace(name, places, pantryItems) {
+    const order = new Map(places.map((place, index) => [place.id, index]));
+    const named = pantryItems
+        .filter((item) => order.has(item.shopping_list_id) && sameName(item.name, name))
+        .sort((a, b) => Boolean(a.done) - Boolean(b.done) || order.get(a.shopping_list_id) - order.get(b.shopping_list_id));
+
+    return named[0]?.shopping_list_id ?? null;
+}
+
+/**
+ * «In den Vorrat» of items ticked off on a shopping list (checkoff-hint.js): the place of every item, its usual place
+ * (`usualPlace`), else the last used (`shoppinglist.pantry-place`) or only place (`placeTarget`); null = ask.
+ *
+ * @returns {{ item: object, placeId: string|null }[]}
+ */
+export function storePlan(bought, { places, pantryItems, lastId = null }) {
+    const fallback = placeTarget(places, lastId);
+    const defaultId = fallback.action === 'add' ? fallback.list.id : null;
+
+    return bought.map((item) => ({ item, placeId: usualPlace(item.name, places, pantryItems) ?? defaultId }));
+}
+
+/**
+ * The changes of «In den Vorrat», like «Einlagern» of the Vorrat scan (`stockFromDialog`): an open item of the name in
+ * the place gets the bought amount added (same or convertible unit; no amount counts as one piece), a used up one is
+ * opened again with the bought amount, otherwise a new item (name, amount, unit, photo). Items of the same name in
+ * one batch add up. Placements without place are skipped.
+ *
+ * @param {{ item: object, placeId: string|null }[]} placements storePlan
+ * @param {object[]} pantryItems the items of all places
+ * @returns {({ kind: 'update', id: string, patch: object, before: object, placeId: string }
+ *     | { kind: 'add', placeId: string, fields: object })[]}
+ */
+export function storeActions(placements, pantryItems) {
+    const items = pantryItems.map((item) => ({ ...item }));
+    const actions = [];
+    for (const { item, placeId } of placements) {
+        if (!placeId) continue;
+        const action = stockFromDialog({ name: item.name, items, placeId, amount: item.amount ?? null, unit: item.unit ?? null });
+        if (action.kind === 'add') {
+            // Without a photo of its own the new item takes the product's (insertItemInto).
+            const fields = { ...action.fields, name: item.name, ...(item.image ? { image: item.image } : {}) };
+            const added = { kind: 'add', placeId, fields };
+            // Stands for the new item until it exists, so the next one of the name adds up.
+            items.push({ ...fields, id: null, shopping_list_id: placeId, done: false, added });
+            actions.push(added);
+            continue;
+        }
+        const target = items.find((each) => each === action.item);
+        Object.assign(target, action.patch);
+        if (target.added) {
+            Object.assign(target.added.fields, action.patch);
+            continue;
+        }
+        const earlier = actions.find((each) => each.kind === 'update' && each.id === target.id);
+        if (earlier) Object.assign(earlier.patch, action.patch);
+        else actions.push({ kind: 'update', id: target.id, patch: { ...action.patch }, before: action.before, placeId });
+    }
+
+    return actions;
 }
 
 /** Fields of a pantry item copied onto a shopping list ("Restock"): the product with amount and photo. */

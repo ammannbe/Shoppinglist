@@ -336,7 +336,8 @@
                 <form @submit.prevent="addText()" class="space-y-2">
                     <label class="block">
                         <span class="label" x-text="$t('Dish or text')"></span>
-                        <input x-ref="addText" x-model="adding.text" class="field h-11 w-full" maxlength="255" autocomplete="off" :placeholder="$t('e.g. Müesli')">
+                        {{-- Also filters the rows below: the ✕ of the search fields (a text field, it adds too) --}}
+                        <x-search-field type="text" model="adding.text" x-ref="addText" class="h-11" maxlength="255" autocomplete="off" x-bind:placeholder="$t('e.g. Müesli')" />
                     </label>
                     <div class="flex items-center gap-2">
                         <label class="flex flex-1 items-center gap-2">
@@ -372,7 +373,7 @@
                     <h3 class="label" x-text="$t('Own recipe from :name', { name: recipeApp?.name ?? '' })"></h3>
                     {{-- Needs a connection: offline greyed out, a tap shows the tooltip (like the planner's search) --}}
                     <form @submit.prevent="searchOwn()" class="flex gap-2">
-                        <input x-model="adding.query" class="field h-11 min-w-0 flex-1" :placeholder="$t('Recipe name')">
+                        <x-search-field model="adding.query" wrapper="min-w-0 flex-1" class="h-11" autocomplete="off" x-bind:placeholder="$t('Recipe name')" x-bind:aria-label="$t('Recipe name')" />
                         <div class="relative flex shrink-0" data-offline-anchor>
                             <x-offline-tip key="own" align="end" />
                             <button class="button-secondary inline-flex items-center gap-2" :class="!$store.sync.online && 'opacity-50'" :aria-disabled="$store.sync.online ? null : 'true'"

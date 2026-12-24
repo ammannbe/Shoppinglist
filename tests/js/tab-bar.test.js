@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTextEntry, KEYBOARD_MIN_HEIGHT, keyboardOpen } from '../../resources/js/tab-bar.js';
+import { isTextEntry, KEYBOARD_MIN_HEIGHT, keyboardOpen, keyboardShown, viewportShrunk } from '../../resources/js/tab-bar.js';
 
 describe('isTextEntry', () => {
     it('counts text inputs, textareas and content editable elements', () => {
@@ -33,5 +33,39 @@ describe('keyboardOpen', () => {
         expect(keyboardOpen({ textFocused: true, coarse: false, viewportHeight: 800 - KEYBOARD_MIN_HEIGHT, windowHeight: 800 })).toBe(true);
         expect(keyboardOpen({ textFocused: true, coarse: false, viewportHeight: 790, windowHeight: 800 })).toBe(false);
         expect(keyboardOpen({ textFocused: true, coarse: false, viewportHeight: null, windowHeight: 800 })).toBe(false);
+    });
+});
+
+// The search fields' ✕ (search-field.js) hides only while the keyboard is really shown.
+describe('keyboardShown', () => {
+    const phone = { textFocused: true, coarse: true, windowHeight: 800 };
+
+    it('needs a focused field and a shrunk visual viewport', () => {
+        expect(keyboardShown({ ...phone, viewportHeight: 450 })).toBe(true);
+        expect(keyboardShown({ ...phone, textFocused: false, viewportHeight: 450 })).toBe(false);
+        // Android: the keyboard closed with back, the field keeps the focus.
+        expect(keyboardShown({ ...phone, viewportHeight: 800 })).toBe(false);
+        // Desktop: focused, nothing shrinks.
+        expect(keyboardShown({ textFocused: true, coarse: false, viewportHeight: 800, windowHeight: 800 })).toBe(false);
+    });
+
+    it('counts a field just focused on a touch device as shown until the viewport was measured', () => {
+        expect(keyboardShown({ ...phone, viewportHeight: 800, settled: false })).toBe(true);
+        // A small step of the sliding keyboard is no keyboard yet, but the field was just focused.
+        expect(keyboardShown({ ...phone, viewportHeight: 760, settled: false })).toBe(true);
+        expect(keyboardShown({ textFocused: true, coarse: false, viewportHeight: 800, windowHeight: 800, settled: false })).toBe(false);
+    });
+
+    it('without the visual viewport API: shown on touch devices while focused', () => {
+        expect(keyboardShown({ ...phone, viewportHeight: null })).toBe(true);
+        expect(keyboardShown({ textFocused: true, coarse: false, viewportHeight: null, windowHeight: 800 })).toBe(false);
+    });
+
+    it('is stricter than keyboardOpen (which hides the tab bar as soon as a field is focused on touch)', () => {
+        const closed = { ...phone, viewportHeight: 800 };
+        expect(keyboardOpen(closed)).toBe(true);
+        expect(keyboardShown(closed)).toBe(false);
+        expect(viewportShrunk(800 - KEYBOARD_MIN_HEIGHT, 800)).toBe(true);
+        expect(viewportShrunk(null, 800)).toBe(false);
     });
 });

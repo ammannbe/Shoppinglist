@@ -86,19 +86,20 @@
         </template>
     </dialog>
 
-    {{-- Items recognized on photos: not exactly one place: pick a place (the last used one first) or name a new one --}}
-    <dialog x-ref="placeDialog" class="dialog" @close="pantrySaving = null">
-        <template x-if="pantrySaving">
+    {{-- Items recognized on photos (not exactly one place), or «In den Vorrat» of items ticked off on a shopping list
+         (no usual, last used or only place; storeBought): pick a place (the last used one first) or name a new one --}}
+    <dialog x-ref="placeDialog" class="dialog" @close="placeClosed()" data-place-dialog>
+        <template x-if="pantrySaving || placeAsk">
             <div class="space-y-4">
-                <x-dialog-header close="$refs.placeDialog.close()" x-text="$t('Save into which place?')" />
-                <p class="text-sm text-stone-600" x-text="$t(':count recognized: :names', { count: pantrySaving.length, names: pantrySaving.map((entry) => entry.name).join(', ') })"></p>
+                <x-dialog-header close="$refs.placeDialog.close()" x-text="placeAsk ? $t('Store in which place?') : $t('Save into which place?')" />
+                <p class="text-sm text-stone-600" x-text="placeAsk ? placeAsk.names.join(', ') : $t(':count recognized: :names', { count: pantrySaving.length, names: pantrySaving.map((entry) => entry.name).join(', ') })"></p>
                 <ul x-show="places.length" class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200">
                     <template x-for="place in savePlaces" :key="place.id">
-                        <li><button type="button" class="block w-full truncate px-4 py-3 text-left hover:bg-stone-50" @click="saveInto(place.id)" x-text="place.name"></button></li>
+                        <li><button type="button" class="block min-h-11 w-full truncate px-4 py-3 text-left hover:bg-stone-50" @click="placeChosen(place.id)" x-text="place.name"></button></li>
                     </template>
                 </ul>
                 <p x-show="!places.length" class="text-sm text-stone-600" x-text="$t('You have no place in the pantry yet.')"></p>
-                <form @submit.prevent="saveInto('')" class="flex gap-2">
+                <form @submit.prevent="placeChosen('')" class="flex gap-2">
                     <input x-model="newSavePlace" class="field min-w-0 flex-1" maxlength="255" required :placeholder="$t('New place, e.g. fridge')" :aria-label="$t('New place')">
                     <button class="button-secondary shrink-0" x-text="$t('Create and save')"></button>
                 </form>

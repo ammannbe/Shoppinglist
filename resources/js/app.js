@@ -10,7 +10,8 @@ import { createDatabase, removeDatabase, startReplication } from './db/index.js'
 import { byPosition, compareBy, csvFirstColumn, csvValue, formatAmount, mergedAmount, nextPosition, normalizeName, sameName, uuid7, withRecipeApp } from './helpers.js';
 import { hasPendingLocale, htmlLang, initialLocale, LOCALES, storeLocale, translate } from './i18n.js';
 import { registerServiceWorker } from './pwa.js';
-import { isTextEntry, keyboardOpen } from './tab-bar.js';
+import { isTextEntry, keyboardOpen, keyboardShown, viewportShrunk } from './tab-bar.js';
+import { searchFieldArea } from './search-field.js';
 import { serverReachable, updateNoticeVisible } from './update-notice.js';
 import { currentSubscription, pushPermission, pushSupported, subscribePush, unsubscribePush } from './push.js';
 import { shrinkIcon, shrinkImage } from './image.js';
@@ -35,8 +36,9 @@ import { shoppingScanArea } from './shopping-scan-area.js';
 import { codeOnlyProducts, namesWithCode } from './product-codes.js';
 import { installWedge } from './scanner/wedge.js';
 import { scanDialog } from './scanner/scan-dialog.js';
-import { pantryArea, requestRestock } from './pantry-area.js';
+import { pantryArea, requestRestock, requestStore } from './pantry-area.js';
 import { dismissUsedUpHint, showsUsedUpHint, showUsedUpHint } from './pantry-hint.js';
+import { checkoffBatch, dropFromCheckoffHint, showCheckoffHint, showsCheckoffHint } from './checkoff-hint.js';
 import { clearPlannerState, planner } from './planner.js';
 import { clearRecipeCache, recipeHistory } from './recipe-history.js';
 import { clearMealPlanState, createMenuStore, setMealPlanDatabase } from './meal-plan-store.js';
@@ -249,6 +251,8 @@ Alpine.data('shoppinglist', () => ({
     ...productCodesArea(),
     // Shopping scan «Einkauf» on the lists tab: scan button, keyboard-wedge scans (shopping-scan-area.js).
     ...shoppingScanArea(),
+    // The ✕ of the search fields (<x-search-field>, search-field.js; `keyboardShown` set by watchKeyboard).
+    ...searchFieldArea(),
     // Shop (tag) for new items, chosen before typing; kept until changed.
     newItemStore: '',
     newProductName: '',
@@ -860,19 +864,35 @@ Alpine.data('shoppinglist', () => ({
 
     /**
      * Watches the focus and the visual viewport: a focused text field on a touch device (or a visual viewport
-     * clearly lower than the window) means the on-screen keyboard is open (tab-bar.js `keyboardOpen`).
+     * clearly lower than the window) means the on-screen keyboard is open (tab-bar.js `keyboardOpen`); the search
+     * fields' ✕ hides only while it is really shown (`keyboardShown`: focused and the viewport shrunk; a field just
+     * focused on a touch device counts until the viewport shrank or a second passed).
      */
     watchKeyboard() {
         const coarse = window.matchMedia?.('(pointer: coarse)');
+        let settled = true;
+        let settleTimer = null;
         const update = () => {
-            this.keyboardOpen = keyboardOpen({
+            const state = {
                 textFocused: isTextEntry(document.activeElement),
                 coarse: Boolean(coarse?.matches),
                 viewportHeight: window.visualViewport?.height ?? null,
                 windowHeight: window.innerHeight,
-            });
+            };
+            // Measured once the keyboard has taken its room (Android resizes in steps while it slides in).
+            if (viewportShrunk(state.viewportHeight, state.windowHeight)) settled = true;
+            this.keyboardOpen = keyboardOpen(state);
+            this.keyboardShown = keyboardShown({ ...state, settled });
         };
-        document.addEventListener('focusin', update);
+        document.addEventListener('focusin', () => {
+            settled = false;
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(() => {
+                settled = true;
+                update();
+            }, 1000);
+            update();
+        });
         // After focusout the focus may move to the next field: decide once it has moved.
         document.addEventListener('focusout', () => setTimeout(update, 0));
         window.visualViewport?.addEventListener('resize', update);
@@ -1309,6 +1329,11 @@ Alpine.data('shoppinglist', () => ({
     async toggle(item) {
         const before = { ...item };
         await (await db.items.findOne(item.id).exec())?.incrementalPatch({ done: !before.done });
+        // Shopping lists («Alle Listen» and a list): ticked off → «<name> erledigt.» with «In den Vorrat» and «Rückgängig».
+        if (['lists', 'list'].includes(this.route.view) && !this.itemInPantry(before)) {
+            this.checkoffHint(before);
+            return;
+        }
         // Vorrat: ticked as used up → «<name> aufgebraucht.» with «Nachkaufen» and «Rückgängig» (pantry-hint.js).
         if (this.route.view !== 'pantry' || !this.itemInPantry(before)) return;
         const undo = Alpine.store('undo');
@@ -1323,6 +1348,27 @@ Alpine.data('shoppinglist', () => ({
             restock: () => requestRestock({ ...before, done: true }),
             untick: async () => (await db.items.findOne(before.id).exec())?.incrementalPatch({ done: false }),
         });
+    },
+
+    /**
+     * «Erledigt» hint of the shopping lists (checkoff-hint.js): ticking off shows it (several ticks in a row are one
+     * group), unticking takes the item out again. «In den Vorrat» = pantry-area.js `storeBought`, «Rückgängig» unticks.
+     */
+    checkoffHint(before) {
+        const undo = Alpine.store('undo');
+        const options = {
+            t: this.$t,
+            storeLabel: this.$t('Into the pantry'),
+            store: (items) => requestStore(items),
+            untick: async (items) => {
+                for (const each of items) {
+                    const doc = await db.items.findOne(each.id).exec();
+                    if (doc?.done) await doc.incrementalPatch({ done: false });
+                }
+            },
+        };
+        if (showsCheckoffHint({ wasDone: before.done, inPantry: false })) showCheckoffHint(undo, checkoffBatch(undo, before), options);
+        else dropFromCheckoffHint(undo, before.id, options);
     },
 
     edit(item) {

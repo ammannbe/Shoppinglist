@@ -8,8 +8,9 @@ import { inventoryArea } from './inventory-area.js';
 import { pantryScanArea } from './pantry-scan-area.js';
 import { pauseScanner, resumeScanner } from './scanner/scan-dialog.js';
 import { ALL } from './navigation.js';
+import { STORED_KEY } from './checkoff-hint.js';
 import {
-    openPantryItems, pantryItemsToSave, pantryLists, placeTarget, restockItem, restockTarget, shoppingLists,
+    openPantryItems, pantryItemsToSave, pantryLists, placeTarget, restockItem, restockTarget, shoppingLists, storeActions, storePlan,
 } from './pantry.js';
 
 // Vorrat area (#/pantry, partials/pantry.blade.php): the switcher on top shows «Alle Orte» (#/pantry: all places
@@ -24,12 +25,14 @@ import {
 // the photos. The scan button next to the switcher (camera scan dialog, continuous) and keyboard-wedge scans in the
 // Vorrat store or use up products by their codes: pantry-scan-area.js (mixin) + scanner/pantry-scan.js; the Inventur
 // («Inventur starten» in the «…» of a place and of «Alle Orte»): inventory-area.js (mixin) + scanner/inventory.js.
+// «In den Vorrat» of the shopping lists' «Erledigt» hint (checkoff-hint.js, event `pantry-store`): `storeBought`.
 
 // Shopping list a pantry item was last restocked to (device only): used without asking.
 const RESTOCK_LIST_KEY = 'shoppinglist.restock-list';
 // Place photos were saved into last (device only): the choice of the dialog starts there.
 const PLACE_KEY = 'shoppinglist.pantry-place';
 const RESTOCK_EVENT = 'pantry-restock';
+const STORE_EVENT = 'pantry-store';
 const api = createApi();
 
 /** Open items of all places (the planner considers them), without rows waiting for undo. */
@@ -43,6 +46,11 @@ export function currentPantryItems() {
 /** "Restock" of a pantry item (row action in the Vorrat). */
 export function requestRestock(item) {
     window.dispatchEvent(new CustomEvent(RESTOCK_EVENT, { detail: { item: { ...item } } }));
+}
+
+/** «In den Vorrat» of items ticked off on a shopping list (checkoff-hint.js). */
+export function requestStore(items) {
+    window.dispatchEvent(new CustomEvent(STORE_EVENT, { detail: { items: items.map((item) => ({ ...item })) } }));
 }
 
 /** Recognized entries as plain values (no Alpine proxies, RxDB clones what it stores). */
@@ -71,6 +79,8 @@ export function pantryArea({
 }) {
     // Resolves the restock list asked for by a scan (askRestockList): the id, '' for a new list, null when closed.
     let restockResolve = null;
+    // Resolves the place asked for by «In den Vorrat» (askPlace): the id (a new place is created first), null when closed.
+    let placeResolve = null;
 
     return {
         // Sections, used up items and the search (only in «Alle Orte»), shared with «Alle Listen».
@@ -86,6 +96,8 @@ export function pantryArea({
         // Recognized entries waiting for a place (dialog) and the name of a new one.
         pantrySaving: null,
         newSavePlace: '',
+        // «In den Vorrat»: names of the bought items waiting for a place (the same dialog), null without.
+        placeAsk: null,
         // «Aus Foto erfassen» (camera icon of the composer): id of the place whose photos are read (POST /planner/pantry),
         // and the error with its place ({ placeId, message }).
         photoBusy: null,
@@ -95,6 +107,7 @@ export function pantryArea({
 
         init() {
             window.addEventListener(RESTOCK_EVENT, (event) => this.restock(event.detail.item));
+            window.addEventListener(STORE_EVENT, (event) => this.storeBought(event.detail.items));
             this.initPantryScan();
             this.initInventory();
             this.watchOfflineTip();
@@ -278,6 +291,88 @@ export function pantryArea({
             this.pantrySaving = plain(entries);
             this.newSavePlace = '';
             this.$nextTick(() => this.$refs.placeDialog.showModal());
+        },
+
+        // ---- «In den Vorrat»: items ticked off on a shopping list go into a place (the list keeps them done)
+
+        /**
+         * Stores the bought items: each into its usual place, else the last used or only place, else the place dialog
+         * asks once (for the ones without place); then one undoable toast. Reads and writes RxDB only (offline).
+         */
+        async storeBought(bought) {
+            if (!bought?.length) return;
+            const places = this.places;
+            const pantryItems = places.flatMap((place) => itemsOf(place.id));
+            let placements = storePlan(bought, { places, pantryItems, lastId: localStorage.getItem(PLACE_KEY) });
+            const missing = placements.filter((placement) => !placement.placeId);
+            if (missing.length) {
+                const chosen = await this.askPlace(missing.map((placement) => placement.item.name));
+                if (!chosen) placements = placements.filter((placement) => placement.placeId);
+                else placements = placements.map((placement) => (placement.placeId ? placement : { ...placement, placeId: chosen }));
+            }
+            const actions = storeActions(placements, pantryItems);
+            if (!actions.length) return;
+            const updates = [];
+            const added = [];
+            for (const action of actions) {
+                if (action.kind === 'add') {
+                    added.push(await addItem(action.placeId, action.fields));
+                } else {
+                    await updateItem(action.id, action.patch);
+                    updates.push(action);
+                }
+            }
+            Alpine.store('undo').schedule([], this.storedMessage(placements), async () => {}, async () => {
+                for (const action of updates) await updateItem(action.id, action.before);
+                if (added.length) await removeItems(added);
+            }, { key: STORED_KEY });
+        },
+
+        /** ««Milch» in «Kühlschrank» eingeräumt», «3 Artikel in «Kühlschrank» eingeräumt» or (several places) «… in den Vorrat …». */
+        storedMessage(placements) {
+            const placeIds = [...new Set(placements.map((placement) => placement.placeId))];
+            // A place just named in the dialog may not be in the lists yet.
+            const place = placeIds.length === 1 ? lists().find((each) => each.id === placeIds[0])?.name ?? (this.newSavePlace.trim() || null) : null;
+            if (placements.length === 1 && place) return this.$t('“:name” added to “:place”', { name: placements[0].item.name, place });
+            if (place) return this.$t(':count items added to “:place”', { count: placements.length, place });
+
+            return this.$t(':count items added to the pantry', { count: placements.length });
+        },
+
+        /** The place dialog for «In den Vorrat»: resolves with the chosen (or newly named) place, null when closed. */
+        askPlace(names) {
+            return new Promise((resolve) => {
+                placeResolve = resolve;
+                this.placeAsk = { names };
+                this.newSavePlace = '';
+                this.$nextTick(() => this.$refs.placeDialog.showModal());
+            });
+        },
+
+        /** A place of the dialog ('' = the new one named there): «In den Vorrat» gets it, otherwise the photos' entries go there. */
+        async placeChosen(placeId) {
+            if (!placeResolve) return this.saveInto(placeId);
+            let id = placeId;
+            if (!id) {
+                const name = this.newSavePlace.trim().slice(0, 255);
+                if (!name) return;
+                id = await createList(name, 'pantry');
+            }
+            localStorage.setItem(PLACE_KEY, id);
+            const resolve = placeResolve;
+            placeResolve = null;
+            this.$refs.placeDialog.close();
+            resolve(id);
+        },
+
+        /** The place dialog closed: «In den Vorrat» waiting for a place gets none. */
+        placeClosed() {
+            this.pantrySaving = null;
+            this.placeAsk = null;
+            if (!placeResolve) return;
+            const resolve = placeResolve;
+            placeResolve = null;
+            resolve(null);
         },
 
         /** Saves the entries into a place ('' = a new one named in the dialog); names open there are skipped. */

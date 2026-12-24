@@ -36,7 +36,7 @@
 
     <template x-if="loaded && offers.length">
         <div class="space-y-3">
-            <input x-model="search" type="search" class="field w-full" autocomplete="off" :placeholder="$t('Search offers')" :aria-label="$t('Search offers')">
+            <x-search-field model="search" autocomplete="off" x-bind:placeholder="$t('Search offers')" x-bind:aria-label="$t('Search offers')" />
             <div x-show="stores.length > 1" class="flex flex-wrap gap-2" role="group" :aria-label="$t('Filter by shop')">
                 <button type="button" class="pill" :aria-pressed="!storeFilter.length"
                     :class="storeFilter.length ? 'border-stone-300 bg-white' : 'border-emerald-700 bg-emerald-700 text-white'"

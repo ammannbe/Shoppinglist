@@ -102,7 +102,7 @@
     "Choose “Install app” or “Add to Home screen”.": "Wähle «App installieren» oder «Zum Startbildschirm hinzufügen».",
     "Clear done": "Erledigte entfernen",
     "Clear history": "Verlauf leeren",
-    "Clear search": "Suche löschen",
+    "Clear search": "Suche leeren",
     "Clear used up": "Aufgebrauchte entfernen",
     "Click the install icon at the right end of the address bar.": "Klicke auf das Installieren-Symbol rechts in der Adressleiste.",
     "Click to copy": "Klicken Sie zum Kopieren",
@@ -1004,7 +1004,6 @@
     "Suggestions": "Vorschläge",
     "Search more": "Weitere suchen",
     "Delete search": "Suche löschen",
-    "Clear field": "Eingabe löschen",
     "How many? (:unit)": "Wie viele? (:unit)",
     "All offers searched once, starting from the top again.": "Alle Aktionen einmal durchsucht, es beginnt wieder oben.",
     "Search deleted": "Suche gelöscht",
@@ -1241,5 +1240,11 @@
     "No shops on this list yet.": "Auf dieser Liste hat noch kein Eintrag einen Laden.",
     "Items without a shop stay visible.": "Einträge ohne Laden bleiben sichtbar.",
     "Show all shops": "Alle Läden zeigen",
-    "Reset sorting": "Sortierung zurücksetzen"
+    "Reset sorting": "Sortierung zurücksetzen",
+    ":name done.": ":name erledigt.",
+    ":count items done.": ":count Artikel erledigt.",
+    "Into the pantry": "In den Vorrat",
+    "Store in which place?": "An welchem Ort einräumen?",
+    ":count items added to “:place”": ":count Artikel in «:place» eingeräumt",
+    ":count items added to the pantry": ":count Artikel in den Vorrat eingeräumt"
 }

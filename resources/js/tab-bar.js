@@ -1,5 +1,7 @@
 // Floating tab bar at the bottom (app.blade.php `[data-tab-bar]`, pure rules, tested in tests/js/tab-bar.test.js):
 // hidden while the on-screen keyboard is open, so it does not sit on top of the keyboard or the focused field.
+// The same detection (app.js `watchKeyboard`) tells the search fields when the keyboard is really shown
+// (`keyboardShown`, <x-search-field>: their ✕ hides only then).
 
 /** Input types that open no on-screen keyboard. */
 const NO_KEYBOARD_TYPES = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'];
@@ -38,5 +40,28 @@ export function keyboardOpen({ textFocused, coarse, viewportHeight = null, windo
     if (!textFocused) return false;
     if (coarse) return true;
 
+    return viewportShrunk(viewportHeight, windowHeight);
+}
+
+/** The visual viewport is clearly lower than the window (the keyboard covers the rest); false without the API. */
+export function viewportShrunk(viewportHeight, windowHeight) {
     return viewportHeight !== null && windowHeight - viewportHeight >= KEYBOARD_MIN_HEIGHT;
+}
+
+/**
+ * The on-screen keyboard is shown, stricter than `keyboardOpen`: a text field has the focus and the visual viewport
+ * is clearly lower than the window. On a touch device a field just focused counts as shown until the viewport was
+ * measured (`settled`: it shrank since the focus, or a moment passed), so nothing flashes while the keyboard slides
+ * in; a keyboard closed with the field still focused (Android back) then counts as hidden. Without the API a focused
+ * field on a touch device counts as shown.
+ *
+ * @param {object} state the state of `keyboardOpen` plus
+ * @param {boolean} [state.settled] the visual viewport shrank (or a moment passed) since the focus moved
+ */
+export function keyboardShown({ textFocused, coarse, viewportHeight = null, windowHeight = 0, settled = true }) {
+    if (!textFocused) return false;
+    if (viewportHeight === null) return Boolean(coarse);
+    if (viewportShrunk(viewportHeight, windowHeight)) return true;
+
+    return Boolean(coarse) && !settled;
 }

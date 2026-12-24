@@ -129,12 +129,9 @@
     <form class="space-y-3 pt-2" @submit.prevent="search()">
         <label class="block">
             <span class="label" x-text="$t('Dish or recipe (optional)')"></span>
-            <span class="relative block">
-                <input x-model="query" type="search" class="field w-full pr-10 [&::-webkit-search-cancel-button]:hidden" maxlength="100" autocomplete="off" enterkeyhint="search"
-                    :placeholder="recipes?.connected ? $t('e.g. Spaghetti, or empty for suggestions') : $t('e.g. Spaghetti Bolognese')" @keydown.escape="clearQuery()">
-                <button type="button" x-show="query" class="absolute inset-y-0 right-0 grid w-10 place-items-center text-stone-400 hover:text-stone-700"
-                    @click="clearQuery(); $el.previousElementSibling.focus()" :aria-label="$t('Clear field')" :title="$t('Clear field')">✕</button>
-            </span>
+            {{-- The ✕ (<x-search-field>) also forgets the name search (clearQuery) --}}
+            <x-search-field model="query" clear="clearQuery()" maxlength="100" autocomplete="off" enterkeyhint="search"
+                x-bind:placeholder="recipes?.connected ? $t('e.g. Spaghetti, or empty for suggestions') : $t('e.g. Spaghetti Bolognese')" x-on:keydown.escape="clearQuery()" />
         </label>
         <div class="space-y-2">
             <div class="flex items-stretch gap-2">
