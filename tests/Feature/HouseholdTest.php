@@ -109,6 +109,43 @@ class HouseholdTest extends TestCase
         $this->assertSame('Familie Muster', $ownerDoc['households'][0]['name']);
     }
 
+    public function test_items_moved_into_the_pantry_by_a_member_leave_the_list_on_every_device(): void
+    {
+        [$owner, $member, , $list] = $this->sharedList();
+        $milk = $this->createItem($owner, $list);
+        $bread = $this->createItem($owner, $list, 'Brot');
+        $docs = collect($this->pull($member, 'items')->json('documents'))->keyBy('id');
+        $checkpoint = $this->pull($owner, 'items')->json('checkpoint');
+        $this->travel(1)->seconds();
+
+        // The owner changes the bread meanwhile, the member's device does not know yet.
+        $ownerBread = collect($this->pull($owner, 'items')->json('documents'))->firstWhere('id', $bread);
+        $this->push($owner, 'items', [[
+            'assumedMasterState' => $ownerBread,
+            'newDocumentState' => [...$ownerBread, 'amount' => 2, 'version' => $ownerBread['version'] + 1],
+        ]])->assertOk()->assertExactJson([]);
+
+        // «In den Vorrat» on the member's device removes both ticked items from the list (checkoff-move.js).
+        $removed = fn (array $doc) => [
+            'assumedMasterState' => $doc,
+            'newDocumentState' => [...$doc, 'done' => true, '_deleted' => true, 'version' => $doc['version'] + 1],
+        ];
+        $this->push($member, 'items', [$removed($docs[$milk]), $removed($docs[$bread])])
+            ->assertOk()
+            ->assertJsonCount(1)
+            // The stale removal is a conflict: the server's bread comes back, nothing is lost.
+            ->assertJsonPath('0.id', $bread)
+            ->assertJsonPath('0.amount', 2)
+            ->assertJsonPath('0._deleted', false);
+
+        $this->assertSoftDeleted('items', ['id' => $milk]);
+        $this->assertNotSoftDeleted('items', ['id' => $bread]);
+        // The owner's device gets the deletion with the next pull, like any deletion.
+        $pulled = collect($this->pull($owner, 'items', $checkpoint)->json('documents'))->keyBy('id');
+        $this->assertTrue($pulled[$milk]['_deleted']);
+        $this->assertFalse($pulled[$bread]['_deleted']);
+    }
+
     public function test_non_members_do_not_get_household_lists(): void
     {
         [, , , $list] = $this->sharedList();
