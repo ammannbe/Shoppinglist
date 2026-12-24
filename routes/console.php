@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\AccountManagerWebhookEvent;
+use App\Models\AiUsage;
 use App\Models\CodeLookup;
 use App\Models\Offer;
 use Illuminate\Support\Facades\Artisan;
@@ -18,6 +19,14 @@ Artisan::command('offers:prune', function () {
 })->purpose('Remove expired offers and undated ones after '.Offer::UNDATED_DAYS.' days');
 
 Schedule::command('offers:prune')->daily();
+
+Artisan::command('ai:prune-usage', function () {
+    $months = max(1, (int) config('ai.usage.retention_months', 24));
+    $pruned = AiUsage::where('created_at', '<', now()->subMonthsNoOverflow($months))->delete();
+    $this->info("Pruned {$pruned} AI usage row(s) older than {$months} months.");
+})->purpose('Remove AI usage rows older than AI_USAGE_RETENTION_MONTHS (default 24)');
+
+Schedule::command('ai:prune-usage')->dailyAt('03:40');
 
 // The weekly offers of the shops change on Thursday (see AGENTS.md «Automatic offers import»).
 Schedule::command('offers:fetch')->weeklyOn(4, '05:30')->timezone('Europe/Zurich')->withoutOverlapping(30);

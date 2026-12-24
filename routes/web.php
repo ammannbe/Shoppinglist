@@ -1,6 +1,7 @@
 <?php
 
 use App\Ai\AiAccess;
+use App\Ai\AiBudget;
 use App\Announcements\AccountManagerAnnouncements;
 use App\Announcements\AnnouncementDispatcher;
 use App\Entitlements\Entitlements;
@@ -97,6 +98,8 @@ Route::middleware('auth')->group(function () {
         // Week planner (AI): configured and unlocked for the user; locked: configured, but not for this account.
         'assistant' => AiAccess::allows($request->user()),
         'assistant_locked' => AiAccess::locked($request->user()),
+        // Monthly AI budget of the app's key (AI_USER_MONTHLY_BUDGET; null = unlimited): used/limit in USD micros, resets_at.
+        'ai_budget' => AiAccess::allows($request->user()) && AiBudget::limitMicros() !== null ? AiBudget::status($request->user()) : null,
         // Announcements (ANNOUNCEMENTS_DRIVER=account-manager): bell, banner, push (VAPID key) and the email setting.
         'announcements' => AccountManagerAnnouncements::enabled() ? [
             'push_key' => config('webpush.vapid.public_key') ?: null,

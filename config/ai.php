@@ -38,6 +38,51 @@ return [
         'max_wait_ms' => (int) env('AI_RETRY_MAX_WAIT_MS', 20000),
     ],
 
+    /*
+     * Per-user monthly budget of the app's shared key (requests with key source `global`; own keys of users
+     * later are metered, never capped). USD (the providers bill in USD; ai_usages.cost_micros are USD
+     * micros), e.g. AI_USER_MONTHLY_BUDGET=2.50. Empty = unlimited (default). The month runs in `timezone`.
+     * `estimate_micros`: added to the month's cost before a request (its cost is known only afterwards).
+     */
+    'budget' => [
+        'monthly_usd' => is_numeric(env('AI_USER_MONTHLY_BUDGET')) ? (float) env('AI_USER_MONTHLY_BUDGET') : null,
+        'timezone' => 'Europe/Zurich',
+        'estimate_micros' => ['text' => 2000, 'vision' => 5000, 'transcribe' => 1000],
+    ],
+
+    // ai_usages rows older than this are removed (ai:prune-usage, daily).
+    'usage' => [
+        'retention_months' => (int) env('AI_USAGE_RETENTION_MONTHS', 24),
+    ],
+
+    /*
+     * Prices in USD: per 1M tokens (input, cached_input, output; reasoning tokens are part of the output) or per
+     * audio minute (audio_minute). `region_surcharge`: factor of a region's price. Unknown model = no cost
+     * (null) and a warning. Change `version` with the prices (stored per row as price_version).
+     *
+     * OpenAI, developers.openai.com/api/docs/pricing (Standard, «Short» ≤ 272k input tokens), read 2026-12-24:
+     * gpt-6-luna 0.10 / 0.01 / 0.50. gpt-transcribe: developers.openai.com/api/docs/models/gpt-transcribe
+     * «Price $0.0045», taken as per minute (estimate; the API reports tokens).
+     * Mistral, docs.mistral.ai/inference/pricing and the model cards, read 2026-12-24: Mistral Small 4 0.15 / –
+     * (no cached price, cached tokens at the input price) / 0.60; Mistral 5 Nano 0.105 / 0.0125 / 0.30; Mistral 5
+     * Flash 0.21 / 0.025 / 0.60; Voxtral Mini Transcribe 3 0.0035 per minute; EU regional inference +10 %.
+     */
+    'prices' => [
+        'version' => '2026-12-24',
+        'openai' => [
+            'gpt-6-luna' => ['input' => 0.10, 'cached_input' => 0.01, 'output' => 0.50],
+            'gpt-transcribe' => ['audio_minute' => 0.0045],
+        ],
+        'mistral' => [
+            'region_surcharge' => ['eu' => 1.1],
+            'mistral-small-2603' => ['input' => 0.15, 'output' => 0.60],
+            'mistral-small-latest' => ['input' => 0.15, 'output' => 0.60],
+            'mistral-5-nano' => ['input' => 0.105, 'cached_input' => 0.0125, 'output' => 0.30],
+            'mistral-5-flash' => ['input' => 0.21, 'cached_input' => 0.025, 'output' => 0.60],
+            'voxtral-mini-transcribe-3-0' => ['audio_minute' => 0.0035],
+        ],
+    ],
+
     'providers' => [
 
         'openai' => [
