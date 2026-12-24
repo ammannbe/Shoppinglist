@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     chooseList, isPantry, mergePantry, openPantryItems, pantryEntries, pantryItemsToSave, pantryLists, placeTarget,
-    restockItem, restockTarget, rowRecipes, rowStores, shoppingLists,
+    restockItem, restockTarget, rowRecipes, rowStores, shoppingLists, storeActions, storePlan, usualPlace,
 } from '../../resources/js/pantry.js';
 
 const UNITS = ['g', 'kg', 'l', 'Stk.'];
@@ -126,5 +126,74 @@ describe('Vorrat area', () => {
         expect(rowStores(false, item)).toEqual(['M']);
         expect(rowRecipes(false, item)).toEqual([{ name: 'Risotto' }]);
         expect(rowStores(false, {})).toEqual([]);
+    });
+});
+
+// «In den Vorrat» of the shopping lists' «Erledigt» hint (checkoff-hint.js → pantry-area.js storeBought).
+describe('storing bought items in the pantry', () => {
+    const fridge = { id: 'f', name: 'Kühlschrank', kind: 'pantry' };
+    const cellar = { id: 'k', name: 'Keller', kind: 'pantry' };
+    const places = [fridge, cellar];
+    const milk = { id: 'm1', name: 'Milch', amount: 1, unit: 'l', shopping_list_id: 'list' };
+
+    it('the usual place: an open item of the name first, then a used up one, otherwise none', () => {
+        const items = [
+            { id: '1', name: 'Milch', done: true, shopping_list_id: 'f' },
+            { id: '2', name: ' milch ', done: false, shopping_list_id: 'k' },
+            { id: '3', name: 'Butter', done: true, shopping_list_id: 'k' },
+        ];
+        expect(usualPlace('Milch', places, items)).toBe('k');
+        expect(usualPlace('Butter', places, items)).toBe('k');
+        expect(usualPlace('Eier', places, items)).toBeNull();
+        // Items of lists that are no places do not count.
+        expect(usualPlace('Brot', places, [{ id: '4', name: 'Brot', shopping_list_id: 'list' }])).toBeNull();
+    });
+
+    it('takes the usual place, else the last used or only place, else asks', () => {
+        const items = [{ id: '1', name: 'Milch', done: true, shopping_list_id: 'k' }];
+        const bought = [milk, { id: 'e', name: 'Eier' }];
+        expect(storePlan(bought, { places, pantryItems: items, lastId: 'f' }).map((each) => each.placeId)).toEqual(['k', 'f']);
+        expect(storePlan(bought, { places, pantryItems: items, lastId: 'gone' }).map((each) => each.placeId)).toEqual(['k', null]);
+        expect(storePlan(bought, { places: [fridge], pantryItems: [] }).map((each) => each.placeId)).toEqual(['f', 'f']);
+        expect(storePlan(bought, { places: [], pantryItems: [] }).map((each) => each.placeId)).toEqual([null, null]);
+    });
+
+    it('adds the bought amount to an open item, opens a used up one again, otherwise adds a new item with the photo', () => {
+        const items = [
+            { id: 'o', name: 'Milch', amount: 2, unit: 'l', done: false, shopping_list_id: 'f' },
+            { id: 'u', name: 'Butter', amount: 250, unit: 'g', done: true, shopping_list_id: 'f' },
+        ];
+        const actions = storeActions([
+            { item: milk, placeId: 'f' },
+            { item: { id: 'b', name: 'Butter', amount: 1, unit: null }, placeId: 'f' },
+            { item: { id: 'e', name: 'Eier', amount: 6, unit: null, image: 'img' }, placeId: 'k' },
+            { item: { id: 'x', name: 'Brot' }, placeId: null },
+        ], items);
+        expect(actions).toEqual([
+            { kind: 'update', id: 'o', patch: { amount: 3 }, before: { amount: 2 }, placeId: 'f' },
+            { kind: 'update', id: 'u', patch: { done: false, amount: 1, unit: null }, before: { done: true, amount: 250, unit: 'g' }, placeId: 'f' },
+            { kind: 'add', placeId: 'k', fields: { name: 'Eier', amount: 6, unit: null, image: 'img' } },
+        ]);
+        // The input is not changed.
+        expect(items[0].amount).toBe(2);
+    });
+
+    it('adds up items of the same name in one batch, also into a new item', () => {
+        const items = [{ id: 'o', name: 'Milch', amount: 1, unit: 'l', done: false, shopping_list_id: 'f' }];
+        expect(storeActions([{ item: milk, placeId: 'f' }, { item: { ...milk, id: 'm2' }, placeId: 'f' }], items)).toEqual([
+            { kind: 'update', id: 'o', patch: { amount: 3 }, before: { amount: 1 }, placeId: 'f' },
+        ]);
+        expect(storeActions([{ item: milk, placeId: 'k' }, { item: { ...milk, id: 'm2', amount: 0.5 }, placeId: 'k' }], items)).toEqual([
+            { kind: 'add', placeId: 'k', fields: { name: 'Milch', amount: 1.5, unit: 'l' } },
+        ]);
+    });
+
+    it('units that do not fit give a second item (nothing is merged silently)', () => {
+        const items = [{ id: 'o', name: 'Mehl', amount: 500, unit: 'g', done: false, shopping_list_id: 'f' }];
+        expect(storeActions([{ item: { id: 'b', name: 'Mehl', amount: 1, unit: 'Pck.' }, placeId: 'f' }], items)).toEqual([
+            { kind: 'add', placeId: 'f', fields: { name: 'Mehl', amount: 1, unit: 'Pck.' } },
+        ]);
+        // g and kg are converted into the stored unit.
+        expect(storeActions([{ item: { id: 'b', name: 'Mehl', amount: 1, unit: 'kg' }, placeId: 'f' }], items)[0].patch).toEqual({ amount: 1500 });
     });
 });

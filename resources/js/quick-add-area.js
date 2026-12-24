@@ -1,3 +1,4 @@
+import { dismissCheckoffHints } from './checkoff-hint.js';
 import { mergedAmount, parseItemInput, sameName } from './helpers.js';
 import {
     CONFIRM_DELAY, closesOnBlur, defaultTarget, LIST_TARGET_KEY, PLACE_TARGET_KEY, refocus, revealAndFocus, watchViewport,
@@ -84,6 +85,8 @@ export function quickAdd({
             this.duplicate = null;
             this.composing = true;
             revealAndFocus(this.$refs.composer, this.field());
+            // The «Erledigt» hint of the lists would sit on top of the composer (the change stays); after the focus (iOS).
+            if (this.$store?.undo) dismissCheckoffHints(this.$store.undo);
             stopViewport?.();
             stopViewport = win ? watchViewport(win, (inset, height) => { this.inset = inset; this.room = height; }) : null;
         },

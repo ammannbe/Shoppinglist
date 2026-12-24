@@ -178,4 +178,20 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('@row-move="moveSaved($event.detail)"', $html);
         $this->assertStringContainsString("\$t('Find in the planner')", $html);
     }
+
+    public function test_ticking_off_offers_the_pantry_and_asks_for_a_place_only_when_needed(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // The hint is the undo toast with a second action (checkoff-hint.js), above the tab bar, announced.
+        $this->assertStringContainsString('role="status" aria-live="polite" data-undo-toast', $html);
+        $this->assertStringContainsString('@click="$store.undo.runAction()" x-text="$store.undo.toast?.action?.label"', $html);
+        // «In den Vorrat» without a usual, last used or only place: the place dialog of the photos asks.
+        $this->assertSame(1, substr_count($html, 'x-ref="placeDialog"'));
+        $this->assertStringContainsString('@close="placeClosed()" data-place-dialog', $html);
+        $this->assertStringContainsString('<template x-if="pantrySaving || placeAsk">', $html);
+        $this->assertStringContainsString("placeAsk ? \$t('Store in which place?') : \$t('Save into which place?')", $html);
+        $this->assertStringContainsString('@click="placeChosen(place.id)"', $html);
+        $this->assertStringContainsString('@submit.prevent="placeChosen(\'\')"', $html);
+    }
 }

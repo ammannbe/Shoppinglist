@@ -35,8 +35,9 @@ import { shoppingScanArea } from './shopping-scan-area.js';
 import { codeOnlyProducts, namesWithCode } from './product-codes.js';
 import { installWedge } from './scanner/wedge.js';
 import { scanDialog } from './scanner/scan-dialog.js';
-import { pantryArea, requestRestock } from './pantry-area.js';
+import { pantryArea, requestRestock, requestStore } from './pantry-area.js';
 import { dismissUsedUpHint, showsUsedUpHint, showUsedUpHint } from './pantry-hint.js';
+import { checkoffBatch, dropFromCheckoffHint, showCheckoffHint, showsCheckoffHint } from './checkoff-hint.js';
 import { clearPlannerState, planner } from './planner.js';
 import { clearRecipeCache, recipeHistory } from './recipe-history.js';
 import { clearMealPlanState, createMenuStore, setMealPlanDatabase } from './meal-plan-store.js';
@@ -1309,6 +1310,11 @@ Alpine.data('shoppinglist', () => ({
     async toggle(item) {
         const before = { ...item };
         await (await db.items.findOne(item.id).exec())?.incrementalPatch({ done: !before.done });
+        // Shopping lists («Alle Listen» and a list): ticked off → «<name> erledigt.» with «In den Vorrat» and «Rückgängig».
+        if (['lists', 'list'].includes(this.route.view) && !this.itemInPantry(before)) {
+            this.checkoffHint(before);
+            return;
+        }
         // Vorrat: ticked as used up → «<name> aufgebraucht.» with «Nachkaufen» and «Rückgängig» (pantry-hint.js).
         if (this.route.view !== 'pantry' || !this.itemInPantry(before)) return;
         const undo = Alpine.store('undo');
@@ -1323,6 +1329,27 @@ Alpine.data('shoppinglist', () => ({
             restock: () => requestRestock({ ...before, done: true }),
             untick: async () => (await db.items.findOne(before.id).exec())?.incrementalPatch({ done: false }),
         });
+    },
+
+    /**
+     * «Erledigt» hint of the shopping lists (checkoff-hint.js): ticking off shows it (several ticks in a row are one
+     * group), unticking takes the item out again. «In den Vorrat» = pantry-area.js `storeBought`, «Rückgängig» unticks.
+     */
+    checkoffHint(before) {
+        const undo = Alpine.store('undo');
+        const options = {
+            t: this.$t,
+            storeLabel: this.$t('Into the pantry'),
+            store: (items) => requestStore(items),
+            untick: async (items) => {
+                for (const each of items) {
+                    const doc = await db.items.findOne(each.id).exec();
+                    if (doc?.done) await doc.incrementalPatch({ done: false });
+                }
+            },
+        };
+        if (showsCheckoffHint({ wasDone: before.done, inPantry: false })) showCheckoffHint(undo, checkoffBatch(undo, before), options);
+        else dropFromCheckoffHint(undo, before.id, options);
     },
 
     edit(item) {
