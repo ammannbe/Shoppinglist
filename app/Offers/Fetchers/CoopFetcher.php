@@ -2,9 +2,10 @@
 
 namespace App\Offers\Fetchers;
 
+use App\Ai\AiAccess;
+use App\Ai\AiCapability;
 use App\Ai\AiException;
 use App\Ai\Assistant;
-use App\Ai\OpenAiClient;
 use App\Offers\FetchFailed;
 use App\Offers\NotPublished;
 use App\Offers\OfferText;
@@ -46,8 +47,8 @@ class CoopFetcher implements OfferFetcher, ReplacesOffers
 
     public function fetch(ShopClient $http, OfferWeek $week): array
     {
-        if (! OpenAiClient::enabled()) {
-            throw new FetchFailed('The AI assistant is not configured (OPENAI_API_KEY), Coop skipped.');
+        if (! AiAccess::configured(AiCapability::TEXT)) {
+            throw new FetchFailed('The AI assistant is not configured (no key of the AI provider, config/ai.php), Coop skipped.');
         }
 
         $path = tempnam(sys_get_temp_dir(), 'coop-offers-');
@@ -74,7 +75,7 @@ class CoopFetcher implements OfferFetcher, ReplacesOffers
         $offers = [];
         foreach ($parts as $part) {
             try {
-                $read = $this->assistant->readOffers(null, $part, Assistant::SWISS_GERMAN);
+                $read = $this->assistant->for(null, 'offers.import')->readOffers(null, $part, Assistant::SWISS_GERMAN);
             } catch (AiException $exception) {
                 throw new FetchFailed('AI request failed: '.$exception->getMessage());
             }

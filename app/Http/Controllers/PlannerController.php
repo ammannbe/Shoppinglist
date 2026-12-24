@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Ai\AiAccess;
 use App\Ai\AiException;
 use App\Ai\AiRateLimit;
 use App\Ai\Assistant;
-use App\Ai\OpenAiClient;
 use App\Http\Requests\PlannerListRequest;
 use App\Http\Requests\PlannerRecipeItemsRequest;
 use App\Http\Requests\PlannerSuggestionsRequest;
@@ -57,7 +57,7 @@ class PlannerController extends Controller
                 'region' => $offer['region'] ?? $regions[$offer['store'] ?? ''] ?? null,
                 'shared' => $shared,
             ])->toClient($user),
-            $this->assistant->readOffers($request->file('file'), $validated['text'] ?? null, $this->language()),
+            $this->assistant->for($user)->readOffers($request->file('file'), $validated['text'] ?? null, $this->language()),
         )]);
     }
 
@@ -68,7 +68,7 @@ class PlannerController extends Controller
             'photos.*' => ['file', 'mimetypes:image/jpeg,image/png,image/webp,image/heic', 'max:10240'],
         ]);
 
-        return $this->answer(fn () => ['items' => $this->assistant->readPantry($request->file('photos'), $this->language())]);
+        return $this->answer(fn () => ['items' => $this->assistant->for($request->user())->readPantry($request->file('photos'), $this->language())]);
     }
 
     public function suggestions(PlannerSuggestionsRequest $request): JsonResponse
@@ -89,7 +89,7 @@ class PlannerController extends Controller
             $servingsOf = array_column($candidates, 'servings', 'id');
             $candidates = array_map(fn (array $candidate) => Arr::except($candidate, 'servings'), $candidates);
             $rejected = array_values(array_unique($data['rejected']['names'] ?? []));
-            $result = $this->assistant->suggest(
+            $result = $this->assistant->for($user)->suggest(
                 $offers, $pantry, $candidates, (int) $data['servings'], (int) $data['count'],
                 (bool) $data['ideas'] || $candidates === [], $data['wishes'] ?? null, $this->language(),
                 $this->vocabulary($user), $data['exclude']['names'] ?? [], $seasonal, $rejected,
@@ -183,7 +183,7 @@ class PlannerController extends Controller
             $items = array_map(fn (array $item) => [
                 ...$item,
                 'recipes' => array_values(array_unique(array_map(fn (string $name) => $names[mb_strtolower($name)] ?? $name, $item['recipes'] ?? []))),
-            ], $this->assistant->shoppingList(array_values($recipes), $data['offers'] ?? [], $data['pantry'] ?? [], $this->language()));
+            ], $this->assistant->for($user)->shoppingList(array_values($recipes), $data['offers'] ?? [], $data['pantry'] ?? [], $this->language()));
 
             // The recipes are saved (Menüplan tab), own recipes with the ingredients loaded above.
             // They stay planned: they are on a list once the client added the items (POST
@@ -284,8 +284,8 @@ class PlannerController extends Controller
         if ($saved !== null && ! empty($saved->data['ingredients'])) {
             return $saved;
         }
-        if (OpenAiClient::enabled() && ! OpenAiClient::enabledFor($user)) {
-            return response()->json(['message' => __('The AI features are not enabled for your account.'), 'feature' => OpenAiClient::FEATURE], 403);
+        if (AiAccess::locked($user)) {
+            return response()->json(['message' => __('The AI features are not enabled for your account.'), 'feature' => AiAccess::FEATURE], 403);
         }
         // The same budget as the planner's AI routes (throttle:ai, the same limiter key).
         if (! AiRateLimit::attempt($user)) {
@@ -293,8 +293,8 @@ class PlannerController extends Controller
         }
         $saved ??= PlannedRecipe::remember($user, [['source' => 'custom', 'key' => $data['key'], 'name' => $data['name'], 'servings' => max(1, round($wanted))]])[0];
 
-        $created = $this->answer(function () use ($saved) {
-            $details = $this->assistant->dishDetails($saved->name, max(1, (int) ($saved->servings ?: 4)), $this->language());
+        $created = $this->answer(function () use ($saved, $user) {
+            $details = $this->assistant->for($user)->dishDetails($saved->name, max(1, (int) ($saved->servings ?: 4)), $this->language());
             if ($details['ingredients'] === [] || $details['instructions'] === '') {
                 throw new AiException('The AI answer could not be read.');
             }
@@ -371,8 +371,8 @@ class PlannerController extends Controller
             return response()->json(['recipe' => $plannedRecipe->toClient()]);
         }
 
-        return $this->answer(function () use ($plannedRecipe) {
-            $details = $this->assistant->dishDetails($plannedRecipe->name, max(1, (int) ($plannedRecipe->servings ?: 4)), $this->language());
+        return $this->answer(function () use ($plannedRecipe, $request) {
+            $details = $this->assistant->for($request->user())->dishDetails($plannedRecipe->name, max(1, (int) ($plannedRecipe->servings ?: 4)), $this->language());
             if ($details['ingredients'] === [] || $details['instructions'] === '') {
                 throw new AiException('The AI answer could not be read.');
             }
@@ -555,7 +555,7 @@ class PlannerController extends Controller
             $foods = $this->recipes->get($user, '/api/foods')['data'] ?? [];
             $offerNames = array_values(array_unique(array_column($offers, 'name')));
             $pantryNames = array_values(array_unique(array_column($pantry, 'name')));
-            $matches = $this->assistant->matchFoods(array_values(array_unique([...$offerNames, ...$pantryNames])), $foods);
+            $matches = $this->assistant->for($user)->matchFoods(array_values(array_unique([...$offerNames, ...$pantryNames])), $foods);
             $offerFoods = array_filter(array_intersect_key($matches, array_flip($offerNames)));
             $pantryFoods = array_filter(array_intersect_key($matches, array_flip($pantryNames)));
             if ($offerFoods === [] && $pantryFoods === []) {
@@ -622,7 +622,8 @@ class PlannerController extends Controller
         } catch (AiException $e) {
             $user = request()->user();
 
-            return response()->json(['message' => __($e->getMessage()), 'recipe_app' => $user ? RecipesClient::state($user) : null], 503);
+            // `reason`: e.g. spend_limit or rate_limited (App\Ai\AiException), absent for the usual failure.
+            return response()->json(array_filter(['message' => __($e->getMessage()), 'reason' => $e->reason]) + ['recipe_app' => $user ? RecipesClient::state($user) : null], $e->status);
         }
     }
 

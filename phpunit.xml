@@ -16,6 +16,14 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- Local DDEV may choose another AI provider or have a Mistral key in .env; tests configure the AI themselves (no retry waits). -->
+        <env name="AI_PROVIDER" value="openai" force="true"/>
+        <env name="AI_TEXT_PROVIDER" value="" force="true"/>
+        <env name="AI_VISION_PROVIDER" value="" force="true"/>
+        <env name="AI_TRANSCRIBE_PROVIDER" value="" force="true"/>
+        <env name="MISTRAL_API_KEY" value="" force="true"/>
+        <env name="MISTRAL_REGION" value="eu" force="true"/>
+        <env name="AI_RETRY_BASE_MS" value="0" force="true"/>
         <!-- Local DDEV may enable SSO in .ddev/config.local.yaml; tests turn it on themselves. -->
         <env name="AUTH_OIDC_ENABLED" value="false" force="true"/>
         <server name="AUTH_OIDC_ENABLED" value="false" force="true"/>

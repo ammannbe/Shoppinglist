@@ -578,6 +578,8 @@
     "The AI answer could not be read.": "Die Antwort der KI konnte nicht gelesen werden. Bitte versuche es nochmals.",
     "The AI assistant is not configured.": "Der KI-Assistent ist nicht eingerichtet.",
     "The AI request failed.": "Die Anfrage an die KI ist fehlgeschlagen. Bitte versuche es nochmals.",
+    "The AI credit of this app is used up. Please try again later.": "Das KI-Guthaben der App ist aufgebraucht. Bitte versuche es später nochmals.",
+    "The AI is busy right now. Please try again in a moment.": "Die KI ist gerade ausgelastet. Bitte versuche es gleich nochmals.",
     "The app is installed on this device.": "Die App ist auf diesem Gerät installiert.",
     "The code :code is already used.": "Das Kürzel :code ist schon vergeben.",
     "The connection failed. Please try again.": "Die Verbindung ist fehlgeschlagen. Bitte versuche es nochmals.",

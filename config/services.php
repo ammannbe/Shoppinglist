@@ -28,8 +28,9 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
-    // AI assistant (offers, pantry, recipe suggestions). One key for all users for now;
-    // without a key the feature is hidden. See app/Ai.
+    // Legacy alias of config/ai.php `providers.openai` (same OPENAI_* variables): these values win there
+    // (App\Ai\AiConfig::get), so changing them at runtime (tests) still applies. Providers, models and
+    // capabilities: config/ai.php.
     'openai' => [
         'key' => env('OPENAI_API_KEY'),
         'model' => env('OPENAI_MODEL', 'gpt-6-luna'),

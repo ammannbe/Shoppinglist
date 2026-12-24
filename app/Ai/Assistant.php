@@ -3,6 +3,7 @@
 namespace App\Ai;
 
 use App\Models\Offer;
+use App\Models\User;
 use App\Support\ShopRegions;
 use Illuminate\Http\UploadedFile;
 
@@ -24,22 +25,40 @@ class Assistant
     /** Complexities of the recipe app's import format, used when it cannot be asked. */
     public const COMPLEXITIES = ['simple', 'normal', 'difficult'];
 
-    public function __construct(private OpenAiClient $client) {}
+    /** The user the requests are for (null: system requests like the offers import). */
+    private ?User $user = null;
+
+    /** Overrides the feature name of the next requests (metering), e.g. offers.import. */
+    private ?string $feature = null;
+
+    public function __construct(private AiGateway $gateway) {}
+
+    /**
+     * The assistant for a user's requests (and optionally another feature name); returns a copy.
+     */
+    public function for(?User $user, ?string $feature = null): static
+    {
+        $assistant = clone $this;
+        $assistant->user = $user;
+        $assistant->feature = $feature;
+
+        return $assistant;
+    }
 
     /**
      * @return list<array{name: string, brand: ?string, price: ?float, regular_price: ?float, discount: ?string, valid_from: ?string, valid_until: ?string, store: ?string, region: ?string}>
      */
     public function readOffers(?UploadedFile $file, ?string $text, string $language): array
     {
-        $content = [OpenAiClient::text('Extract all offers from this material.')];
+        $content = [AiInput::text('Extract all offers from this material.')];
         if ($file) {
-            $content[] = OpenAiClient::file($file);
+            $content[] = AiInput::file($file);
         }
         if (filled($text)) {
-            $content[] = OpenAiClient::text("Offers as text:\n".$text);
+            $content[] = AiInput::text("Offers as text:\n".$text);
         }
 
-        $result = $this->client->structured(
+        $result = $this->structured('planner.offers',
             'You read weekly grocery offers (promotions) of Swiss supermarkets from flyers, app screenshots, PDFs or text. '
             .'Return every food or household product with a visible promotion (discount, reduced price, "Hit", "2 für 1"), '
             .'one entry per product; skip products without a visible promotion and cut-off cards. Use a short, generic product name a shopper '
@@ -90,12 +109,12 @@ class Assistant
      */
     public function readPantry(array $photos, string $language): array
     {
-        $content = [OpenAiClient::text('What food is in these photos of a fridge, freezer or pantry?')];
+        $content = [AiInput::text('What food is in these photos of a fridge, freezer or pantry?')];
         foreach ($photos as $photo) {
-            $content[] = OpenAiClient::file($photo);
+            $content[] = AiInput::file($photo);
         }
 
-        $result = $this->client->structured(
+        $result = $this->structured('pantry.photo',
             'You list the food visible in photos of a fridge, freezer or pantry for a meal planner. Use short, generic names '
             .'(e.g. "Milch", "Eier", "Rüebli"), one entry per food, merge duplicates. "amount" is a rough amount if visible '
             .'(e.g. "1 l", "6 Stk.", "wenig"), otherwise null. Skip what you cannot recognise. Write names in '.$language.'.',
@@ -127,11 +146,11 @@ class Assistant
             return [];
         }
 
-        $result = $this->client->structured(
+        $result = $this->structured('planner.food_match',
             'Match grocery product names to the foods of a recipe database. For each product return the id of the food it is '
             .'(or mainly consists of), e.g. "Rindshackfleisch" → "Hackfleisch", "Cherry-Tomaten" → "Tomaten". Use null when no '
             .'food fits. Only use ids from the list.',
-            [OpenAiClient::text(json_encode([
+            [AiInput::text(json_encode([
                 'products' => $names,
                 'foods' => array_map(fn (array $food) => [$food['id'], $food['name']], $foods),
             ], JSON_UNESCAPED_UNICODE))],
@@ -169,7 +188,7 @@ class Assistant
         $categories = $vocabulary['categories'] ?? [];
         $units = $vocabulary['units'] ?? [];
 
-        $result = $this->client->structured(
+        $result = $this->structured('planner.suggestions',
             'You are a meal planner. Suggest '.$count.' dinners for the coming week that use the current supermarket offers and '
             .'what is already at home (pantry) as much as possible. Be efficient: prefer dishes that combine several offers at once '
             .'(and pantry items) over one offer per dish, and spread the offers over the week so most of them get used. '
@@ -189,7 +208,7 @@ class Assistant
             .($exclude !== [] ? 'The user already has these dishes, suggest different ones: '.implode('; ', $exclude).'. ' : '')
             .($rejected !== [] ? 'The user rejected these dishes, never suggest them (or the same dish under another name) again: '.implode('; ', $rejected).'. ' : '')
             .'Write in '.$language.'.',
-            [OpenAiClient::text(json_encode(compact('offers', 'pantry', 'candidates', 'wishes', 'seasonal'), JSON_UNESCAPED_UNICODE))],
+            [AiInput::text(json_encode(compact('offers', 'pantry', 'candidates', 'wishes', 'seasonal'), JSON_UNESCAPED_UNICODE))],
             'suggestions',
             $this->object([
                 'picks' => $this->list($this->object([
@@ -228,13 +247,13 @@ class Assistant
      */
     public function dishDetails(string $name, int $servings, string $language): array
     {
-        $result = $this->client->structured(
+        $result = $this->structured('planner.dish',
             'You write the recipe of a dish a user typed into a meal planner. Use the usual, home-style version of the dish '
             .'(if the name is unclear, the most common dish of that name). Give the ingredients for '.$servings.' servings '
             .'(amount as number or null, unit like g, kg, ml, dl, l, Stk., EL, TL, Prise or null) and short step-by-step '
             .'instructions as a numbered list. Ingredients have short, generic names without brand, label or quality '
             .'(e.g. "Kartoffeln", not "Bio-Kartoffeln"). Write in '.$language.'.',
-            [OpenAiClient::text(json_encode(['dish' => $name, 'servings' => $servings], JSON_UNESCAPED_UNICODE))],
+            [AiInput::text(json_encode(['dish' => $name, 'servings' => $servings], JSON_UNESCAPED_UNICODE))],
             'dish',
             $this->object([
                 'ingredients' => $this->list($this->ingredient()),
@@ -268,7 +287,7 @@ class Assistant
      */
     public function shoppingList(array $recipes, array $offers, array $pantry, string $language): array
     {
-        $result = $this->client->structured(
+        $result = $this->structured('planner.list',
             'Turn the ingredients of these recipes into one shopping list. Merge the same ingredient across recipes and add up the '
             .'amounts when the units fit (convert g/kg, ml/dl/l); keep separate entries otherwise. Use short, generic names. '
             .'Skip water, salt, pepper and other basics a household always has unless listed with a large amount. '
@@ -279,7 +298,7 @@ class Assistant
             .'"recipes" lists the recipe names that need it. '
             .'A recipe without ingredients is a dish the user typed whose details were not created: use the usual ingredients of that dish for its servings. '
             .'Write in '.$language.'.',
-            [OpenAiClient::text(json_encode(compact('recipes', 'offers', 'pantry'), JSON_UNESCAPED_UNICODE))],
+            [AiInput::text(json_encode(compact('recipes', 'offers', 'pantry'), JSON_UNESCAPED_UNICODE))],
             'shopping_list',
             $this->object(['items' => $this->list($this->object([
                 'name' => ['type' => 'string'],
@@ -331,6 +350,20 @@ class Assistant
         };
 
         return round(ceil(round($amount / $step, 6)) * $step, 2);
+    }
+
+    /**
+     * One structured request through the gateway (capability vision when photos or files are sent).
+     *
+     * @param  list<array<string, mixed>>  $content
+     * @param  array<string, mixed>  $schema
+     * @return array<string, mixed>
+     *
+     * @throws AiException
+     */
+    private function structured(string $feature, string $instructions, array $content, string $name, array $schema): array
+    {
+        return $this->gateway->structured($this->feature ?? $feature, $this->user, new StructuredRequest($instructions, $content, $name, $schema));
     }
 
     /**
