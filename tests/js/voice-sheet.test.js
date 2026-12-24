@@ -251,6 +251,7 @@ describe('voice sheet', () => {
         component.setRemoval(true);
         expect(component.missing.map(({ name }) => name)).toEqual(['Butter']);
         expect(component.applyLabel).toBe('Apply (0 new · 1 changed · 1 removed)');
+        expect(component.applyCounts).toBe('0 new · 1 changed · 1 removed');
         expect(component.applyBlocked).toBe(true);
         component.removalConfirmed = true;
         expect(component.applyBlocked).toBe(false);
