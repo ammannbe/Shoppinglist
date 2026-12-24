@@ -214,7 +214,7 @@ const METRIC_UNITS = {
     ml: ['volume', 1], cl: ['volume', 10], dl: ['volume', 100], l: ['volume', 1000],
 };
 
-function metricUnit(unit) {
+export function metricUnit(unit) {
     return METRIC_UNITS[(unit ?? '').toLowerCase().replace(/\.$/, '')] ?? null;
 }
 
