@@ -8,9 +8,9 @@ import { inventoryArea } from './inventory-area.js';
 import { pantryScanArea } from './pantry-scan-area.js';
 import { pauseScanner, resumeScanner } from './scanner/scan-dialog.js';
 import { ALL } from './navigation.js';
-import { STORED_KEY } from './checkoff-hint.js';
+import { moveBoughtToPantry } from './checkoff-move.js';
 import {
-    openPantryItems, pantryItemsToSave, pantryLists, placeTarget, restockItem, restockTarget, shoppingLists, storeActions, storePlan,
+    openPantryItems, pantryItemsToSave, pantryLists, placeTarget, restockItem, restockTarget, shoppingLists,
 } from './pantry.js';
 
 // Vorrat area (#/pantry, partials/pantry.blade.php): the switcher on top shows «Alle Orte» (#/pantry: all places
@@ -25,7 +25,8 @@ import {
 // the photos. The scan button next to the switcher (camera scan dialog, continuous) and keyboard-wedge scans in the
 // Vorrat store or use up products by their codes: pantry-scan-area.js (mixin) + scanner/pantry-scan.js; the Inventur
 // («Inventur starten» in the «…» of a place and of «Alle Orte»): inventory-area.js (mixin) + scanner/inventory.js.
-// «In den Vorrat» of the shopping lists' «Erledigt» hint (checkoff-hint.js, event `pantry-store`): `storeBought`.
+// «In den Vorrat» of the shopping lists' «Erledigt» hint (checkoff-hint.js, event `pantry-store`): `storeBought`
+// moves the ticked items into a place and off the shopping list (checkoff-move.js).
 
 // Shopping list a pantry item was last restocked to (device only): used without asking.
 const RESTOCK_LIST_KEY = 'shoppinglist.restock-list';
@@ -293,39 +294,27 @@ export function pantryArea({
             this.$nextTick(() => this.$refs.placeDialog.showModal());
         },
 
-        // ---- «In den Vorrat»: items ticked off on a shopping list go into a place (the list keeps them done)
+        // ---- «In den Vorrat»: items ticked off on a shopping list move into a place (checkoff-move.js)
 
         /**
-         * Stores the bought items: each into its usual place, else the last used or only place, else the place dialog
-         * asks once (for the ones without place); then one undoable toast. Reads and writes RxDB only (offline).
+         * Moves the bought items: each into its usual place, else the last used or only place, else the place dialog
+         * asks once (for the ones without place); they leave the shopping list (undo.js deletion, synced as a
+         * tombstone) and one undoable toast restores both. Reads and writes RxDB only (offline).
          */
         async storeBought(bought) {
-            if (!bought?.length) return;
-            const places = this.places;
-            const pantryItems = places.flatMap((place) => itemsOf(place.id));
-            let placements = storePlan(bought, { places, pantryItems, lastId: localStorage.getItem(PLACE_KEY) });
-            const missing = placements.filter((placement) => !placement.placeId);
-            if (missing.length) {
-                const chosen = await this.askPlace(missing.map((placement) => placement.item.name));
-                if (!chosen) placements = placements.filter((placement) => placement.placeId);
-                else placements = placements.map((placement) => (placement.placeId ? placement : { ...placement, placeId: chosen }));
-            }
-            const actions = storeActions(placements, pantryItems);
-            if (!actions.length) return;
-            const updates = [];
-            const added = [];
-            for (const action of actions) {
-                if (action.kind === 'add') {
-                    added.push(await addItem(action.placeId, action.fields));
-                } else {
-                    await updateItem(action.id, action.patch);
-                    updates.push(action);
-                }
-            }
-            Alpine.store('undo').schedule([], this.storedMessage(placements), async () => {}, async () => {
-                for (const action of updates) await updateItem(action.id, action.before);
-                if (added.length) await removeItems(added);
-            }, { key: STORED_KEY });
+            await moveBoughtToPantry(bought, {
+                undo: Alpine.store('undo'),
+                places: () => this.places,
+                pantryItems: () => this.places.flatMap((place) => itemsOf(place.id)),
+                lastPlace: () => localStorage.getItem(PLACE_KEY),
+                askPlace: (names) => this.askPlace(names),
+                getItem,
+                onShoppingList: (listId) => shoppingLists(lists()).some((list) => list.id === listId),
+                addItem,
+                updateItem,
+                removeItems,
+                message: (placements) => this.storedMessage(placements),
+            });
         },
 
         /** ««Milch» in «Kühlschrank» eingeräumt», «3 Artikel in «Kühlschrank» eingeräumt» or (several places) «… in den Vorrat …». */
