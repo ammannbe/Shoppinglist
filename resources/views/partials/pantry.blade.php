@@ -29,7 +29,7 @@
     <x-view-switcher x-show="route.view === 'pantry' && $store.data.loaded" class="mb-5" label="$t('Place')"
         value="viewOf('pantry')" views="placeViewOptions" choose="chooseView('pantry', view)"
         actions="[{ id: 'new', label: $t('New place …'), run: () => startNewPlace() }]"
-        menu="allPlaces ? [...allMenu('pantry'), ...(places.length ? [inventoryMenuAction(null)] : [])] : shownPlace ? [...listActions(shownPlace), inventoryMenuAction(shownPlace.id)] : []"
+        menu="allPlaces ? [...allMenu('pantry'), ...(places.length ? [inventoryMenuAction(null), ...voiceActions(null)] : [])] : shownPlace ? [...listActions(shownPlace), inventoryMenuAction(shownPlace.id), ...voiceActions(shownPlace.id)] : []"
         menu-label="shownPlace ? $t('Actions for :name', { name: shownPlace.name }) : $t('More')"
         shared="sharedLine(shownPlace)">
         {{-- One place: «Sortieren» as an icon with a dropdown (<x-item-sort-popover>, like a list; no shop filter in the Vorrat) --}}
