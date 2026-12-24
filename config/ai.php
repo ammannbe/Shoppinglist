@@ -82,9 +82,11 @@ return [
          *   (public preview, transcription, context biasing, $0.0035/min).
          * Checked with a real key on 2026-12-24 (EU endpoint, GET /v1/models): mistral-small-2603, mistral-5-nano,
          * mistral-5-flash (vision, reasoning), voxtral-mini-transcribe-3-0 and -3-1 are listed; mistral-small-2603
-         * refuses reasoning effort `low` (400: only `none` or `high`).
-         * Not verified: PDFs as input_file, the multipart encoding of `context_bias` (sent as repeated fields), the
-         * request id header, `reasoning_effort` of Mistral 5.
+         * refuses reasoning effort `low` (400: only `none` or `high`); with `none` strict json_schema through the
+         * Responses API works (nullable types and enums of Assistant::readOffers), also with an image, usage as
+         * above. Transcription with voxtral-mini-transcribe-3-0: `language=de`, `context_bias` as repeated fields
+         * accepted (200, more input tokens), usage.prompt_audio_seconds returned (whole seconds).
+         * Not verified: PDFs as input_file, the request id header, `reasoning_effort` of Mistral 5.
          */
         'mistral' => [
             'driver' => 'responses',

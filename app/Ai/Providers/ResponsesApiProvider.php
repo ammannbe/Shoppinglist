@@ -93,7 +93,7 @@ class ResponsesApiProvider implements AiProvider
             if ($language !== null) {
                 $parts[] = ['name' => 'language', 'contents' => $language];
             }
-            // Mistral: a list of strings; sent as repeated fields (encoding not verified with a real key).
+            // Mistral: a list of strings, as repeated fields (accepted by the real API, 2026-12-24).
             foreach ($request->keywords as $keyword) {
                 $parts[] = ['name' => 'context_bias', 'contents' => $keyword];
             }
