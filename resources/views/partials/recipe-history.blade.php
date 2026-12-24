@@ -326,15 +326,17 @@
     </x-recipe-dialog>
 
     {{-- Add into a slot (or «Vorgemerkt»): free text, a bookmarked entry (moved), an earlier one (copied), an own recipe;
-         fields and rows 44 px like the rest of the app --}}
+         fields and rows 44 px like the rest of the app. Typing into «Gericht oder Text» filters «Aus «Vorgemerkt»» and
+         «Aus dem Verlauf» (meal-plan-search.js, matches marked); the body keeps its opening height (`lockAddHeight`),
+         so nothing jumps while rows disappear. --}}
     <dialog x-ref="addDialog" class="dialog" @close="adding = null">
         <template x-if="adding">
-            <div class="space-y-4">
+            <div x-ref="addBody" class="flex flex-col space-y-4">
                 <x-dialog-header close="$refs.addDialog.close()" x-text="adding.date ? `${dayLabel(adding.date)} · ${mealLabel(adding.meal)}` : $t('Bookmark')" />
                 <form @submit.prevent="addText()" class="space-y-2">
                     <label class="block">
                         <span class="label" x-text="$t('Dish or text')"></span>
-                        <input x-ref="addText" x-model="adding.text" class="field h-11 w-full" maxlength="255" :placeholder="$t('e.g. Müesli')">
+                        <input x-ref="addText" x-model="adding.text" class="field h-11 w-full" maxlength="255" autocomplete="off" :placeholder="$t('e.g. Müesli')">
                     </label>
                     <div class="flex items-center gap-2">
                         <label class="flex flex-1 items-center gap-2">
@@ -345,12 +347,21 @@
                     </div>
                 </form>
 
+                <p class="sr-only" aria-live="polite" x-text="addSearchStatus"></p>
+                {{-- A search hides every row: say so; «Hinzufügen» still adds the typed text --}}
+                <template x-if="addCandidates.empty">
+                    <p class="rounded-lg border border-dashed border-stone-300 px-3 py-2.5 text-sm text-stone-600" role="status" data-add-empty>
+                        <span class="block font-medium text-stone-700" x-text="adding.date ? $t('Nothing found in bookmarked or the history.') : $t('Nothing found in the history.')"></span>
+                        <span class="block" x-text="$t('“Add” puts “:text” in as text.', { text: adding.text.trim() })"></span>
+                    </p>
+                </template>
+
                 <template x-if="addCandidates.saved.length">
                     <section>
                         <h3 class="label" x-text="$t('From bookmarked')"></h3>
-                        <ul class="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200">
-                            <template x-for="entry in addCandidates.saved" :key="entry.id">
-                                <li><button type="button" class="block min-h-11 w-full truncate px-3 py-2.5 text-left hover:bg-stone-50" @click="addFrom(entry)" x-text="entry.title"></button></li>
+                        <ul class="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200" data-add-saved>
+                            <template x-for="row in addCandidates.saved" :key="row.entry.id">
+                                <li><x-meal-add-row /></li>
                             </template>
                         </ul>
                     </section>
@@ -382,15 +393,15 @@
                 <template x-if="addCandidates.history.length">
                     <section>
                         <h3 class="label" x-text="$t('From the history')"></h3>
-                        <ul class="max-h-48 divide-y divide-stone-100 overflow-y-auto rounded-lg border border-stone-200">
-                            <template x-for="entry in addCandidates.history" :key="entry.id">
-                                <li><button type="button" class="block min-h-11 w-full truncate px-3 py-2.5 text-left hover:bg-stone-50" @click="addFrom(entry)" x-text="entry.title"></button></li>
+                        <ul class="max-h-48 divide-y divide-stone-100 overflow-y-auto rounded-lg border border-stone-200" data-add-history>
+                            <template x-for="row in addCandidates.history" :key="row.entry.id">
+                                <li><x-meal-add-row /></li>
                             </template>
                         </ul>
                     </section>
                 </template>
 
-                <div class="dialog-footer">
+                <div class="dialog-footer mt-auto">
                     <button type="button" class="button-secondary" @click="$refs.addDialog.close()" x-text="$t('Close')"></button>
                 </div>
             </div>
