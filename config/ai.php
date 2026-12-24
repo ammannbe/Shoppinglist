@@ -55,9 +55,10 @@ return [
                 // 2027-02-26 (they take `language` and `prompt`).
                 'transcribe' => env('OPENAI_TRANSCRIBE_MODEL') ?: 'gpt-transcribe',
             ],
-            // Sent only to models matching one of the patterns (gpt-5 and later, o-series); empty = never.
+            // Sent only to models matching a pattern of reasoning_models (gpt-5 and later, o-series); empty = never.
+            // Pattern => allowed efforts (null = any; an effort not allowed becomes the first one, the cheapest).
             'reasoning_effort' => env('OPENAI_REASONING_EFFORT', 'low'),
-            'reasoning_models' => ['/^gpt-([5-9]|\d{2,})/', '/^o\d/'],
+            'reasoning_models' => ['/^gpt-([5-9]|\d{2,})/' => null, '/^o\d/' => null],
             // OpenAI only: `store: false` (no stored responses) and, if on, a hashed user id as
             // `safety_identifier` (abuse is attributed to the user, not to the shared key). Off = as before.
             'store' => false,
@@ -79,9 +80,11 @@ return [
          *   mistral-5-nano / mistral-5-flash (Mistral 5, public preview, text + image, structured outputs,
          *   reasoning output; `reasoning_effort` not documented for them); voxtral-mini-transcribe-3-0
          *   (public preview, transcription, context biasing, $0.0035/min).
-         * Not verified (no key yet): whether these models are served on the EU endpoint and through the
-         * Responses API (the model cards list chat-completions only), PDFs as input_file, the multipart encoding
-         * of `context_bias` (sent as repeated fields), the request id header.
+         * Checked with a real key on 2026-12-24 (EU endpoint, GET /v1/models): mistral-small-2603, mistral-5-nano,
+         * mistral-5-flash (vision, reasoning), voxtral-mini-transcribe-3-0 and -3-1 are listed; mistral-small-2603
+         * refuses reasoning effort `low` (400: only `none` or `high`).
+         * Not verified: PDFs as input_file, the multipart encoding of `context_bias` (sent as repeated fields), the
+         * request id header, `reasoning_effort` of Mistral 5.
          */
         'mistral' => [
             'driver' => 'responses',
@@ -99,9 +102,14 @@ return [
                 'transcribe' => env('MISTRAL_TRANSCRIBE_MODEL') ?: 'voxtral-mini-transcribe-3-0',
             ],
             // Empty = never sent (like OPENAI_REASONING_EFFORT).
-            'reasoning_effort' => env('MISTRAL_REASONING_EFFORT', 'low'),
-            // Documented with reasoning_effort: Small 4, Medium 3.5, Large 4 (not Mistral 5, not Ministral).
-            'reasoning_models' => ['/^mistral-small-(2603|latest)$/', '/^mistral-medium-3-5/', '/^mistral-large-(4|latest)/'],
+            'reasoning_effort' => env('MISTRAL_REASONING_EFFORT', 'none'),
+            // Documented with reasoning_effort: Small 4 and Medium 3.5 (`none` or `high`, Small 4 refuses `low`),
+            // Large 4 (`low`, `medium`, `high`); not Mistral 5, not Ministral.
+            'reasoning_models' => [
+                '/^mistral-small-(2603|latest)$/' => ['none', 'high'],
+                '/^mistral-medium-3[-.]5/' => ['none', 'high'],
+                '/^mistral-large-(4|latest)/' => ['low', 'medium', 'high'],
+            ],
         ],
 
     ],

@@ -83,7 +83,8 @@ class AiConfig
     }
 
     /**
-     * The reasoning effort to send, or null when it is empty or the model does not take it.
+     * The reasoning effort to send, or null when it is empty or the model does not take it. A model with a list
+     * of allowed efforts gets the configured one if listed, else the first of the list (the cheapest).
      */
     public static function reasoningEffort(string $provider, string $model): ?string
     {
@@ -91,9 +92,14 @@ class AiConfig
         if (blank($effort)) {
             return null;
         }
-        foreach ((array) self::get($provider, 'reasoning_models', []) as $pattern) {
-            if (@preg_match($pattern, $model) === 1) {
-                return (string) $effort;
+        foreach ((array) self::get($provider, 'reasoning_models', []) as $pattern => $allowed) {
+            if (is_int($pattern)) {
+                [$pattern, $allowed] = [$allowed, null];
+            }
+            if (@preg_match((string) $pattern, $model) === 1) {
+                $allowed = array_values((array) $allowed);
+
+                return $allowed === [] || in_array($effort, $allowed, true) ? (string) $effort : (string) $allowed[0];
             }
         }
 

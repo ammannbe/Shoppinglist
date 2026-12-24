@@ -135,7 +135,13 @@ class AiProviderTest extends TestCase
         $this->assertSame('low', AiConfig::reasoningEffort('openai', 'gpt-6-luna'));
         $this->assertSame('low', AiConfig::reasoningEffort('openai', 'o4-mini'));
         $this->assertNull(AiConfig::reasoningEffort('openai', 'gpt-4.1-mini'));
-        $this->assertSame('low', AiConfig::reasoningEffort('mistral', 'mistral-small-2603'));
+        // Mistral Small 4 takes only none or high (a real request refused low); others fall back to the cheapest.
+        $this->assertSame('none', AiConfig::reasoningEffort('mistral', 'mistral-small-2603'));
+        config(['ai.providers.mistral.reasoning_effort' => 'low']);
+        $this->assertSame('none', AiConfig::reasoningEffort('mistral', 'mistral-small-2603'));
+        $this->assertSame('low', AiConfig::reasoningEffort('mistral', 'mistral-large-4-0'));
+        config(['ai.providers.mistral.reasoning_effort' => 'high']);
+        $this->assertSame('high', AiConfig::reasoningEffort('mistral', 'mistral-small-2603'));
         $this->assertNull(AiConfig::reasoningEffort('mistral', 'mistral-5-nano'));
         $this->assertNull(AiConfig::reasoningEffort('mistral', 'ministral-8b-2512'));
 
@@ -161,7 +167,7 @@ class AiProviderTest extends TestCase
             return $request->url() === 'https://api.eu.mistral.ai/v1/responses'
                 && $request->hasHeader('Authorization', 'Bearer mistral-key')
                 && $request['model'] === 'mistral-small-2603'
-                && $request['reasoning'] === ['effort' => 'low']
+                && $request['reasoning'] === ['effort' => 'none']
                 && $request['text']['format']['schema']['required'] === ['ok']
                 && ! isset($request['store'])
                 && ! isset($request['safety_identifier']);
