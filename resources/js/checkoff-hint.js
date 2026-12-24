@@ -2,8 +2,9 @@
 // shows «Milch erledigt.» above the tab bar with «In den Vorrat» and «Rückgängig» for about 6 s, like the Vorrat's
 // «Nachkaufen?» hint (pantry-hint.js). It is the undo toast (undo.js) with a second action, so any other undoable
 // action replaces it and it works offline. Ticking more items while it shows groups them («3 Artikel erledigt.»,
-// the 6 s start again): «In den Vorrat» stores all of them (pantry-area.js `storeBought`: the item's usual place,
-// else the last used or only place, else asked), «Rückgängig» unticks all of them. Unticking an item takes it out
+// the 6 s start again): «In den Vorrat» moves all of them into the pantry and off the shopping list (pantry-area.js
+// `storeBought` → checkoff-move.js: the item's usual place, else the last used or only place, else asked; the next
+// toast's «Rückgängig» restores both), «Rückgängig» unticks all of them. Unticking an item takes it out
 // of the group (the last one closes the hint). Nothing happens on its own. Tested in tests/js/checkoff-hint.test.js.
 
 /** How long the hint stays (ms), the same as the Vorrat's hint. */
