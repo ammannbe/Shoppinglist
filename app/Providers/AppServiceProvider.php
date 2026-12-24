@@ -6,6 +6,7 @@ use App\Ai\AiRateLimit;
 use App\Ai\Credentials\CredentialChain;
 use App\Ai\Credentials\CredentialResolver;
 use App\Ai\Credentials\GlobalKeyResolver;
+use App\Ai\VoiceLimits;
 use App\Auth\OidcProvider;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -36,5 +37,7 @@ class AppServiceProvider extends ServiceProvider
 
         // The AI requests use one key for all users: limit them per user.
         RateLimiter::for(AiRateLimit::NAME, fn (Request $request) => Limit::perHour(AiRateLimit::PER_HOUR)->by((string) $request->user()?->id));
+        // Voice input: interpretations per day, transcriptions per minute (the audio seconds: VoiceLimits).
+        RateLimiter::for(VoiceLimits::NAME, fn (Request $request) => VoiceLimits::limit($request));
     }
 }

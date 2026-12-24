@@ -2,6 +2,7 @@
 
 use App\Ai\AiAccess;
 use App\Ai\AiBudget;
+use App\Ai\VoiceInput;
 use App\Announcements\AccountManagerAnnouncements;
 use App\Announcements\AnnouncementDispatcher;
 use App\Entitlements\Entitlements;
@@ -27,6 +28,7 @@ use App\Http\Controllers\PreferenceController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\RecipesConnectionController;
 use App\Http\Controllers\SyncController;
+use App\Http\Controllers\VoiceController;
 use App\Http\Controllers\WebManifestController;
 use App\Http\Middleware\EnsureAiFeature;
 use App\Models\Household;
@@ -99,6 +101,9 @@ Route::middleware('auth')->group(function () {
         'assistant' => AiAccess::allows($request->user()),
         'assistant_locked' => AiAccess::locked($request->user()),
         // Monthly AI budget of the app's key (AI_USER_MONTHLY_BUDGET; null = unlimited): used/limit in USD micros, resets_at.
+        // Voice input: null when not available (AI features + a transcription key), else the provider named in the
+        // privacy text, the user's opt-in (preferences.voice_input) and the limits (App\Ai\VoiceInput).
+        'voice' => VoiceInput::state($request->user()),
         'ai_budget' => AiAccess::allows($request->user()) && AiBudget::limitMicros() !== null ? AiBudget::status($request->user()) : null,
         // Announcements (ANNOUNCEMENTS_DRIVER=account-manager): bell, banner, push (VAPID key) and the email setting.
         'announcements' => AccountManagerAnnouncements::enabled() ? [
@@ -156,6 +161,11 @@ Route::middleware('auth')->group(function () {
             Route::post('list', [PlannerController::class, 'list'])->name('list');
             Route::post('recipes', [PlannerController::class, 'saveRecipe'])->name('recipes');
             Route::post('dishes/{plannedRecipe}', [PlannerController::class, 'dishDetails'])->name('dish-details');
+        });
+
+        // Voice input (AI, opt-in): a recorded clip to text; limits per user (throttle:voice, VoiceLimits, AiBudget).
+        Route::middleware([EnsureAiFeature::class, 'throttle:voice'])->prefix('voice')->name('voice.')->group(function () {
+            Route::post('transcribe', [VoiceController::class, 'transcribe'])->name('transcribe');
         });
 
         // Own recipes by name for the planner (no AI request).
