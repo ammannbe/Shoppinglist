@@ -623,7 +623,8 @@ class PlannerController extends Controller
             $user = request()->user();
 
             // `reason`: e.g. spend_limit or rate_limited (App\Ai\AiException), absent for the usual failure.
-            return response()->json(array_filter(['message' => __($e->getMessage()), 'reason' => $e->reason]) + ['recipe_app' => $user ? RecipesClient::state($user) : null], $e->status);
+            // `context`: e.g. `resets_at` of a used up monthly budget (429).
+            return response()->json(array_filter(['message' => __($e->getMessage()), 'reason' => $e->reason]) + $e->context + ['recipe_app' => $user ? RecipesClient::state($user) : null], $e->status);
         }
     }
 

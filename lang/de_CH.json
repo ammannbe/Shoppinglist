@@ -580,6 +580,7 @@
     "The AI request failed.": "Die Anfrage an die KI ist fehlgeschlagen. Bitte versuche es nochmals.",
     "The AI credit of this app is used up. Please try again later.": "Das KI-Guthaben der App ist aufgebraucht. Bitte versuche es später nochmals.",
     "The AI is busy right now. Please try again in a moment.": "Die KI ist gerade ausgelastet. Bitte versuche es gleich nochmals.",
+    "Your AI quota for this month is used up. It is available again from :date.": "Dein KI-Kontingent für diesen Monat ist aufgebraucht. Ab dem :date steht es wieder zur Verfügung.",
     "The app is installed on this device.": "Die App ist auf diesem Gerät installiert.",
     "The code :code is already used.": "Das Kürzel :code ist schon vergeben.",
     "The connection failed. Please try again.": "Die Verbindung ist fehlgeschlagen. Bitte versuche es nochmals.",
