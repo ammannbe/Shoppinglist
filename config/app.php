@@ -15,6 +15,10 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
+    // Home screen label of the installed app (manifest `short_name`, `apple-mobile-web-app-title`): about 12
+    // characters fit under an icon. Empty: the name.
+    'short_name' => env('APP_SHORT_NAME'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

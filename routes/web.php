@@ -26,6 +26,7 @@ use App\Http\Controllers\PreferenceController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\RecipesConnectionController;
 use App\Http\Controllers\SyncController;
+use App\Http\Controllers\WebManifestController;
 use App\Http\Middleware\EnsureAiFeature;
 use App\Models\Household;
 use App\Models\MealPlan;
@@ -40,6 +41,12 @@ use Illuminate\Support\Facades\Route;
 
 // App shell: public and cacheable by the service worker, all data is loaded client side.
 Route::view('/', 'app')->name('home');
+
+// Web app manifest with APP_NAME (the generated public/site.webmanifest is its base): no session, cached with an ETag.
+Route::get('manifest.webmanifest', WebManifestController::class)
+    ->withoutMiddleware('web')
+    ->middleware('cache.headers:public;max_age=3600;etag')
+    ->name('manifest');
 
 Route::put('locale', [LocaleController::class, 'update'])->name('locale.update');
 
