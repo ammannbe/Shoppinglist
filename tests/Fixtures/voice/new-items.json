@@ -1,0 +1,44 @@
+{
+  "name": "new-items",
+  "mode": "add",
+  "local": true,
+  "items": [],
+  "preview": [],
+  "sentences": [
+    "Noch zwei Packungen Pasta und ein paar Zwiebeln."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": null,
+      "name": "Pasta",
+      "amount": 2,
+      "unit": "Pck.",
+      "used_up": false,
+      "note": null
+    },
+    {
+      "op": "add",
+      "ref": null,
+      "name": "Zwiebeln",
+      "amount": null,
+      "unit": null,
+      "note": "ein paar",
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Pasta",
+      "new",
+      2,
+      "Pck."
+    ],
+    [
+      "Zwiebeln",
+      "new",
+      null,
+      null
+    ]
+  ]
+}

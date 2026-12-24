@@ -1,0 +1,36 @@
+{
+  "name": "pieces-keep-the-unit",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Joghurt",
+      "amount": 4,
+      "unit": "Becher"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Wir haben noch zwei Joghurt."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Joghurt",
+      "amount": 2,
+      "unit": null,
+      "used_up": false,
+      "note": null
+    }
+  ],
+  "changes": [
+    [
+      "Joghurt",
+      "set",
+      2,
+      "Becher"
+    ]
+  ]
+}

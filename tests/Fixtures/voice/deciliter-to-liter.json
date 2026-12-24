@@ -1,0 +1,36 @@
+{
+  "name": "deciliter-to-liter",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 1,
+      "unit": "l"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Noch drei Deziliter Milch."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 3,
+      "unit": "dl",
+      "used_up": false,
+      "note": null
+    }
+  ],
+  "changes": [
+    [
+      "Milch",
+      "set",
+      0.3,
+      "l"
+    ]
+  ]
+}

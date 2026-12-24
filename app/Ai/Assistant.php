@@ -133,6 +133,95 @@ class Assistant
             ->all();
     }
 
+    /** Operations of the voice input in the Vorrat (POST /voice/interpret). */
+    public const VOICE_OPS = ['set', 'add', 'consume', 'retract'];
+
+    /** Swiss German and colloquial words → the product name the list uses (also sent to the model). */
+    public const VOICE_SYNONYMS = [
+        'Anke' => 'Butter', 'Rüebli' => 'Karotten', 'Rübli' => 'Karotten', 'Härdöpfel' => 'Kartoffeln', 'Herdöpfel' => 'Kartoffeln',
+        'Erdäpfel' => 'Kartoffeln', 'Mähl' => 'Mehl', 'Chäs' => 'Käse', 'Ziebele' => 'Zwiebeln', 'Zibele' => 'Zwiebeln',
+        'Weggli' => 'Brötchen', 'Bürli' => 'Brötchen', 'Nidle' => 'Rahm', 'Zucchetti' => 'Zucchini',
+        'Peperoni' => 'Paprika', 'Öpfel' => 'Äpfel', 'Bire' => 'Birnen', 'Eili' => 'Eier',
+    ];
+
+    /**
+     * Voice input in the Vorrat: new sentences (already transcribed, maybe phonetic Swiss German) → operations on
+     * the items of the chosen scope. Only refs of the sent items can be targets (enum built per call), names
+     * normalised to Standard German product names. `mode`: add (Einräumen), use (Aufbrauchen), inventory.
+     *
+     * @param  list<string>  $sentences  new sentences only
+     * @param  list<array{ref: string, name: string, amount: int|float|null, unit: ?string}>  $items
+     * @param  list<array{ref: ?string, name: string, op: string, amount: int|float|null, unit: ?string}>  $preview  what earlier sentences gave
+     * @param  list<string>  $places  names of the places in the scope
+     * @param  list<string>  $units  units the user has
+     * @return list<array{op: string, ref: ?string, name: string, amount: int|float|null, unit: ?string, note: ?string, used_up: bool}>
+     */
+    public function voicePantry(array $sentences, array $items, array $preview, array $places, array $units, string $mode, string $language): array
+    {
+        $refs = array_values(array_unique(array_map(fn (array $item) => $item['ref'], $items)));
+        $modes = [
+            'add' => 'ADD MODE (putting groceries away): a plain amount ("drei Eier", "noch 2 Packungen Pasta") is "add".',
+            'use' => 'USE MODE (using things up): a plain amount ("zwei Eier") is "consume" of that amount; a product named without amount is used up.',
+            'inventory' => 'INVENTORY MODE (counting the stock): a plain amount is "set" (the absolute stock), also with "noch" '
+                .'("drei Eier", "noch 2 Packungen Pasta", "noch drei Deziliter Milch" = this much is left → set); only "dazu", "zusätzlich", "gekauft" add.',
+        ];
+        $context = [
+            'mode' => $mode,
+            'items' => $items,
+            'earlier' => $preview,
+            'places' => $places,
+            'units' => $units,
+            'new_sentences' => $sentences,
+        ];
+
+        $result = $this->structured('voice.interpret',
+            'You turn spoken sentences about a household pantry into operations for an app. The sentences come from speech recognition '
+            .'and may be phonetic or Swiss German dialect ("es halbs Kilo Mähl" = ein halbes Kilo Mehl). '.$modes[$mode].' '
+            .'Operations: "set" = the stock is now this amount; "add" = this amount more; "consume" = this amount less, '
+            .'or used up when the amount is null or the sentence says none is left ("keine Milch mehr", "d Milch isch fertig" → consume, used_up true); '
+            .'"retract" = an earlier statement (listed in "earlier") was wrong and is withdrawn ("nein, vier Eier" → retract Eier, then the corrected operation). '
+            .'Explicit words win over the mode: "gekauft", "dazu", "noch dazu" = add; "gebraucht", "verbraucht", "gegessen" = consume; "noch", "wir haben noch", "es hat noch" = set in inventory mode, add otherwise. '
+            .'One operation per product and sentence; only products that are mentioned (never invent products, never list items that were not mentioned). '
+            .'"ref" is the ref of the item the product refers to ONLY when it clearly is that item (same product, plural/singular, dialect or synonym), otherwise null. '
+            .'"name": the item\'s name when ref is set, else a short generic product name in '.$language.' (Standard spelling, dialect words translated: '
+            .json_encode(self::VOICE_SYNONYMS, JSON_UNESCAPED_UNICODE).'). '
+            .'"amount" as a number ("ein halbes" = 0.5, "anderthalb" = 1.5, "ein Dutzend" = 12, "es paar"/"ein paar" = null), "unit" as spoken in short form '
+            .'(kg, g, l, dl, ml, Pck., Stk., Dose, Fl., Bund, Glas, Becher) or null for pieces. Copy amount and unit exactly as spoken, '
+            .'even when the item uses another unit ("drei Deziliter Milch" for an item in l → amount 3, unit "dl"; "ein halbes Kilo" → 0.5, "kg"): the app converts. '
+            .'"note": a vague amount ("ein paar", "wenig", "fast leer") or null. Sentences that are not about the pantry give no operation.',
+            [AiInput::text(json_encode($context, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION))],
+            'voice_pantry',
+            $this->object(['operations' => $this->list($this->object([
+                'op' => ['type' => 'string', 'enum' => self::VOICE_OPS],
+                'ref' => ['type' => ['string', 'null'], 'enum' => [...$refs, null]],
+                'name' => ['type' => 'string'],
+                'amount' => $this->nullable('number'),
+                'unit' => $this->nullable('string'),
+                'note' => $this->nullable('string'),
+                'used_up' => ['type' => 'boolean'],
+            ]))]),
+        );
+
+        return collect($result['operations'] ?? [])
+            ->filter(fn ($op) => is_array($op) && in_array($op['op'] ?? null, self::VOICE_OPS, true) && filled($op['name'] ?? null))
+            ->map(function (array $op) use ($refs) {
+                $amount = is_numeric($op['amount'] ?? null) && $op['amount'] > 0 && $op['amount'] <= 100000 ? round((float) $op['amount'], 3) : null;
+
+                return [
+                    'op' => $op['op'],
+                    // Only a ref the device sent: the model cannot point at anything else.
+                    'ref' => in_array($op['ref'] ?? null, $refs, true) ? $op['ref'] : null,
+                    'name' => mb_substr(trim((string) $op['name']), 0, 120),
+                    'amount' => $amount !== null && floor($amount) == $amount ? (int) $amount : $amount,
+                    'unit' => filled($op['unit'] ?? null) ? mb_substr(trim((string) $op['unit']), 0, 30) : null,
+                    'note' => filled($op['note'] ?? null) ? mb_substr(trim((string) $op['note']), 0, 255) : null,
+                    'used_up' => (bool) ($op['used_up'] ?? false),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
     /**
      * Food ids of the recipe app for offers and pantry items (null if nothing fits).
      *
