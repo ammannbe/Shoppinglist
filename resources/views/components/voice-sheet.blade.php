@@ -55,11 +55,11 @@
 
         {{-- Microphone: a tap starts/stops; hold-to-talk records while pressed --}}
         <template x-if="phase === 'ready' || phase === 'listening'">
-            <div class="flex flex-col items-center gap-2" data-voice-controls>
+            <div class="flex flex-col items-center gap-2 py-2" data-voice-controls>
                 <div class="relative" data-offline-anchor>
                     <x-offline-tip key="voice-mic" />
                     <span class="pointer-events-none absolute inset-0 rounded-full bg-emerald-200 transition-transform duration-100 motion-reduce:transition-none" aria-hidden="true"
-                        :style="phase === 'listening' ? `transform: scale(${1 + Math.min(0.45, level * 6)})` : 'transform: scale(1)'"></span>
+                        :style="phase === 'listening' ? `transform: scale(${1 + Math.min(0.25, level * 4)})` : 'transform: scale(1)'"></span>
                     <button type="button" class="relative flex size-18 items-center justify-center rounded-full text-white shadow-md"
                         :class="[phase === 'listening' ? 'bg-red-600' : 'bg-emerald-700', !$store.sync.online && 'opacity-50']"
                         :aria-pressed="phase === 'listening' || holding" :aria-disabled="$store.sync.online && !busy ? null : 'true'"
@@ -120,7 +120,7 @@
                                                 <span x-text="row.name"></span>
                                                 <span x-show="row.note" class="text-stone-500" x-text="row.note ? `(${row.note})` : ''"></span>
                                             </span>
-                                            <span x-show="row.result" class="block text-xs text-stone-500" x-text="row.result ? $t('→ :amount', { amount: amount(row.result) || '1' }) : ''"></span>
+                                            <span x-show="row.result && amount(row.result) !== amount(row)" class="block text-xs text-stone-500" x-text="row.result ? $t('→ :amount', { amount: amount(row.result) || '1' }) : ''"></span>
                                         </span>
                                         <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
                                             :class="{ 'bg-emerald-100 text-emerald-800': row.change === 'new', 'bg-sky-100 text-sky-800': ['more', 'reopen', 'set'].includes(row.change), 'bg-amber-100 text-amber-800': ['gone', 'less'].includes(row.change), 'bg-stone-100 text-stone-600': row.change === 'same' }"
@@ -162,7 +162,12 @@
 
         <div class="dialog-footer">
             <button type="button" class="button-secondary" @click="discard()" data-voice-discard x-text="$t('Discard')"></button>
-            <button type="button" class="button" :disabled="!summary.total || busy" @click="apply()" data-voice-apply x-text="applyLabel"></button>
+            <button type="button" class="button" :disabled="!summary.total || busy" @click="apply()" data-voice-apply :aria-label="applyLabel">
+                <span class="flex flex-col items-center leading-tight">
+                    <span x-text="$t('Apply')"></span>
+                    <span class="text-xs font-normal opacity-90" x-text="applyCounts"></span>
+                </span>
+            </button>
         </div>
     </div>
 </dialog>

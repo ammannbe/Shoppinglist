@@ -1304,5 +1304,6 @@
     "You have used the voice input a lot today. It is available again tomorrow.": "Du hast die Spracheingabe heute schon viel gebraucht. Morgen geht es wieder.",
     "Too many recordings in a short time. Please wait a moment.": "Zu viele Aufnahmen in kurzer Zeit. Bitte warte einen Moment.",
     "Turn on the voice input first.": "Schalte zuerst die Spracheingabe ein.",
-    "This recording format is not supported.": "Dieses Aufnahmeformat wird nicht unterstützt."
+    "This recording format is not supported.": "Dieses Aufnahmeformat wird nicht unterstützt.",
+    ":added new · :changed changed · :removed removed": ":added neu · :changed geändert · :removed entfallen"
 }

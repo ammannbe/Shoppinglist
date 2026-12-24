@@ -101,6 +101,7 @@ describe('voice sheet', () => {
         await vi.advanceTimersByTimeAsync(100);
         expect(component.rows.map(({ name, change }) => [name, change])).toEqual([['Eier', 'more'], ['Mehl', 'new'], ['Butter', 'gone']]);
         expect(component.applyLabel).toBe('Apply (1 new · 1 changed · 1 removed)');
+        expect(component.applyCounts).toBe('1 new · 1 changed · 1 removed');
         // «Fertig» stops only; the session is kept on the device.
         component.stopListening('user');
         expect(component.phase).toBe('ready');

@@ -105,6 +105,12 @@ export function voiceSheet({
         get summary() {
             return previewSummary(this.rows);
         },
+        /** The second line of «Übernehmen»: «2 neu · 1 geändert · 0 entfallen». */
+        get applyCounts() {
+            const { added, changed, removed } = this.summary;
+
+            return this.$t(':added new · :changed changed · :removed removed', { added, changed, removed });
+        },
         get applyLabel() {
             const { added, changed, removed } = this.summary;
 
