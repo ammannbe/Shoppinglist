@@ -1,6 +1,6 @@
 <?php
 
-use App\Ai\OpenAiClient;
+use App\Ai\AiAccess;
 use App\Announcements\AccountManagerAnnouncements;
 use App\Announcements\AnnouncementDispatcher;
 use App\Entitlements\Entitlements;
@@ -95,8 +95,8 @@ Route::middleware('auth')->group(function () {
         // Unlocked features (App\Entitlements\Entitlements: local setting or the AccountManager).
         'features' => Entitlements::features($request->user()),
         // Week planner (AI): configured and unlocked for the user; locked: configured, but not for this account.
-        'assistant' => OpenAiClient::enabledFor($request->user()),
-        'assistant_locked' => OpenAiClient::enabled() && ! OpenAiClient::enabledFor($request->user()),
+        'assistant' => AiAccess::allows($request->user()),
+        'assistant_locked' => AiAccess::locked($request->user()),
         // Announcements (ANNOUNCEMENTS_DRIVER=account-manager): bell, banner, push (VAPID key) and the email setting.
         'announcements' => AccountManagerAnnouncements::enabled() ? [
             'push_key' => config('webpush.vapid.public_key') ?: null,

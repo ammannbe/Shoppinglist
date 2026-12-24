@@ -42,7 +42,7 @@ return [
     |
     | Feature keys every user has with the local driver, and users without a
     | linked sign-in with the account-manager driver (comma separated).
-    | shoppinglist.ai: week planner and recipes (AI, also needs OPENAI_API_KEY).
+    | shoppinglist.ai: week planner and recipes (AI, also needs the key of the AI provider, config/ai.php).
     |
     */
 

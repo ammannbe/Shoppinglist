@@ -2,7 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Ai\OpenAiClient;
+use App\Ai\AiAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -15,8 +15,8 @@ class EnsureAiFeature
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (OpenAiClient::enabled() && ! OpenAiClient::enabledFor($request->user())) {
-            return response()->json(['message' => __('The AI features are not enabled for your account.'), 'feature' => OpenAiClient::FEATURE], 403);
+        if (AiAccess::locked($request->user())) {
+            return response()->json(['message' => __('The AI features are not enabled for your account.'), 'feature' => AiAccess::FEATURE], 403);
         }
 
         return $next($request);
