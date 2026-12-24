@@ -1249,5 +1249,10 @@
     "Into the pantry": "In den Vorrat",
     "Store in which place?": "An welchem Ort einräumen?",
     ":count items added to “:place”": ":count Artikel in «:place» eingeräumt",
-    ":count items added to the pantry": ":count Artikel in den Vorrat eingeräumt"
+    ":count items added to the pantry": ":count Artikel in den Vorrat eingeräumt",
+    ":count items recognised": ":count Einträge erkannt",
+    "→ :amount": "→ :amount",
+    "already there": "schon da",
+    "Add :count": ":count hinzufügen",
+    ":count items added to “:list”": ":count Einträge zu «:list» hinzugefügt"
 }

@@ -1,5 +1,6 @@
 import Alpine from 'alpinejs';
-import { normalizeName, seasonalFood, splitItemInput, suggestNames, usageOf } from './helpers.js';
+import { normalizeName, seasonalFood, suggestNames, usageOf } from './helpers.js';
+import { splitPhraseInput } from './item-phrase.js';
 import { rankStores, storeIconUrl, storeUsage } from './stores.js';
 
 /**
@@ -35,7 +36,7 @@ export function suggestField({ source, get, set, units = () => [], stores = () =
             const text = get() ?? '';
 
             return source === 'item'
-                ? splitItemInput(text, units())
+                ? splitPhraseInput(text, units())
                 : { prefix: '', query: text.trim(), amount: false, unit: false };
         },
 
