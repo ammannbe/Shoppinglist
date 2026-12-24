@@ -19,9 +19,10 @@
         @if ($pantry)
             <p class="text-sm text-stone-500" x-text="$t('What you have at home, by place. Tick an item when it is used up.')"></p>
         @endif
-        <input x-model="sectionSearch" type="search" class="field h-11 w-full" autocomplete="off" enterkeyhint="search"
-            :placeholder="{{ $pantry ? "\$t('Search the pantry')" : "\$t('Search the lists')" }}"
-            :aria-label="{{ $pantry ? "\$t('Search the pantry')" : "\$t('Search the lists')" }}">
+        {{-- The label as a variable: a component tag's attribute must not contain double quotes --}}
+        @php($searchLabel = $pantry ? "\$t('Search the pantry')" : "\$t('Search the lists')")
+        <x-search-field model="sectionSearch" class="h-11" autocomplete="off" enterkeyhint="search"
+            x-bind:placeholder="{{ $searchLabel }}" x-bind:aria-label="{{ $searchLabel }}" />
     </div>
 
     {{-- Empty states: nothing yet (with the create popup), no match, a place of the route unknown on this device --}}

@@ -282,17 +282,16 @@
                 <input x-model="newStore.code" class="field w-28" maxlength="10" :placeholder="$t('Code (optional)')" :aria-label="$t('Code (optional)')">
                 <button class="button-secondary" x-text="$t('Add')"></button>
             </form>
-            <div class="relative">
-                <input x-model="catalogSearch" @input="catalogLimit = 200" type="search" class="field w-full" :class="route.view === 'products' && 'pr-12'" autocomplete="off"
-                    {{-- Products: a keyboard scanner's code searches by code (scanner/wedge.js) --}}
-                    :data-wedge="route.view === 'products' ? '' : null" @code-scanned="handleScan($event.detail.raw)"
-                    :placeholder="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]"
-                    :aria-label="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]">
+            {{-- Products: a keyboard scanner's code searches by code (scanner/wedge.js); the ✕ sits left of the scan button --}}
+            <x-search-field model="catalogSearch" x-on:input="catalogLimit = 200" autocomplete="off" end="route.view === 'products' ? '3rem' : null"
+                x-bind:data-wedge="route.view === 'products' ? '' : null" x-on:code-scanned="handleScan($event.detail.raw)"
+                x-bind:placeholder="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]"
+                x-bind:aria-label="{ units: $t('Search units'), stores: $t('Search shops'), products: $t('Search products') }[route.view]">
                 {{-- «Code scannen»: the camera scanner searches by code (handleScan: the code goes into the search) --}}
-                <button x-show="route.view === 'products'" type="button" class="icon-button absolute top-1/2 right-1 m-0 -translate-y-1/2 text-stone-600" data-scan-search
+                <button x-show="route.view === 'products'" type="button" class="icon-button absolute end-1 top-1/2 m-0 -translate-y-1/2 text-stone-600" data-scan-search
                     @click="scanCode((result) => handleScan(result.raw, { format: result.format }), { title: $t('Search by code') })"
                     :aria-label="$t('Scan code')" :title="$t('Scan code')"><x-scan-icon /></button>
-            </div>
+            </x-search-field>
 
             <p x-show="!catalog.length" class="py-6 text-center text-stone-500" x-text="{ units: $t('No units found.'), stores: $t('No shops found.'), products: $t('No products found.') }[route.view]"></p>
 

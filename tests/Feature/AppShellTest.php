@@ -194,4 +194,31 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('@click="placeChosen(place.id)"', $html);
         $this->assertStringContainsString('@submit.prevent="placeChosen(\'\')"', $html);
     }
+
+    public function test_every_search_field_has_the_shared_clear_button(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // <x-search-field>: «Listen durchsuchen», «Vorrat durchsuchen», products/units/shops, offers, the planner's
+        // «Gericht oder Rezept», the Menüplan's «Gericht oder Text» (a text field) and «Rezeptname».
+        $this->assertSame(7, substr_count($html, '<span data-search-field class="search-field relative block'));
+        $this->assertSame(7, substr_count($html, 'data-search-clear x-show="searchClearShown('));
+        $this->assertSame(6, substr_count($html, '<input type="search"'));
+        $this->assertSame(6, substr_count($html, 'type="search"'));
+        foreach (['sectionSearch', 'catalogSearch', 'search', 'query', 'adding.text', 'adding.query'] as $model) {
+            $this->assertStringContainsString('x-show="searchClearShown('.$model.')"', $html);
+        }
+        // The ✕ never takes the focus (no keyboard opens, an open one stays), 44 px, «Suche leeren».
+        $this->assertSame(7, substr_count($html, '@pointerdown.prevent @mousedown.prevent @click="clearSearch($event)'));
+        $this->assertSame(7, substr_count($html, ':aria-label="$t(\'Clear search\')"'));
+        // The planner's ✕ also forgets the name search; the products' ✕ sits left of the scan button.
+        $this->assertStringContainsString('@click="clearSearch($event); clearQuery()"', $html);
+        $this->assertStringContainsString("x-bind:style=\"{ '--search-end': route.view === 'products' ? '3rem' : null }\"", $html);
+        // The Menüplan keeps its focus ref on the field (the component has no x-data of its own).
+        $this->assertStringContainsString('x-model="adding.text" class="field w-full h-11" x-ref="addText"', $html);
+        // No own clear buttons and no native cancel buttons any more (app.css hides them).
+        $this->assertStringNotContainsString("\$t('Clear field')", $html);
+        $this->assertStringNotContainsString('[&::-webkit-search-cancel-button]:hidden', $html);
+        $this->assertStringContainsString("input[type='search']::-webkit-search-cancel-button", file_get_contents(resource_path('css/app.css')));
+    }
 }
