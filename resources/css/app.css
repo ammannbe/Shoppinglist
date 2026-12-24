@@ -62,6 +62,23 @@ input[type='number']::-webkit-outer-spin-button {
     margin: 0;
 }
 
+/* Search fields (<x-search-field>, search-field.js): no native cancel button (our ✕ is the only one), and room at the
+   end for the ✕ (44 px) plus a button of the slot (`--search-end`), so the text never runs under them (logical
+   padding, also right to left). Unlayered like the number fields, so it wins over `.field`'s padding. */
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+}
+.search-field > input {
+    padding-inline-end: calc(var(--search-end, 0px) + var(--control-height));
+}
+.search-clear {
+    @apply absolute inset-y-0 grid w-(--control-height) place-items-center rounded-lg text-stone-400 hover:text-stone-700 focus-visible:outline-2 focus-visible:outline-emerald-600;
+    inset-inline-end: var(--search-end, 0px);
+}
+
 /* Links to server pages are unavailable offline. */
 .is-offline a[data-online] {
     opacity: 0.5;

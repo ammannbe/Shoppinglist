@@ -10,7 +10,8 @@ import { createDatabase, removeDatabase, startReplication } from './db/index.js'
 import { byPosition, compareBy, csvFirstColumn, csvValue, formatAmount, mergedAmount, nextPosition, normalizeName, sameName, uuid7, withRecipeApp } from './helpers.js';
 import { hasPendingLocale, htmlLang, initialLocale, LOCALES, storeLocale, translate } from './i18n.js';
 import { registerServiceWorker } from './pwa.js';
-import { isTextEntry, keyboardOpen } from './tab-bar.js';
+import { isTextEntry, keyboardOpen, keyboardShown, viewportShrunk } from './tab-bar.js';
+import { searchFieldArea } from './search-field.js';
 import { serverReachable, updateNoticeVisible } from './update-notice.js';
 import { currentSubscription, pushPermission, pushSupported, subscribePush, unsubscribePush } from './push.js';
 import { shrinkIcon, shrinkImage } from './image.js';
@@ -250,6 +251,8 @@ Alpine.data('shoppinglist', () => ({
     ...productCodesArea(),
     // Shopping scan «Einkauf» on the lists tab: scan button, keyboard-wedge scans (shopping-scan-area.js).
     ...shoppingScanArea(),
+    // The ✕ of the search fields (<x-search-field>, search-field.js; `keyboardShown` set by watchKeyboard).
+    ...searchFieldArea(),
     // Shop (tag) for new items, chosen before typing; kept until changed.
     newItemStore: '',
     newProductName: '',
@@ -861,19 +864,35 @@ Alpine.data('shoppinglist', () => ({
 
     /**
      * Watches the focus and the visual viewport: a focused text field on a touch device (or a visual viewport
-     * clearly lower than the window) means the on-screen keyboard is open (tab-bar.js `keyboardOpen`).
+     * clearly lower than the window) means the on-screen keyboard is open (tab-bar.js `keyboardOpen`); the search
+     * fields' ✕ hides only while it is really shown (`keyboardShown`: focused and the viewport shrunk; a field just
+     * focused on a touch device counts until the viewport shrank or a second passed).
      */
     watchKeyboard() {
         const coarse = window.matchMedia?.('(pointer: coarse)');
+        let settled = true;
+        let settleTimer = null;
         const update = () => {
-            this.keyboardOpen = keyboardOpen({
+            const state = {
                 textFocused: isTextEntry(document.activeElement),
                 coarse: Boolean(coarse?.matches),
                 viewportHeight: window.visualViewport?.height ?? null,
                 windowHeight: window.innerHeight,
-            });
+            };
+            // Measured once the keyboard has taken its room (Android resizes in steps while it slides in).
+            if (viewportShrunk(state.viewportHeight, state.windowHeight)) settled = true;
+            this.keyboardOpen = keyboardOpen(state);
+            this.keyboardShown = keyboardShown({ ...state, settled });
         };
-        document.addEventListener('focusin', update);
+        document.addEventListener('focusin', () => {
+            settled = false;
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(() => {
+                settled = true;
+                update();
+            }, 1000);
+            update();
+        });
         // After focusout the focus may move to the next field: decide once it has moved.
         document.addEventListener('focusout', () => setTimeout(update, 0));
         window.visualViewport?.addEventListener('resize', update);
