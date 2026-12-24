@@ -7,7 +7,7 @@ import { CATEGORY_LABELS, categoryOrder, categoryResolver, groupByCategory, move
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie';
 import { createApi, HttpError, onResponseData } from './api.js';
 import { createDatabase, removeDatabase, startReplication } from './db/index.js';
-import { byPosition, compareBy, csvFirstColumn, csvValue, formatAmount, mergedAmount, nextPosition, normalizeName, parseItemInput, sameName, uuid7, withRecipeApp } from './helpers.js';
+import { byPosition, compareBy, csvFirstColumn, csvValue, formatAmount, mergedAmount, nextPosition, normalizeName, sameName, uuid7, withRecipeApp } from './helpers.js';
 import { hasPendingLocale, htmlLang, initialLocale, LOCALES, storeLocale, translate } from './i18n.js';
 import { registerServiceWorker } from './pwa.js';
 import { isTextEntry, keyboardOpen } from './tab-bar.js';
@@ -26,6 +26,9 @@ import {
 import { viewSwitcher } from './view-switcher.js';
 import { isPantry, pantryLists, rowRecipes, rowStores, shoppingLists } from './pantry.js';
 import { allLists } from './list-sections-area.js';
+import { quickAdd } from './quick-add-area.js';
+import { headerPopover } from './header-popover.js';
+import { LIST_TARGET_KEY, PLACE_TARGET_KEY } from './quick-add.js';
 import { nameDialog } from './name-dialog.js';
 import { productCodesArea, pruneForeignCodes, renameProductCodes, retagProductCodes, setCodesDatabase } from './product-codes-area.js';
 import { shoppingScanArea } from './shopping-scan-area.js';
@@ -83,10 +86,15 @@ function forgetUser() {
     localStorage.removeItem(TAB_FLAGS_KEY);
 }
 
-/** The views of the lists and the Vorrat tab last chosen on this device (navigation.js) go with the local data. */
+/**
+ * The views of the lists and the Vorrat tab last chosen on this device (navigation.js) and the lists the quick add
+ * last used (quick-add.js) go with the local data.
+ */
 function forgetViews() {
     localStorage.removeItem(LIST_VIEW_KEY);
     localStorage.removeItem(PANTRY_VIEW_KEY);
+    localStorage.removeItem(LIST_TARGET_KEY);
+    localStorage.removeItem(PLACE_TARGET_KEY);
 }
 
 const api = createApi();
@@ -217,6 +225,8 @@ Alpine.data('recipeHistory', recipeHistory);
 Alpine.data('pantryArea', pantryArea);
 Alpine.data('scanDialog', scanDialog);
 Alpine.data('allLists', allLists);
+Alpine.data('quickAdd', quickAdd);
+Alpine.data('headerPopover', headerPopover);
 Alpine.data('viewSwitcher', viewSwitcher);
 Alpine.data('accountSettings', () => accountSettings({ ownerKey: OWNER_KEY }));
 Alpine.data('oidcNudge', () => oidcNudge());
@@ -239,15 +249,12 @@ Alpine.data('shoppinglist', () => ({
     ...productCodesArea(),
     // Shopping scan «Einkauf» on the lists tab: scan button, keyboard-wedge scans (shopping-scan-area.js).
     ...shoppingScanArea(),
-    newItemText: '',
     // Shop (tag) for new items, chosen before typing; kept until changed.
     newItemStore: '',
     newProductName: '',
     showDone: false,
     editing: null,
     imageBusy: false,
-    // New entry of a product that is already open on the list: { existing, parsed, merged }
-    duplicate: null,
     // Item being moved to another list (dialog).
     moving: null,
     // Product whose category is picked in the products view (dialog): { name, category }.
@@ -322,7 +329,6 @@ Alpine.data('shoppinglist', () => ({
             this.route = location.pathname === '/' ? { view, id } : { view: 'offline', id: null };
             this.landing = true;
             this.menu = null;
-            this.duplicate = null;
             this.catalogSearch = '';
             this.catalogLimit = CATALOG_PAGE;
             if (this.route.view === 'news') this.openNews(id);
@@ -1008,47 +1014,6 @@ Alpine.data('shoppinglist', () => ({
     },
 
     // ---- items
-
-    async addItem() {
-        const parsed = parseItemInput(this.newItemText, this.unitNames);
-        if (!parsed.name) return;
-        // Clear before awaiting, the next entry may already be typed.
-        this.newItemText = '';
-
-        const existing = this.openItems.find((item) => sameName(item.name, parsed.name));
-        if (existing) {
-            // Ask instead of adding the same product twice.
-            this.duplicate = { existing, parsed, merged: mergedAmount(existing, parsed) };
-            return;
-        }
-        this.duplicate = null;
-        await this.insertItem(parsed);
-    },
-
-    async insertItem(parsed) {
-        await db.items.insert({
-            id: uuid7(),
-            shopping_list_id: this.route.id,
-            ...parsed,
-            stores: this.newItemStore && !this.inPantry ? [this.newItemStore] : [],
-            image: ownProduct(parsed.name)?.image ?? null,
-            position: nextPosition(this.itemsOf(this.route.id)),
-            creator_email: Alpine.store('sync').user?.email ?? null,
-        });
-        await remember('products', parsed.name);
-    },
-
-    async addDuplicate() {
-        const { parsed } = this.duplicate;
-        this.duplicate = null;
-        await this.insertItem(parsed);
-    },
-
-    async mergeDuplicate() {
-        const { existing, parsed, merged } = this.duplicate;
-        this.duplicate = null;
-        await (await db.items.findOne(existing.id).exec())?.incrementalPatch({ amount: merged, unit: existing.unit ?? parsed.unit });
-    },
 
     /**
      * New item at the end of any list (Vorrat area, restock): no shops, notes or recipes unless

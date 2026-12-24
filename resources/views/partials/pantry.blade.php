@@ -7,13 +7,13 @@
     actions (rename, share (owner), delete or leave; listActions); both end with «Inventur starten» (or «Inventur
     fortsetzen» with an open session; inventory-area.js: the scan dialog in the Inventur mode).
     «Alle Orte» and one place are <x-list-sections kind="pantry"> (the same markup and state as «Alle Listen»): the hint
-    and the search over all places, then every place as a section with its open items (check = used up), a quick entry,
-    the used up items (collapsed, "Restock" in the row actions). The name (`.section-title`) opens the place in this view.
-    One place: its quick entry, sorting and dragging (like a list), open items (category headings when sorted by
-    category) and used up items; no search. Item rows, the edit dialog, undo and photos are the shared ones of the app
-    shell. «Aus Foto erfassen» is a camera icon next to «+» of every place's quick entry (AI assistant only, needs a
-    connection: offline greyed out with a tooltip): it reads photos and saves the recognized items into that place.
-    Field, «+» and camera are all 44 px high (h-11). The dialogs (restock, place for the photos when the place is gone
+    and the search over all places, then every place as a section with its open items (check = used up), a «+» that
+    opens the quick add composer for it, the used up items (collapsed, "Restock" in the row actions). The name
+    (`.section-title`) opens the place in this view. One place: sorting and dragging (like a list), open items (category
+    headings when sorted by category) and used up items; no search. Adding: the «+» at the bottom right (<x-quick-add>,
+    below). Item rows, the edit dialog, undo and photos are the shared ones of the app shell. «Aus Foto erfassen» is a
+    camera icon in the composer (AI assistant only, needs a connection: offline greyed out with a tooltip): it reads
+    photos and saves the recognized items into the composer's place. The dialogs (restock, place for the photos when the place is gone
     meanwhile) live outside the page section, the restock dialog is also opened from the row actions of a shown place.
 --}}
 <div x-data="pantryArea({
@@ -32,30 +32,40 @@
         menu="allPlaces ? [...allMenu('pantry'), ...(places.length ? [inventoryMenuAction(null)] : [])] : shownPlace ? [...listActions(shownPlace), inventoryMenuAction(shownPlace.id)] : []"
         menu-label="shownPlace ? $t('Actions for :name', { name: shownPlace.name }) : $t('More')"
         shared="sharedLine(shownPlace)">
+        {{-- One place: «Sortieren» as an icon with a dropdown (<x-item-sort-popover>, like a list; no shop filter in the Vorrat) --}}
+        <x-item-sort-popover uid="place" x-show="shownPlace" />
         {{-- Scan into / out of the Vorrat (pantry-scan-area.js): the scan dialog, continuous, with the mode switch --}}
         <button type="button" x-show="places.length" class="icon-button shrink-0 text-stone-600" data-pantry-scan @click="startPantryScan()"
             :aria-label="shownPlace ? $t('Scan · :place', { place: shownPlace.name }) : $t('Scan pantry')" :title="$t('Scan')"><x-scan-icon /></button>
     </x-view-switcher>
 
     <x-list-sections kind="pantry" all="allPlaces" x-show="route.view === 'pantry' && $store.data.loaded">
+        <p x-show="photoBusy === section.list.id" class="-mt-1 text-sm text-stone-500" role="status" x-text="$t('Looking at the photos …') + ' ' + $t('This can take up to 2 minutes, keep the app open.')"></p>
+        <p x-show="photoErrorOf(section.list.id)" class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert" x-text="photoErrorOf(section.list.id)"></p>
+    </x-list-sections>
+
+    {{-- Adding to the Vorrat: the «+» opens the composer on top of the keyboard (<x-quick-add kind="pantry">, the same as on the
+         lists tab); a place shown alone is the target, «Alle Orte» offers a chip «Ort …» (last used
+         `shoppinglist.quick-add-place`, else the place of the newest item). «Aus Foto erfassen» (camera, AI assistant
+         only, needs a connection) reads photos into the composer's place; progress and errors show at its section. --}}
+    <x-quick-add kind="pantry" shown="route.view === 'pantry' && $store.data.loaded" targets="places"
+        fixed="shownPlace ? shownPlace.id : null" add="insertItemInto(listId, parsed)">
         <x-slot:actions>
-            <span x-show="$store.sync.user?.assistant" class="relative inline-flex shrink-0" data-offline-anchor>
-                <x-offline-tip key-expr="`photo-${section.list.id}`" align="end" />
-                <label class="button-secondary size-11 cursor-pointer px-0 py-0" :class="(photoBusy && 'pointer-events-none opacity-50') || (!$store.sync.online && 'opacity-50')"
+            <span x-show="$store.sync.user?.assistant && target" class="relative inline-flex shrink-0" data-offline-anchor>
+                <x-offline-tip key-expr="`photo-${target?.id}`" align="end" />
+                <label class="button-secondary w-11 cursor-pointer px-0 py-0" :class="(photoBusy && 'pointer-events-none opacity-50') || (!$store.sync.online && 'opacity-50')"
                     role="button" tabindex="0" :aria-disabled="($store.sync.online && !photoBusy) ? null : 'true'"
                     :aria-label="$t('Capture from photo')" :title="$t('Photos of the fridge, freezer or pantry')"
-                    @click="photoPicked($event, section.list)" @keydown.enter.prevent="$el.click()" @keydown.space.prevent="$el.click()">
-                    <input type="file" accept="image/*" multiple class="sr-only" tabindex="-1" :disabled="Boolean(photoBusy)" @change="readPhotos($event, section.list)">
-                    <x-spinner x-show="photoBusy === section.list.id" />
-                    <svg x-show="photoBusy !== section.list.id" viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    @click="photoPicked($event, target)" @keydown.enter.prevent="$el.click()" @keydown.space.prevent="$el.click()">
+                    <input type="file" accept="image/*" multiple class="sr-only" tabindex="-1" :disabled="Boolean(photoBusy)" @change="readPhotos($event, target); close()">
+                    <x-spinner x-show="photoBusy && photoBusy === target?.id" />
+                    <svg x-show="!photoBusy || photoBusy !== target?.id" viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M14.5 4h-5L7.5 6.5H4.5A1.5 1.5 0 0 0 3 8v10a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V8a1.5 1.5 0 0 0-1.5-1.5h-3z"/><circle cx="12" cy="12.5" r="3.5"/>
                     </svg>
                 </label>
             </span>
         </x-slot:actions>
-        <p x-show="photoBusy === section.list.id" class="-mt-1 text-sm text-stone-500" role="status" x-text="$t('Looking at the photos …') + ' ' + $t('This can take up to 2 minutes, keep the app open.')"></p>
-        <p x-show="photoErrorOf(section.list.id)" class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert" x-text="photoErrorOf(section.list.id)"></p>
-    </x-list-sections>
+    </x-quick-add>
 
     {{-- Restock a pantry item: pick the shopping list (several, none used yet) or create one (none exists) --}}
     <dialog x-ref="restockDialog" class="dialog" @close="restockClosed()">

@@ -19,9 +19,54 @@ class AppShellTest extends TestCase
         // The tab bar is no longer part of the header.
         $header = substr($html, strpos($html, '<header'), strpos($html, '</header>') - strpos($html, '<header'));
         $this->assertStringNotContainsString('data-tab-bar', $header);
-        // Page and toasts keep room for it (install hint, update notice, notice, undo toast and the Menüplan's move bar).
-        $this->assertStringContainsString('pb-[calc(2rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]', $html);
-        $this->assertSame(5, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]'));
+        // Page and toasts keep room for it (update notice, notice, undo toast and the Menüplan's move bar); the page and
+        // the install hint also for the «+» of the quick add.
+        $this->assertStringContainsString('pb-[calc(2rem+var(--tab-bar-space)+var(--fab-space,0px)+env(safe-area-inset-bottom))]', $html);
+        $this->assertSame(4, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]'));
+        $this->assertSame(1, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+var(--fab-space,0px)+env(safe-area-inset-bottom))]'));
+    }
+
+    public function test_items_are_added_with_the_quick_add_composer(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // The «+» and the composer (a non-modal dialog on top of the keyboard) of the lists tab.
+        $this->assertStringContainsString('x-data="quickAdd({ kind: \'lists\'', $html);
+        $this->assertStringContainsString('data-quick-add-fab class="fab"', $html);
+        $this->assertStringContainsString('x-ref="composer" class="composer"', $html);
+        // The buttons do not take the focus from the field, so the keyboard stays open.
+        $this->assertStringContainsString('data-quick-submit @pointerdown.prevent @mousedown.prevent', $html);
+        $this->assertStringContainsString('enterkeyhint="send"', $html);
+        $this->assertStringContainsString('<x-suggestions', file_get_contents(resource_path('views/components/quick-add.blade.php')));
+        $this->assertStringContainsString('bottom-full mb-1', $html);
+        // The shop picker of new items is in the composer, the former quick entry of a list is gone.
+        $this->assertStringContainsString(':aria-label="$t(\'Shop for new items\')"', $html);
+        $this->assertStringNotContainsString('x-model="newItemText"', $html);
+        // The Vorrat has its own composer; the sections of «Alle Listen»/«Alle Orte» open it with their «+» instead of a quick entry each.
+        $this->assertStringContainsString('x-data="quickAdd({ kind: \'pantry\'', $html);
+        $this->assertSame(2, substr_count($html, 'data-section-add'));
+        $this->assertStringContainsString("\$dispatch('quick-add', { kind: 'lists', listId: section.list.id })", $html);
+        $this->assertStringContainsString("\$dispatch('quick-add', { kind: 'pantry', listId: section.list.id })", $html);
+        $this->assertStringNotContainsString('sectionTexts', $html);
+    }
+
+    public function test_filter_and_sort_are_icons_with_a_dropdown_in_the_switcher_row(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // A list: filter by shop and sort; a place: sort. Menu buttons with aria-expanded, a dot and a reset entry.
+        $this->assertSame(1, substr_count($html, 'data-popover="filter"'));
+        $this->assertSame(2, substr_count($html, 'data-popover="sort"'));
+        $this->assertSame(3, substr_count($html, 'x-ref="trigger" class="icon-button relative text-stone-600" aria-haspopup="menu"'));
+        $this->assertSame(3, substr_count($html, 'data-popover-dot'));
+        $this->assertSame(3, substr_count($html, 'data-popover-reset'));
+        $this->assertStringContainsString('active="', file_get_contents(resource_path('views/components/item-sort-popover.blade.php')));
+        $this->assertStringContainsString(':aria-expanded="open.toString()"', $html);
+        $this->assertStringContainsString('role="menuitemradio"', $html);
+        $this->assertStringContainsString('role="menuitemcheckbox"', $html);
+        // The former controls above the items are gone (the offers page and «Listen verwalten» keep their sort line).
+        $this->assertStringNotContainsString('change="setItemSort($event.target.value)"', $html);
+        $this->assertStringNotContainsString('@click="clearStoreFilter()" x-text="$t(\'All shops\')"', $html);
     }
 
     public function test_the_update_notice_can_be_postponed_and_does_not_block(): void
@@ -33,12 +78,14 @@ class AppShellTest extends TestCase
         $this->assertMatchesRegularExpression('/data-update-notice class="pointer-events-none fixed/', $html);
     }
 
-    public function test_places_capture_photos_from_their_quick_entry_row_without_a_share_icon(): void
+    public function test_places_capture_photos_from_their_quick_add_composer_without_a_share_icon(): void
     {
         $html = $this->get('/')->getContent();
 
-        $this->assertStringContainsString('@click="photoPicked($event, section.list)"', $html);
-        $this->assertStringContainsString('@change="readPhotos($event, section.list)"', $html);
+        // The camera is in the Vorrat's composer and reads into its place (formerly next to every place's quick entry).
+        $this->assertStringContainsString('@click="photoPicked($event, target)"', $html);
+        $this->assertStringContainsString('@change="readPhotos($event, target); close()"', $html);
+        $this->assertStringNotContainsString('photoPicked($event, section.list)', $html);
         $this->assertStringContainsString(':aria-label="$t(\'Capture from photo\')"', $html);
         $this->assertStringNotContainsString('$t(\'Share :name\'', $html);
         $this->assertStringNotContainsString('$t(\'Share (shared with :count)\'', $html);
