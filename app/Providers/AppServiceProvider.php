@@ -3,6 +3,9 @@
 namespace App\Providers;
 
 use App\Ai\AiRateLimit;
+use App\Ai\Credentials\CredentialChain;
+use App\Ai\Credentials\CredentialResolver;
+use App\Ai\Credentials\GlobalKeyResolver;
 use App\Auth\OidcProvider;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -18,7 +21,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Keys of the AI requests: only the app's key for now (see CredentialChain for the own keys of users).
+        $this->app->bind(CredentialResolver::class, fn () => new CredentialChain([new GlobalKeyResolver]));
     }
 
     /**
