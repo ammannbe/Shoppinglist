@@ -3,9 +3,9 @@ import { createApi, HttpError } from './api.js';
 import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import { closeDialogThen } from './layers.js';
 import {
-    againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, linkKey, listAddedChanges,
-    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf, unscheduleChanges,
-    weekday, weekStart,
+    againEntry, addDays, entryIngredients, entryOfKey, entryRecipe, entryServingsChanges, foldPastDays, groupEntries, isoWeek, linkKey, listAddedChanges,
+    localDate, MEAL_LABELS, MEALS, movedWindow, normalizePersons, recipeSnapshot, relativeWeek, sameSlot, scheduleChanges, shiftedOrder, slotEntries, slotOf,
+    unscheduleChanges, weekOffset, weekStart,
 } from './meal-plan.js';
 import {
     createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, moveEntry, orderSlot, patchEntry, planEntries, plans, removeEntry, removePlan,
@@ -17,12 +17,13 @@ import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.j
 import { offlineTips } from './offline-tip.js';
 import { requests } from './requests.js';
 import { servingsCheck } from './servings-check.js';
+import { bindWeekSwipe, keyDirection } from './week-swipe.js';
 
 // Menüplan tab (#/recipes) = the shared recipe week plan («Rezepte-Wochenplan», meal-plan.js,
-// meal-plan-store.js): plan switcher and sharing on top, then «Vorgemerkt» (saved entries; a quick entry
-// bookmarks a dish as free text, no planner needed), «Diese Woche» (the calendar week Monday–Sunday, browsable
-// by weeks; per day a card with zMorge/zMittag/zNacht side by side, several entries per meal, each meal with
-// its «+») and «Verlauf» (done, or scheduled before this week's Monday). Entries are read and written in
+// meal-plan-store.js): plan switcher and sharing on top, then the week first (the calendar week Monday–Sunday
+// under a sticky week bar, browsable by weeks with ‹ ›, ← → and a sideways swipe (week-swipe.js); per day a card
+// with zMorge/zMittag/zNacht side by side, several entries per meal, each meal with its «+»), «Vorgemerkt» below it (saved entries; a quick entry bookmarks a dish as free text, no
+// planner needed) and «Verlauf» (done, or scheduled before this week's Monday). Entries are read and written in
 // RxDB (offline, synced, shared with the plan's members).
 // A tap opens the details (recipe dialog): day and meal, order within the meal (↑/↓), persons, onto a shopping
 // list, «Verschieben» (the meals become targets, a tap moves it), remove, plan again (no «Erledigt»: `done` comes
@@ -31,6 +32,9 @@ import { servingsCheck } from './servings-check.js';
 // saved recipe (GET /planned-recipes, cached), else a stand-in from the items. Usable without the assistant.
 
 const api = createApi();
+// Days of the week at rest (no swipe, no slide).
+const RESTING = { x: 0, fade: 0, animate: false };
+const reducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 // The user's saved recipes as last loaded (GET /planned-recipes), removed with the local data.
 const CACHE_KEY = 'shoppinglist.recipes';
 // Shopping list entries were last put on (device only), shared with the planner's plan sheet.
@@ -88,6 +92,15 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         pastShown: false,
         // «Verlauf (n)» shown (collapsed by default like the done items of the lists, device only, not kept).
         historyShown: false,
+        // The week bar is stuck below the header (watchStuck): a hairline separates it from the days below.
+        weekStuck: false,
+        stuckObserver: null,
+        // The days of the week while swiped or sliding in (`slideStyle`): offset (px), fading (0–1), animated.
+        slide: RESTING,
+        slideTimer: null,
+        slideFrame: null,
+        // Removes the swipe listeners of the week (bindSwipe).
+        unbindSwipe: null,
         // Offline: «Suchen» of the add dialog is greyed out, a tap shows the tooltip (<x-offline-tip key="own">).
         ...offlineTips(),
 
@@ -120,6 +133,14 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             // Esc ends moving (a dialog on top closes first).
             window.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && this.moving && !document.querySelector('dialog[open]')) this.cancelMove();
+            });
+            // ← / → change the week like ‹ › (not while typing, in a select, a menu or a dialog; Alt+← stays the browser's back).
+            window.addEventListener('keydown', (event) => {
+                if (this.route?.view !== 'recipes' || !this.accountReady || !this.plan || this.menu || document.querySelector('dialog[open]')) return;
+                const direction = keyDirection(event);
+                if (!direction) return;
+                event.preventDefault();
+                this.changeWeek(direction);
             });
             this.scheduleMidnight();
             // The first plan is created once the device knows the account's plans (synced or offline).
@@ -278,6 +299,11 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return foldPastDays(this.groups.days, this.today);
         },
 
+        /** Nothing planned in the shown week (also not on its past days): the week shows how to start. */
+        get weekEmpty() {
+            return this.groups.days.every((day) => this.meals.every((meal) => !this.mealEntries(day, meal).length));
+        },
+
         /** «7.12. – 13.12.» */
         get windowLabel() {
             const days = this.groups.days;
@@ -290,9 +316,118 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return this.start === weekStart(this.today);
         },
 
+        /** Title of the week bar: the shown week relative to the current one («Diese Woche», «Nächste Woche», «In 3 Wochen»). */
+        get weekTitle() {
+            const { key, count } = relativeWeek(weekOffset(this.start, this.today));
+
+            return this.$t(key, count ? { count } : {});
+        },
+
+        /** «KW 52 · 21.12. – 27.12.»; a week of another year than today's names it («KW 2/2027»). */
+        get weekSubtitle() {
+            const { week, year } = isoWeek(this.start);
+            const number = year === isoWeek(this.today).year ? week : `${week}/${year}`;
+
+            return `${this.$t('Week :number', { number })} · ${this.windowLabel}`;
+        },
+
         /** ‹ › by whole weeks; 0 = back to the current week. */
         moveWindow(weeks) {
             this.start = weeks === 0 ? weekStart(this.today) : addDays(weekStart(this.start), weeks * 7);
+        },
+
+        /**
+         * Shows the week `weeks` away from the shown one (‹ ›, «Heute», ← →, a swipe): the same data as before, read
+         * from RxDB (offline too). While scrolled into the days the new week is shown from its start; its days slide in
+         * from the side they come from (not with reduced motion).
+         */
+        changeWeek(weeks) {
+            if (!weeks) return;
+            this.moveWindow(weeks);
+            this.revealWeek();
+            this.slideIn(weeks);
+        },
+
+        // ---- swiping between the weeks (resources/js/week-swipe.js): touch and pen on the week (bar and days)
+
+        /** Binds the swipe to the week section (x-init; the section is built again when the tab is shown again). */
+        bindSwipe(element) {
+            this.unbindSwipe?.();
+            this.unbindSwipe = bindWeekSwipe(element, {
+                enabled: () => this.swipeEnabled,
+                onDrag: (dx) => this.dragWeek(dx, element.getBoundingClientRect().width),
+                onEnd: (direction) => (direction ? this.changeWeek(direction) : this.settleWeek()),
+            });
+        },
+
+        /** No swipe while a dialog, a menu or moving an entry is open (‹ › still work while moving). */
+        get swipeEnabled() {
+            return this.route?.view === 'recipes' && !this.moving && !this.menu && !document.querySelector('dialog[open]');
+        },
+
+        /** The days follow the finger and fade a little; with reduced motion they only fade. */
+        dragWeek(dx, width) {
+            clearTimeout(this.slideTimer);
+            cancelAnimationFrame(this.slideFrame);
+            const fade = Math.min(Math.abs(dx) / (width || 1), 1) * 0.5;
+            this.slide = { x: reducedMotion() ? 0 : dx, fade, animate: false };
+        },
+
+        /** A swipe too short for another week: back into place. */
+        settleWeek() {
+            clearTimeout(this.slideTimer);
+            cancelAnimationFrame(this.slideFrame);
+            if (reducedMotion()) {
+                this.slide = RESTING;
+                return;
+            }
+            this.slide = { x: 0, fade: 0, animate: true };
+            this.slideTimer = setTimeout(() => { this.slide = RESTING; }, 220);
+        },
+
+        /** The new week's days come in from the right (later weeks) or the left (earlier ones). */
+        slideIn(weeks) {
+            clearTimeout(this.slideTimer);
+            cancelAnimationFrame(this.slideFrame);
+            if (reducedMotion()) {
+                this.slide = RESTING;
+                return;
+            }
+            this.slide = { x: weeks > 0 ? 48 : -48, fade: 0.6, animate: false };
+            // Two frames: the start position is painted before the transition runs.
+            this.slideFrame = requestAnimationFrame(() => {
+                this.slideFrame = requestAnimationFrame(() => {
+                    this.slide = { x: 0, fade: 0, animate: true };
+                    this.slideTimer = setTimeout(() => { this.slide = RESTING; }, 220);
+                });
+            });
+        },
+
+        /** Style of the days: none at rest (no transform, no stacking context). */
+        get slideStyle() {
+            const { x, fade, animate } = this.slide;
+            if (!x && !fade && !animate) return '';
+
+            return `transform: translate3d(${x}px, 0, 0); opacity: ${1 - fade};${animate ? ' transition: transform 180ms ease-out, opacity 180ms ease-out;' : ''}`;
+        },
+
+        /** «Heute» of the week bar: back to the current week. */
+        goToToday() {
+            this.changeWeek(-weekOffset(this.start, this.today));
+        },
+
+        /**
+         * The week bar is stuck below the header once the sentinel above it scrolled under the header: then it shows a
+         * hairline. The header's height is measured (safe area on top).
+         */
+        watchStuck(sentinel) {
+            this.stuckObserver?.disconnect();
+            if (!('IntersectionObserver' in window)) return;
+            const header = Math.ceil(document.querySelector('header')?.getBoundingClientRect().height ?? 0);
+            this.stuckObserver = new IntersectionObserver(([entry]) => {
+                this.weekStuck = !entry.isIntersecting && entry.boundingClientRect.top < header;
+            }, { rootMargin: `-${header}px 0px 0px 0px` });
+            this.stuckObserver.observe(sentinel);
         },
 
         /** «7.12.» */
@@ -302,11 +437,16 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { day: 'numeric', month: 'numeric', timeZone: 'UTC' });
         },
 
-        /** «Sa» */
-        weekdayShort(ymd) {
+        /** «Samstag» (title of a day card, with shortDay) */
+        weekdayLong(ymd) {
             const [year, month, day] = ymd.split('-').map(Number);
 
-            return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { weekday: 'short', timeZone: 'UTC' });
+            return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(Alpine.store('i18n').locale.replace('_', '-'), { weekday: 'long', timeZone: 'UTC' });
+        },
+
+        /** Y-m-d of tomorrow («Morgen» badge of its day card). */
+        get tomorrow() {
+            return addDays(this.today, 1);
         },
 
         /** Entries of a meal of a day card, without the ones waiting for their undo. */
@@ -332,10 +472,6 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             const prefix = ymd === this.today ? this.$t('Today') : ymd === addDays(this.today, 1) ? this.$t('Tomorrow') : null;
 
             return [prefix, this.dayDate(ymd)].filter(Boolean).join(' · ');
-        },
-
-        weekend(ymd) {
-            return [0, 6].includes(weekday(ymd));
         },
 
         /** Short line of an entry row: persons, day (history), on a list. */
@@ -492,10 +628,14 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         // ---- moving an entry into another meal («Verschieben», «Einplanen …»): tap a target, works on touch and offline
 
-        /** The meals of the week (and «Vorgemerkt» for a planned entry) become targets; the bar at the bottom cancels. */
+        /**
+         * The meals of the week (and «Vorgemerkt» for a planned entry) become targets; the bar at the bottom cancels.
+         * Planning a bookmarked dish («Einplanen …» below the week) scrolls the week into view when its start is hidden.
+         */
         startMove(entry) {
             const start = () => {
                 this.moving = { id: entry.id, title: entry.title, slot: slotOf(entry) };
+                if (entry.state === 'saved') this.$nextTick(() => this.revealWeek({ smooth: true }));
             };
             if (this.$refs.recipeDialog?.open) closeDialogThen(this.$refs.recipeDialog, start);
             else start();
@@ -503,6 +643,23 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         cancelMove() {
             this.moving = null;
+        },
+
+        /**
+         * Scrolls the week section to the top (below the header) unless its start is in view already: after a week
+         * change while scrolled into the days, and when a bookmarked dish is planned from «Vorgemerkt».
+         */
+        revealWeek({ smooth = false } = {}) {
+            const section = document.querySelector('[data-week]');
+            if (!section) return;
+            const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+            // The floating tab bar covers the bottom of the window.
+            const bar = document.querySelector('[data-tab-bar]');
+            const bottom = bar && bar.getClientRects().length ? bar.getBoundingClientRect().top : window.innerHeight;
+            const { top } = section.getBoundingClientRect();
+            if (top >= header - 1 && top <= bottom - 160) return;
+            const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            section.scrollIntoView({ block: 'start', behavior: smooth && !reduce ? 'smooth' : 'auto' });
         },
 
         /** A meal of a day (`date` null: «Vorgemerkt») is a target of the move unless the entry is there already. */

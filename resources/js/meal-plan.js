@@ -52,6 +52,51 @@ export function weekStart(ymd) {
     return addDays(ymd, -((weekday(ymd) + 6) % 7));
 }
 
+/** Whole calendar days from `from` to `to` (Y-m-d, negative when `to` is earlier). */
+export function daysBetween(from, to) {
+    const utc = (ymd) => {
+        const [year, month, day] = ymd.split('-').map(Number);
+
+        return Date.UTC(year, month - 1, day);
+    };
+
+    return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+/**
+ * Calendar week (ISO 8601, «KW») of a Y-m-d: weeks start on Monday, week 1 holds the year's first Thursday, so the
+ * last days of December can be week 1 of the next year and the first days of January week 52/53 of the previous one.
+ *
+ * @returns {{ week: number, year: number }}
+ */
+export function isoWeek(ymd) {
+    const thursday = addDays(weekStart(ymd), 3);
+    const year = Number(thursday.slice(0, 4));
+    // 4 January is always in week 1.
+    const firstThursday = addDays(weekStart(`${year}-01-04`), 3);
+
+    return { week: daysBetween(firstThursday, thursday) / 7 + 1, year };
+}
+
+/** Weeks from the current week (of `today`) to the week of `start`: 0 this week, 1 next week, −1 last week. */
+export function weekOffset(start, today) {
+    return Math.round(daysBetween(weekStart(today), weekStart(start)) / 7);
+}
+
+/**
+ * Title of a week relative to the current one (translation key and count): «Diese Woche», «Nächste Woche»,
+ * «Letzte Woche», «In 3 Wochen», «Vor 2 Wochen».
+ *
+ * @returns {{ key: string, count?: number }}
+ */
+export function relativeWeek(offset) {
+    if (offset === 0) return { key: 'This week' };
+    if (offset === 1) return { key: 'Next week' };
+    if (offset === -1) return { key: 'Last week' };
+
+    return offset > 1 ? { key: 'In :count weeks', count: offset } : { key: ':count weeks ago', count: -offset };
+}
+
 /**
  * The window after `today` changed (tab shown again, app back in front, timer after midnight): the
  * current week moves along to the new week (on a Monday), a week the user browsed to stays.

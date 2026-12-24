@@ -106,6 +106,21 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('@click="shift(detailEntry, -1)"', $html);
     }
 
+    public function test_the_menu_plan_shows_the_week_first_and_swipes_between_weeks(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // The week comes before «Vorgemerkt», under a week bar that sticks below the header.
+        $this->assertLessThan(strpos($html, 'id="menu-bookmarked"'), strpos($html, '<section data-week'));
+        $this->assertStringContainsString('class="sticky top-[calc(3rem+1px+env(safe-area-inset-top))]', $html);
+        $this->assertStringContainsString('@click="goToToday()"', $html);
+        // Swiping keeps vertical scrolling and pinch zoom with the browser; ‹ › name their arrow keys.
+        $this->assertStringContainsString('x-init="bindSwipe($el)" class="touch-pan-y touch-pinch-zoom', $html);
+        $this->assertStringContainsString('@click="changeWeek(-1)" aria-keyshortcuts="ArrowLeft"', $html);
+        $this->assertStringContainsString('@click="changeWeek(1)" aria-keyshortcuts="ArrowRight"', $html);
+        $this->assertStringContainsString(':style="slideStyle"', $html);
+    }
+
     public function test_the_menu_plan_bookmarks_dishes_without_the_planner(): void
     {
         $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
