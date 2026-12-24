@@ -11,6 +11,7 @@ import {
     createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, moveEntry, orderSlot, patchEntry, planEntries, plans, removeEntry, removePlan,
     renamePlan, restoreEntries, shiftEntry, updateRecipeEntries,
 } from './meal-plan-store.js';
+import { addCandidates } from './meal-plan-search.js';
 import { currentSelection, sendUsedRecipes } from './planner.js';
 import { needsDishDetails } from './planner-state.js';
 import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.js';
@@ -682,22 +683,33 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             this.adding = { date, meal: meal ?? (date ? 'dinner' : null), text: '', persons: defaultPersons(this.plan), query: '', results: [], searching: false, searchError: null };
             this.$nextTick(() => {
                 this.$refs.addDialog.showModal();
+                this.lockAddHeight();
                 this.$refs.addText?.focus();
             });
         },
 
-        /** Entries offered for a slot: saved ones (moved there) and the history (copied, newest first, each title once). */
+        /**
+         * Typing filters the lists below the field: the dialog keeps the height it opened with (the footer stays at
+         * the bottom), so the centered dialog and its field do not jump while rows disappear.
+         */
+        lockAddHeight() {
+            const body = this.$refs.addBody;
+            if (body) body.style.minHeight = `${body.offsetHeight}px`;
+        },
+
+        /**
+         * Entries offered for a slot: saved ones (moved there) and the history (copied, newest first, each title once),
+         * filtered live by «Gericht oder Text» (meal-plan-search.js; rows `{ entry, parts }` with the matches marked).
+         */
         get addCandidates() {
-            const seen = new Set();
-            const history = this.groups.history.filter((entry) => {
-                const key = entry.title.trim().toLowerCase();
-                if (seen.has(key)) return false;
-                seen.add(key);
+            return addCandidates({ saved: this.adding?.date ? this.groups.saved : [], history: this.groups.history }, this.adding?.text ?? '');
+        },
 
-                return true;
-            }).slice(0, 30);
+        /** Screen readers hear how many rows a search leaves (the empty state has its own status). */
+        get addSearchStatus() {
+            const { searching, matches, empty } = this.addCandidates;
 
-            return { saved: this.adding?.date ? this.groups.saved : [], history };
+            return searching && !empty ? this.$t('Matches: :count', { count: matches }) : '';
         },
 
         slotFields() {
