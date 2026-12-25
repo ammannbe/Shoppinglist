@@ -63,6 +63,14 @@ return [
         'transcriptions_per_minute' => (int) env('AI_VOICE_TRANSCRIPTIONS_PER_MINUTE', 30),
         'max_clip_seconds' => 30,
         'max_clip_kb' => 2048,
+        /*
+         * LOCAL DEBUGGING ONLY, NEVER IN PRODUCTION: keeps every uploaded clip in storage/app/voice-debug
+         * (<timestamp>-<n>.<ext> + a line in clips.jsonl with transcript, provider, model and hints) so own dialect
+         * recordings can be replayed with `artisan voice:compare`. Refused (and logged as warning) unless
+         * APP_ENV=local; otherwise audio is never stored. The folder is git-ignored (storage/app/.gitignore).
+         */
+        'debug_keep_clips' => (bool) env('AI_VOICE_DEBUG_KEEP_CLIPS', false),
+        'debug_path' => storage_path('app/voice-debug'),
     ],
 
     // ai_usages rows older than this are removed (ai:prune-usage, daily).
@@ -81,12 +89,16 @@ return [
      * Mistral, docs.mistral.ai/inference/pricing and the model cards, read 2026-12-24: Mistral Small 4 0.15 / –
      * (no cached price, cached tokens at the input price) / 0.60; Mistral 5 Nano 0.105 / 0.0125 / 0.30; Mistral 5
      * Flash 0.21 / 0.025 / 0.60; Voxtral Mini Transcribe 3 0.0035 per minute; EU regional inference +10 %.
+     * Read 2026-12-25: whisper-1 0.006 per minute (OpenAI pricing page, «Whisper»); Voxtral Mini Transcribe 3.1 0.0035,
+     * Voxtral Small Transcribe 3 / 3.1 0.004 per minute (docs.mistral.ai/models/voxtral-*-transcribe-3-*, release
+     * notes 2026-12-21).
      */
     'prices' => [
-        'version' => '2026-12-24',
+        'version' => '2026-12-25',
         'openai' => [
             'gpt-6-luna' => ['input' => 0.10, 'cached_input' => 0.01, 'output' => 0.50],
             'gpt-transcribe' => ['audio_minute' => 0.0045],
+            'whisper-1' => ['audio_minute' => 0.006],
         ],
         'mistral' => [
             'region_surcharge' => ['eu' => 1.1],
@@ -95,6 +107,9 @@ return [
             'mistral-5-nano' => ['input' => 0.105, 'cached_input' => 0.0125, 'output' => 0.30],
             'mistral-5-flash' => ['input' => 0.21, 'cached_input' => 0.025, 'output' => 0.60],
             'voxtral-mini-transcribe-3-0' => ['audio_minute' => 0.0035],
+            'voxtral-mini-transcribe-3-1' => ['audio_minute' => 0.0035],
+            'voxtral-small-transcribe-3-0' => ['audio_minute' => 0.004],
+            'voxtral-small-transcribe-3-1' => ['audio_minute' => 0.004],
         ],
     ],
 
@@ -102,7 +117,7 @@ return [
 
         'openai' => [
             'driver' => 'responses',
-            // Named in the privacy text of the voice input («aktuell OpenAI, USA»).
+            // Named in the privacy text of the voice input («aktuell OpenAI, USA», «an OpenAI (USA)»).
             'label' => 'OpenAI',
             'region_label' => 'USA',
             'key' => env('OPENAI_API_KEY'),
@@ -154,7 +169,8 @@ return [
         'mistral' => [
             'driver' => 'responses',
             'label' => 'Mistral',
-            'region_labels' => ['eu' => 'EU', 'global' => 'global'],
+            // Region named in the privacy text: only the EU endpoint makes a claim (global = no region named).
+            'region_labels' => ['eu' => 'EU'],
             'key' => env('MISTRAL_API_KEY'),
             'region' => env('MISTRAL_REGION') ?: 'eu',
             'urls' => [

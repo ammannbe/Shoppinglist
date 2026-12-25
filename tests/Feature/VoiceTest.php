@@ -2,13 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Ai\VoiceDebugClips;
 use App\Models\AiUsage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -155,6 +158,50 @@ class VoiceTest extends TestCase
         $this->send($user)->assertStatus(429);
     }
 
+    public function test_clips_are_never_kept_by_default(): void
+    {
+        $dir = $this->debugDir();
+        $this->fakeProvider();
+        $this->send($this->user())->assertOk();
+
+        $this->assertDirectoryDoesNotExist($dir);
+    }
+
+    public function test_the_debug_switch_keeps_clips_only_with_app_env_local(): void
+    {
+        $dir = $this->debugDir();
+        config(['ai.voice.debug_keep_clips' => true]);
+        Log::spy();
+        $this->fakeProvider('Eier, Tube, Sanft.');
+
+        // Testing (like production): refused with a warning, nothing stored.
+        $this->send($this->user())->assertOk();
+        $this->assertDirectoryDoesNotExist($dir);
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message) => str_contains($message, 'ignored'))->atLeast()->once();
+
+        // APP_ENV=local (without the middleware: the CSRF check, which the testing environment skips, would refuse).
+        $this->app->detectEnvironment(fn () => 'local');
+        $this->withoutMiddleware();
+        $this->send($this->user(), ['keywords' => ['Senf']])->assertOk()->assertJson(['text' => 'Eier, Tube, Sanft.']);
+        $files = glob("{$dir}/*.wav");
+        $this->assertCount(1, $files);
+        $this->assertStringStartsWith('RIFF', (string) file_get_contents($files[0]));
+        $this->assertMatchesRegularExpression('/^\d{8}-\d{6}-1\.wav$/', basename($files[0]));
+        $entry = VoiceDebugClips::recorded($files[0]);
+        $this->assertSame(['provider' => 'mistral', 'model' => 'voxtral-mini-transcribe-3-0', 'language' => 'de', 'keywords' => ['Senf'], 'duration_ms' => 3000, 'text' => 'Eier, Tube, Sanft.', 'status' => 'ok'],
+            array_diff_key($entry, array_flip(['file', 'at'])));
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message) => str_contains($message, 'clip kept'))->once();
+    }
+
+    private function debugDir(): string
+    {
+        $dir = sys_get_temp_dir().'/voice-debug-'.bin2hex(random_bytes(4));
+        config(['ai.voice.debug_path' => $dir]);
+        $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($dir));
+
+        return $dir;
+    }
+
     public function test_me_names_the_provider_for_the_privacy_text_and_the_opt_in(): void
     {
         $user = $this->user(false);
@@ -172,5 +219,48 @@ class VoiceTest extends TestCase
 
         config(['entitlements.local.features' => []]);
         $this->actingAs($user)->getJson('/me')->assertJsonPath('voice', null);
+    }
+
+    public function test_me_lists_one_provider_when_transcription_and_interpretation_share_it(): void
+    {
+        config(['ai.capabilities.text' => 'mistral']);
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.provider', 'Mistral, EU')
+            ->assertJsonPath('voice.providers', [['name' => 'Mistral', 'region' => 'EU', 'uses' => ['transcribe', 'text']]]);
+
+        config(['ai.capabilities.transcribe' => null, 'ai.capabilities.text' => null]);
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.providers', [['name' => 'OpenAI', 'region' => 'USA', 'uses' => ['transcribe', 'text']]]);
+    }
+
+    public function test_me_lists_both_providers_when_transcription_and_interpretation_differ(): void
+    {
+        // Mistral transcribes (setUp), OpenAI interprets (the default provider).
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.provider', 'Mistral, EU')
+            ->assertJsonPath('voice.providers', [
+                ['name' => 'Mistral', 'region' => 'EU', 'uses' => ['transcribe']],
+                ['name' => 'OpenAI', 'region' => 'USA', 'uses' => ['text']],
+            ]);
+
+        config(['ai.capabilities.transcribe' => 'openai', 'ai.capabilities.text' => 'mistral']);
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.provider', 'OpenAI, USA')
+            ->assertJsonPath('voice.providers', [
+                ['name' => 'OpenAI', 'region' => 'USA', 'uses' => ['transcribe']],
+                ['name' => 'Mistral', 'region' => 'EU', 'uses' => ['text']],
+            ]);
+    }
+
+    public function test_mistral_outside_the_eu_endpoint_names_no_region(): void
+    {
+        config(['ai.capabilities.text' => 'mistral', 'ai.providers.mistral.region' => 'global']);
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.provider', 'Mistral')
+            ->assertJsonPath('voice.providers', [['name' => 'Mistral', 'region' => null, 'uses' => ['transcribe', 'text']]]);
+
+        // A region without an endpoint (e.g. «us») is not configured: no voice input instead of another region.
+        config(['ai.providers.mistral.region' => 'us']);
+        $this->actingAs($this->user())->getJson('/me')->assertJsonPath('voice', null);
     }
 }

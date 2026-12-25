@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mergedAmount } from '../../resources/js/helpers.js';
+import { buildVocabulary, repairText } from '../../resources/js/voice/repair.js';
 import { parseItems } from '../../resources/js/item-phrase.js';
 import { canonicalName, foldName, itemRefs, matchItem, similarName } from '../../resources/js/voice/match.js';
 import {
@@ -171,6 +172,16 @@ describe('voice fixtures (tests/Fixtures/voice, also VoiceInterpretTest and voic
             const { rows } = pantryRows({ entries: session.entries, items, places: PLACES, scope: 'p1', mode: fixture.mode });
             expect(changes(rows)).toEqual(fixture.changes);
         });
+
+        if (fixture.local_repair) {
+            it(`${fixture.name}: the local reading after the transcript repair gives the same changes`, () => {
+                const vocabulary = buildVocabulary({ items: fixture.items.map((item) => item.name), products: fixture.vocabulary ?? [] });
+                const parsed = fixture.sentences.flatMap((sentence) => parseItems(repairText(sentence, vocabulary, { units: UNITS }).text, UNITS, { capitalize: true }));
+                const session = accumulate(start(), localOperations(parsed, fixture.mode), ['s1']);
+                const { rows } = pantryRows({ entries: session.entries, items, places: PLACES, scope: 'p1', mode: fixture.mode });
+                expect(changes(rows)).toEqual(fixture.changes);
+            });
+        }
 
         if (fixture.local) {
             it(`${fixture.name}: the local reading (no AI) gives the same changes`, () => {

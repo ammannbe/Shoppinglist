@@ -449,6 +449,20 @@ class AiProviderTest extends TestCase
         });
     }
 
+    public function test_mistral_transcription_takes_the_prompt_as_free_form_context(): void
+    {
+        config(['ai.capabilities.transcribe' => 'mistral']);
+        Http::fake(['api.eu.mistral.ai/*' => Http::response(['model' => 'voxtral-mini-transcribe-3-1', 'text' => 'Senf', 'usage' => ['prompt_audio_seconds' => 2]])]);
+
+        $this->gateway()->run('voice.compare', null, AiCapability::TRANSCRIBE, new TranscriptionRequest(new AudioClip('audio', 'clip.wav', 'audio/wav'), null, ['Senf'], 'Einkaufsliste auf Schweizerdeutsch'));
+
+        Http::assertSent(function (Request $request) {
+            $parts = $this->parts($request);
+
+            return $parts['context_bias'] === ['Senf', 'Einkaufsliste auf Schweizerdeutsch'] && ! isset($parts['language']);
+        });
+    }
+
     public function test_usage_of_both_apis_is_parsed(): void
     {
         $this->assertSame(0, Usage::fromResponses(null)->inputTokens);

@@ -64,6 +64,8 @@ describe('unitWord', () => {
         expect(unitWord('Säckli', [...UNITS, 'Säckli'])).toBe('Säckli');
         expect(unitWord('Packung', ['Packung'])).toBe('Packung');
         expect(unitWord('Dose', ['Dosen'])).toBe('Dosen');
+        expect(unitWord('Tuben', UNITS)).toBe('Tube');
+        expect(unitWord('Körbli', UNITS)).toBe('Körbli');
         expect(unitWord('Eier', UNITS)).toBeNull();
     });
 });
@@ -118,6 +120,9 @@ describe('parseItemPhrase', () => {
         expect(parseItemPhrase('föif Rüebli', UNITS)).toEqual(item('Rüebli', 5));
         expect(parseItemPhrase('es Päckli Anke', UNITS)).toEqual(item('Anke', 1, 'Pck.'));
         expect(parseItemPhrase('mir händ no drü Eier', UNITS)).toEqual(item('Eier', 3));
+        expect(parseItemPhrase('Zwei Tube Mayonnaise', UNITS)).toEqual(item('Mayonnaise', 2, 'Tube'));
+        expect(parseItemPhrase('zwei Gipfeli gegessen', UNITS)).toEqual(item('Gipfeli', 2));
+        expect(parseItemPhrase('es Kilo Rüebli kauft', UNITS)).toEqual(item('Rüebli', 1, 'kg'));
     });
 
     it('puts vague amounts into the note', () => {

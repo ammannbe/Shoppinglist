@@ -7,11 +7,14 @@
 // - «unverändert»: nothing to do («keine Milch» on a shopping list, or not there).
 // Names said twice add up (`mergeEntries`). Rows can be unticked and edited (session choices/edits). The writes
 // (`previewWrites`) go through `applyInventory` (scanner/inventory.js): all or nothing, one undo.
-// Pure, tests tests/js/voice-preview.test.js. The Vorrat's modes with the AI interpretation: pantry-diff.js (package 3).
+// Before reading, the transcript repair (repair.js, `voiceEntries`) replaces implausible words by the user's vocabulary
+// («Sanft» → «Senf»); a row that came from a correction carries it (`row.correction`: the chip «Sanft → Senf?»), unsure
+// ones are unticked («bitte prüfen»). Pure, tests tests/js/voice-preview.test.js. The Vorrat's modes with the AI interpretation: pantry-diff.js (package 3).
 
 import { mergedAmount, normalizeName, sameName } from '../helpers.js';
 import { inversePatch } from '../scanner/pantry-scan.js';
 import { parseItems } from '../item-phrase.js';
+import { ACCEPT, correctionOf, repairSentences, REVERT, SURE_AT } from './repair.js';
 
 export const rowKey = (name) => `n:${normalizeName(name)}`;
 
@@ -47,6 +50,40 @@ export function mergeEntries(sentences, units = [], known = []) {
 }
 
 /**
+ * The entries of the sentences after the transcript repair (repair.js, `vocabulary` of `buildVocabulary`; none = as
+ * said): each entry with the `correction` its name came from, and the uncertain words per sentence for «Erkannt».
+ *
+ * @returns {{ entries: object[], marks: Object<string, object[]> }}
+ */
+export function voiceEntries({ sentences, units = [], known = [], vocabulary = null, decisions = {} }) {
+    if (!vocabulary) return { entries: mergeEntries(sentences, units, known), marks: {} };
+    const repaired = repairSentences(sentences, vocabulary, { decisions, units });
+    const entries = mergeEntries(repaired.sentences, units, known).map((entry) => {
+        const correction = correctionOf(entry, repaired.corrections);
+
+        return correction ? { ...entry, correction } : entry;
+    });
+
+    return { entries, marks: Object.fromEntries(repaired.sentences.map((sentence) => [sentence.id, sentence.marks])) };
+}
+
+/**
+ * The correction of a row as the sheet shows it: { ...correction, decision, applied, review } or null. `review`: not
+ * decided yet and unsure (below SURE_AT, several candidates, or a name the AI could not map: `uncertain`).
+ */
+export function rowCorrection(correction, { decision = null, uncertain = false, applied = null } = {}) {
+    if (!correction) return uncertain && !decision ? { id: null, heard: null, meant: null, alternatives: [], review: true, decision: null, applied } : null;
+    const name = applied ?? (decision === REVERT ? correction.heard : decision && decision !== ACCEPT ? decision : correction.meant);
+
+    return {
+        ...correction,
+        decision,
+        applied: name,
+        review: !decision && (uncertain || Number(correction.confidence) < SURE_AT || (correction.alternatives ?? []).length > 1),
+    };
+}
+
+/**
  * Rows of the preview for one list or place.
  *
  * @param {object} options
@@ -65,7 +102,8 @@ export function previewRows({ entries, items, listId, pantry = false, choices = 
         const entry = edit ? { ...original, name: edit.name || original.name, amount: edit.amount, unit: edit.unit, note: edit.amount !== null ? null : original.note } : original;
         const open = own.find((item) => !item.done && sameName(item.name, entry.name)) ?? null;
         const used = pantry ? own.find((item) => item.done && sameName(item.name, entry.name)) ?? null : null;
-        const base = { key: original.key, name: entry.name, amount: entry.amount ?? null, unit: entry.unit ?? null, note: entry.note ?? null, edited: Boolean(edit), from: original.from };
+        const correction = edit ? null : rowCorrection(original.correction, { decision: original.correction?.decision ?? null, applied: original.correction?.applied ?? null });
+        const base = { key: original.key, name: entry.name, amount: entry.amount ?? null, unit: entry.unit ?? null, note: entry.note ?? null, edited: Boolean(edit), from: original.from, correction, review: Boolean(correction?.review) };
         let row;
         if (entry.none) {
             row = pantry && open
@@ -83,7 +121,8 @@ export function previewRows({ entries, items, listId, pantry = false, choices = 
             row = { ...base, change: 'new', item: null, fields: fieldsOf(entry) };
         }
         if (row.patch) row.before = inversePatch(row.item, row.patch);
-        row.selected = row.change === 'same' ? false : (choices[original.key]?.selected ?? true);
+        // Unsure corrections are unticked until the user confirms them («bitte prüfen»).
+        row.selected = row.change === 'same' ? false : (choices[original.key]?.selected ?? !row.review);
 
         return row;
     });
@@ -123,12 +162,13 @@ export function previewWrites(rows, listId) {
 
 /**
  * Names for the transcription's context (Mistral `context_bias`, OpenAI `keywords`): the items of the target, then the
- * lists/places and units; short, unique, at most `limit`.
+ * lists/places, units and `extra` (pantry words of voice-vocabulary.json, repair.js `hintWords`); short, unique, at most
+ * `limit`.
  */
-export function contextNames({ items = [], lists = [], units = [], limit = 100 }) {
+export function contextNames({ items = [], lists = [], units = [], extra = [], limit = 100 }) {
     const names = [];
     const seen = new Set();
-    for (const name of [...items.map((item) => item.name), ...lists.map((list) => list.name), ...units]) {
+    for (const name of [...items.map((item) => item.name), ...lists.map((list) => list.name), ...units, ...extra]) {
         const clean = String(name ?? '').trim().slice(0, 100);
         const key = normalizeName(clean);
         if (!clean || seen.has(key) || clean.length < 2) continue;

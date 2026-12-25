@@ -32,6 +32,7 @@ import { voiceSheet } from './voice/voice-sheet-area.js';
 import { headerPopover } from './header-popover.js';
 import { LIST_TARGET_KEY, PLACE_TARGET_KEY } from './quick-add.js';
 import { nameDialog } from './name-dialog.js';
+import { voicePrivacyText } from './voice/privacy.js';
 import { productCodesArea, pruneForeignCodes, renameProductCodes, retagProductCodes, setCodesDatabase } from './product-codes-area.js';
 import { shoppingScanArea } from './shopping-scan-area.js';
 import { codeOnlyProducts, namesWithCode } from './product-codes.js';
@@ -191,6 +192,9 @@ Alpine.store('notice', {
 });
 
 Alpine.magic('t', () => (key, replace) => translate(Alpine.store('i18n').locale, key, replace));
+
+// Privacy text of the voice input in the settings, the same builder as the sheet's opt-in (voice/privacy.js).
+Alpine.magic('voicePrivacy', () => (voice) => voicePrivacyText(voice, (key, replace) => translate(Alpine.store('i18n').locale, key, replace)));
 
 // Badge of a recipe by its source: AI idea, a dish typed in the planner or a recipe of the recipe app.
 Alpine.magic('recipeSource', () => (source) => {

@@ -18,6 +18,8 @@ import { mergedAmount, metricUnit, normalizeName } from '../helpers.js';
 import { ALL_PLACES, scopePlaceIds } from '../scanner/inventory.js';
 import { inversePatch as inverse } from '../scanner/pantry-scan.js';
 import { canonicalName, matchItem } from './match.js';
+import { rowCorrection } from './preview.js';
+import { ACCEPT, REVERT } from './repair.js';
 
 const round = (value) => Math.round(value * 1000) / 1000;
 const unitKey = (unit) => String(unit ?? '').toLowerCase().replace(/\.$/, '');
@@ -119,20 +121,30 @@ function change(entry, item, { placeId, known }) {
  * @param {object} [options.choices] { key: { selected, item } } (`item`: an id chosen for an ambiguous name)
  * @param {object} [options.edits] { key: { name, amount, unit } }
  * @param {string[]} [options.known] product names (synonyms keep the user's own name)
+ * @param {object} [options.repairs] decisions on corrections { id: 'accept' | 'revert' | name } (session `repairs`)
  */
 export function pantryRows({
     entries, items, places, scope, target = null, mode = 'add', removal = false, category = null, categoryOf = () => null,
-    choices = {}, edits = {}, known = [],
+    choices = {}, edits = {}, known = [], repairs = {},
 }) {
     const pool = scopeItems({ items, places, scope });
     const placeId = newItemPlace({ places, scope, target });
     const matched = new Set();
-    const rows = (entries ?? []).map((original) => {
+    const rows = (entries ?? []).map((given) => {
+        // A correction the user reverted («Sanft» behalten) or answered with another name: the entry is that name and
+        // matched again by it (the AI's ref belonged to the corrected name).
+        const decision = given.correction ? repairs[given.correction.id] ?? null : null;
+        const original = decision === REVERT ? { ...given, name: given.correction.heard, itemId: null }
+            : decision && decision !== ACCEPT ? { ...given, name: decision, itemId: null } : given;
         const edit = edits[original.key];
         const entry = edit ? { ...original, name: edit.name || original.name, amount: edit.amount, unit: edit.unit, note: edit.amount !== null ? null : original.note } : original;
+        const correction = edit ? null : rowCorrection(given.correction ?? null, { decision, uncertain: Boolean(given.uncertain), applied: original.name });
         const byId = original.itemId ? pool.find((item) => item.id === original.itemId) ?? null : null;
         const found = byId ? { item: byId } : matchItem({ name: entry.name, items: [...pool].sort((a, b) => Number(a.done) - Number(b.done)), chosen: choices[original.key]?.item ?? null });
-        const base = { key: original.key, name: found.item && !edit ? found.item.name : entry.name, amount: entry.amount ?? null, unit: entry.unit ?? null, note: entry.note ?? null, op: entry.op, edited: Boolean(edit), from: original.from ?? [] };
+        const base = {
+            key: original.key, name: found.item && !edit ? found.item.name : entry.name, amount: entry.amount ?? null, unit: entry.unit ?? null, note: entry.note ?? null,
+            op: entry.op, edited: Boolean(edit), from: original.from ?? [], correction, review: Boolean(correction?.review),
+        };
         if (found.ambiguous) {
             return { ...base, change: 'choose', options: found.ambiguous, item: null, selected: false };
         }
@@ -141,7 +153,7 @@ export function pantryRows({
         const row = { ...base, item: found.item && result.change !== 'new' ? found.item : null, ...result };
         if (row.patch && row.item) row.before = inverse(row.item, row.patch);
         if (row.change === 'new' && !row.placeId) row.needsPlace = true;
-        row.selected = row.change === 'same' ? false : (choices[original.key]?.selected ?? true);
+        row.selected = row.change === 'same' ? false : (choices[original.key]?.selected ?? !row.review);
 
         return row;
     });

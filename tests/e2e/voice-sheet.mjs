@@ -146,7 +146,8 @@ try {
     await sheet().waitFor({ state: 'visible' });
     check(await phase() === 'intro', 'first use: the opt-in');
     const privacy = await page.locator('[data-voice-privacy]').textContent();
-    check(privacy.includes(`aktuell ${voice?.provider}`) && privacy.includes('nicht gespeichert'), `privacy text names the provider: «${privacy.trim().slice(0, 90)}…»`);
+    const names = (voice?.providers ?? []).map((provider) => provider.name);
+    check((names.length ? names.every((name) => privacy.includes(name)) : privacy.includes(`aktuell ${voice?.provider}`)) && privacy.includes('nicht gespeichert'), `privacy text names the provider(s): «${privacy.trim().slice(0, 90)}…»`);
     await shot(page, '03-intro');
     await page.locator('[data-voice-enable]').click();
     check(await phase() === 'ready', 'opted in: ready');

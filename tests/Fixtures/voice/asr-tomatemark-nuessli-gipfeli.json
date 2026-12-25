@@ -1,0 +1,92 @@
+{
+    "name": "asr-tomatemark-nuessli-gipfeli",
+    "mode": "use",
+    "local": true,
+    "local_repair": true,
+    "items": [
+        {
+            "ref": "i1",
+            "name": "Tomatenmark",
+            "amount": 2,
+            "unit": "Tube"
+        },
+        {
+            "ref": "i2",
+            "name": "Nüsse",
+            "amount": 200,
+            "unit": "g"
+        },
+        {
+            "ref": "i3",
+            "name": "Gipfeli",
+            "amount": 4,
+            "unit": null
+        }
+    ],
+    "preview": [],
+    "sentences": [
+        "E Tube Tomatemark, hundert Gramm Nüssli und zwei Gipfeli brucht."
+    ],
+    "vocabulary": [
+        "Tomatenmark",
+        "Nüsse",
+        "Gipfeli"
+    ],
+    "hints": [
+        {
+            "heard": "Tomatemark",
+            "candidates": [
+                "Tomatenmark"
+            ]
+        }
+    ],
+    "expected": [
+        {
+            "op": "consume",
+            "ref": "i1",
+            "name": "Tomatenmark",
+            "amount": 1,
+            "unit": "Tube",
+            "used_up": false,
+            "note": null
+        },
+        {
+            "op": "consume",
+            "ref": "i2",
+            "name": "Nüsse",
+            "amount": 100,
+            "unit": "g",
+            "used_up": false,
+            "note": null
+        },
+        {
+            "op": "consume",
+            "ref": "i3",
+            "name": "Gipfeli",
+            "amount": 2,
+            "unit": null,
+            "used_up": false,
+            "note": null
+        }
+    ],
+    "changes": [
+        [
+            "Tomatenmark",
+            "less",
+            1,
+            "Tube"
+        ],
+        [
+            "Nüsse",
+            "less",
+            100,
+            "g"
+        ],
+        [
+            "Gipfeli",
+            "less",
+            2,
+            null
+        ]
+    ]
+}

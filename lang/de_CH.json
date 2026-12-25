@@ -1256,6 +1256,7 @@
     "Add :count": ":count hinzufügen",
     ":count items added to “:list”": ":count Einträge zu «:list» hinzugefügt",
     "Voice input": "Spracheingabe",
+    "Your recording goes to :transcriber for recognition and is not stored. The recognised sentences and the names of the entries in the chosen area go to :interpreter for the interpretation.": "Deine Aufnahme geht zur Erkennung an :transcriber und wird nicht gespeichert. Die erkannten Sätze und die Namen der Einträge im gewählten Bereich gehen zur Auswertung an :interpreter.",
     "Your recording goes to the AI provider for recognition (currently :provider) and is not stored. Recognised sentences and the names of the entries in the chosen area are sent along for the interpretation.": "Deine Aufnahme geht zur Erkennung an den KI-Anbieter (aktuell :provider) und wird nicht gespeichert. Erkannte Sätze und die Namen der Einträge im gewählten Bereich werden zur Auswertung mitgeschickt.",
     "Speak instead of typing": "Sprechen statt tippen",
     "Say what you have or need, sentence by sentence, e.g. “drei Eier, ein halbes Kilo Mehl”. You see everything first and decide what is applied.": "Sag, was du hast oder brauchst, Satz für Satz, z. B. «drei Eier, ein halbes Kilo Mehl». Du siehst alles zuerst und entscheidest, was übernommen wird.",
@@ -1324,5 +1325,15 @@
     "Too much text at once.": "Zu viel Text auf einmal.",
     "Pick one": "Auswählen",
     ":count changes in the pantry": ":count Änderungen im Vorrat",
-    ":added new · :changed changed · :removed removed": ":added neu · :changed geändert · :removed entfallen"
+    ":added new · :changed changed · :removed removed": ":added neu · :changed geändert · :removed entfallen",
+    "“:heard” → “:meant”?": "«:heard» → «:meant»?",
+    "Uncertain, maybe “:name”": "Unsicher, vielleicht «:name»",
+    "please check": "bitte prüfen",
+    "Use “:name”": "«:name» übernehmen",
+    "Keep “:name”": "«:name» behalten",
+    "Did you mean": "Meintest du",
+    "None of these": "Keins davon",
+    "Kept as heard (suggestion “:name”)": "Wie gehört behalten (Vorschlag «:name»)",
+    "Instead of “:heard”": "statt «:heard»",
+    "No, as heard": "Nein"
 }

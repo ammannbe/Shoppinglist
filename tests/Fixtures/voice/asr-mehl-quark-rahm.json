@@ -1,0 +1,104 @@
+{
+    "name": "asr-mehl-quark-rahm",
+    "mode": "inventory",
+    "local": false,
+    "local_repair": true,
+    "items": [
+        {
+            "ref": "i1",
+            "name": "Mehl",
+            "amount": 1,
+            "unit": "kg"
+        },
+        {
+            "ref": "i2",
+            "name": "Quark",
+            "amount": 1,
+            "unit": "Becher"
+        },
+        {
+            "ref": "i3",
+            "name": "Rahm",
+            "amount": 2,
+            "unit": "dl"
+        }
+    ],
+    "preview": [],
+    "sentences": [
+        "Es halbs Kilo Meel, zwei Becher Quarg und drei Deziliter Ram."
+    ],
+    "vocabulary": [
+        "Mehl",
+        "Quark",
+        "Rahm"
+    ],
+    "hints": [
+        {
+            "heard": "Meel",
+            "candidates": [
+                "Mehl"
+            ]
+        },
+        {
+            "heard": "Quarg",
+            "candidates": [
+                "Quark"
+            ]
+        },
+        {
+            "heard": "Ram",
+            "candidates": [
+                "Rahm"
+            ]
+        }
+    ],
+    "expected": [
+        {
+            "op": "set",
+            "ref": "i1",
+            "name": "Mehl",
+            "amount": 0.5,
+            "unit": "kg",
+            "used_up": false,
+            "note": null
+        },
+        {
+            "op": "set",
+            "ref": "i2",
+            "name": "Quark",
+            "amount": 2,
+            "unit": "Becher",
+            "used_up": false,
+            "note": null
+        },
+        {
+            "op": "set",
+            "ref": "i3",
+            "name": "Rahm",
+            "amount": 3,
+            "unit": "dl",
+            "used_up": false,
+            "note": null
+        }
+    ],
+    "changes": [
+        [
+            "Mehl",
+            "set",
+            0.5,
+            "kg"
+        ],
+        [
+            "Quark",
+            "set",
+            2,
+            "Becher"
+        ],
+        [
+            "Rahm",
+            "set",
+            3,
+            "dl"
+        ]
+    ]
+}

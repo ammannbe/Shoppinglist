@@ -93,7 +93,7 @@ class AiUsageTest extends TestCase
         $this->assertSame([1_000_000, 200_000, 100_000, 40_000], [$row->input_tokens, $row->cached_input_tokens, $row->output_tokens, $row->reasoning_tokens]);
         // 800k × 0.10 + 200k × 0.01 + 100k × 0.50 USD per 1M = 0.08 + 0.002 + 0.05 USD.
         $this->assertSame(132_000, $row->cost_micros);
-        $this->assertSame('2026-12-24', $row->price_version);
+        $this->assertSame('2026-12-25', $row->price_version);
         $this->assertSame('req_1', $row->provider_request_id);
 
         $columns = Schema::getColumnListing('ai_usages');
