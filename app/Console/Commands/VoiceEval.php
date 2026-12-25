@@ -14,11 +14,14 @@ use Illuminate\Console\Command;
  * fixtures of tests/Fixtures/voice (sentences, scope items, expected operations) through
  * Assistant::voicePantry and prints pass/fail per fixture with tokens and cost (from ai_usages, feature
  * `voice.eval`, no user). An operation matches when op, target (ref, else the name), amount, unit and
- * used up agree; extra operations fail the fixture.
+ * used up agree; extra operations fail the fixture. Fixtures with `vocabulary` and `hints` (what the device's
+ * transcript repair sends, resources/js/voice/repair.js) send them unless --no-repair; the corrections the model
+ * names are shown.
  */
 class VoiceEval extends Command
 {
-    protected $signature = 'voice:eval {--only=* : fixture names} {--limit=0 : at most this many fixtures}';
+    protected $signature = 'voice:eval {--only=* : fixture names} {--limit=0 : at most this many fixtures}
+        {--no-repair : without the vocabulary and hints of the transcript repair (the reading before it)}';
 
     protected $description = 'Run the voice fixtures against the configured AI provider (real requests)';
 
@@ -46,13 +49,18 @@ class VoiceEval extends Command
         foreach ($fixtures as $fixture) {
             $started = microtime(true);
             try {
-                $operations = $assistant->for(null, 'voice.eval')->voicePantry(
-                    $fixture['sentences'], $fixture['items'], $fixture['preview'], ['Kühlschrank'], ['Stk.', 'g', 'kg', 'ml', 'dl', 'l', 'Pck.', 'Bund', 'Fl.'],
-                    $fixture['mode'], Assistant::SWISS_GERMAN,
+                $repair = ! $this->option('no-repair');
+                $result = $assistant->for(null, 'voice.eval')->voicePantry(
+                    $fixture['sentences'], $fixture['items'], $fixture['preview'], ['Kühlschrank'], ['Stk.', 'g', 'kg', 'ml', 'dl', 'l', 'Pck.', 'Bund', 'Fl.', 'Tube'],
+                    $fixture['mode'], Assistant::SWISS_GERMAN, $repair ? ($fixture['vocabulary'] ?? []) : [], $repair ? ($fixture['hints'] ?? []) : [],
                 );
+                $operations = $result['operations'];
                 $problems = $this->compare($fixture['expected'], $operations, array_column($fixture['items'], 'unit', 'ref'));
+                $repairs = collect($result['corrections'])->map(fn (array $each) => "{$each['heard']} → {$each['meant']} ({$each['confidence']})")
+                    ->merge(collect($result['unclear'])->map(fn (string $word) => "unclear: {$word}"))->implode(', ');
             } catch (AiException $e) {
                 $operations = [];
+                $repairs = '';
                 $problems = ['request failed: '.$e->getMessage()];
             }
             $usage = AiUsage::where('feature', 'voice.eval')->orderByDesc('created_at')->orderByDesc('id')->first();
@@ -66,7 +74,7 @@ class VoiceEval extends Command
                 (int) ((microtime(true) - $started) * 1000).' ms',
                 ($usage?->input_tokens ?? 0).' / '.($usage?->output_tokens ?? 0),
                 $usage?->cost_micros !== null ? sprintf('$%.6f', $usage->cost_micros / 1e6) : '?',
-                implode('; ', $problems) ?: $this->short($operations),
+                (implode('; ', $problems) ?: $this->short($operations)).($repairs !== '' ? " [{$repairs}]" : ''),
             ];
         }
         $this->table(['Fixture', 'Result', 'Time', 'Tokens in/out', 'Cost', 'Details'], $rows);

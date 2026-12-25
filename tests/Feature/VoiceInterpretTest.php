@@ -41,13 +41,17 @@ class VoiceInterpretTest extends TestCase
         return $fixtures;
     }
 
-    /** @param  list<array<string, mixed>>  $operations */
-    private function fakeModel(array $operations): void
+    /**
+     * @param  list<array<string, mixed>>  $operations
+     * @param  list<array<string, mixed>>  $corrections
+     * @param  list<string>  $unclear
+     */
+    private function fakeModel(array $operations, array $corrections = [], array $unclear = []): void
     {
         Http::fake(['openai.test/*' => Http::response([
             'id' => 'resp_1',
             'model' => 'gpt-6-luna',
-            'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode(['operations' => $operations])]]]],
+            'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode(['operations' => $operations, 'corrections' => $corrections, 'unclear' => $unclear])]]]],
             'usage' => ['input_tokens' => 900, 'output_tokens' => 80],
         ])]);
     }
@@ -62,6 +66,8 @@ class VoiceInterpretTest extends TestCase
             'preview' => $fixture['preview'],
             'places' => ['Kühlschrank'],
             'units' => ['Stk.', 'g', 'kg', 'l', 'dl', 'Pck.'],
+            'vocabulary' => $fixture['vocabulary'] ?? [],
+            'hints' => $fixture['hints'] ?? [],
         ]);
     }
 
@@ -78,9 +84,14 @@ class VoiceInterpretTest extends TestCase
         $invented = ['op' => 'add', 'ref' => 'i99', 'name' => 'Erfundenes', 'amount' => 1, 'unit' => null, 'note' => null, 'used_up' => false];
         $this->fakeModel([...$fixture['expected'], $invented]);
 
+        $plain = fn (array $op) => [...$op, 'uncertain' => false, 'correction' => null];
         $this->interpret($this->user(), $fixture)
             ->assertOk()
-            ->assertExactJson(['operations' => [...$fixture['expected'], [...$invented, 'ref' => null]]]);
+            ->assertExactJson([
+                'operations' => [...array_map($plain, $fixture['expected']), $plain([...$invented, 'ref' => null])],
+                'corrections' => [],
+                'unclear' => [],
+            ]);
 
         Http::assertSent(function (ClientRequest $request) use ($fixture) {
             $schema = $request['text']['format']['schema']['properties']['operations']['items']['properties'];
@@ -107,7 +118,7 @@ class VoiceInterpretTest extends TestCase
             'items' => [['ref' => 'i1', 'name' => 'Eier', 'amount' => 2, 'unit' => null, 'id' => 'secret-uuid', 'creator_email' => 'anna@example.com']],
             'preview' => [['ref' => null, 'name' => 'Mehl', 'op' => 'add', 'amount' => 1, 'unit' => 'kg', 'from' => ['s1']]],
             'places' => ['Kühlschrank'],
-        ])->assertOk()->assertExactJson(['operations' => []]);
+        ])->assertOk()->assertExactJson(['operations' => [], 'corrections' => [], 'unclear' => []]);
 
         Http::assertSent(function (ClientRequest $request) use ($user) {
             $body = json_encode($request->data());
@@ -115,6 +126,68 @@ class VoiceInterpretTest extends TestCase
             return ! str_contains($body, 'secret-uuid') && ! str_contains($body, 'anna@example.com') && ! str_contains($body, $user->email)
                 && ! str_contains($body, '"from"');
         });
+    }
+
+    public function test_corrections_come_from_the_vocabulary_and_are_attached_to_their_operations(): void
+    {
+        $this->fakeModel(
+            [
+                ['op' => 'add', 'ref' => 'i1', 'name' => 'Senf', 'amount' => 1, 'unit' => 'Tube', 'note' => null, 'used_up' => false, 'uncertain' => false],
+                ['op' => 'add', 'ref' => null, 'name' => 'Kaviar', 'amount' => null, 'unit' => null, 'note' => null, 'used_up' => false, 'uncertain' => false],
+                ['op' => 'add', 'ref' => null, 'name' => 'Tahini', 'amount' => 1, 'unit' => 'Glas', 'note' => null, 'used_up' => false, 'uncertain' => false],
+            ],
+            [
+                ['heard' => 'Sanft', 'meant' => 'Senf', 'reason' => 'mustard in a tube', 'confidence' => 0.92],
+                // Nobody sent «Kaviar»: kept, but the device asks.
+                ['heard' => 'Kawia', 'meant' => 'Kaviar', 'reason' => 'sounds alike', 'confidence' => 0.9],
+                ['heard' => 'Senf', 'meant' => 'senf', 'reason' => 'no change', 'confidence' => 1],
+            ],
+            ['Tahini'],
+        );
+
+        $response = $this->actingAs($this->user())->postJson('/voice/interpret', [
+            'mode' => 'add',
+            'sentences' => ['Eier, Tube, Sanft. Kawia. Tahini.'],
+            'items' => [['ref' => 'i1', 'name' => 'Senf', 'amount' => 1, 'unit' => 'Tube']],
+            'preview' => [],
+            'vocabulary' => ['Senf', 'Sauce', 'Eier'],
+            'hints' => [['heard' => 'Sanft', 'candidates' => ['Senf']]],
+        ])->assertOk();
+
+        $response->assertJsonPath('operations.0.correction', ['heard' => 'Sanft', 'meant' => 'Senf', 'confidence' => 0.92])
+            ->assertJsonPath('operations.1.correction', ['heard' => 'Kawia', 'meant' => 'Kaviar', 'confidence' => 0.5])
+            ->assertJsonPath('operations.2.uncertain', true)
+            ->assertJsonPath('operations.2.correction', null)
+            ->assertJsonPath('corrections.0.free', false)
+            ->assertJsonPath('corrections.1.free', true)
+            ->assertJsonCount(2, 'corrections')
+            ->assertJsonPath('unclear', ['Tahini']);
+        Http::assertSent(function (ClientRequest $request) {
+            $input = json_decode($request['input'][0]['content'][0]['text'], true);
+            $schema = $request['text']['format']['schema'];
+
+            return $input['vocabulary'] === ['Senf', 'Sauce', 'Eier']
+                && $input['hints'] === [['heard' => 'Sanft', 'candidates' => ['Senf']]]
+                && $schema['required'] === ['operations', 'corrections', 'unclear']
+                && $schema['properties']['corrections']['items']['required'] === ['heard', 'meant', 'reason', 'confidence']
+                && in_array('uncertain', $schema['properties']['operations']['items']['required'], true)
+                && str_contains($request['instructions'], 'Never invent products to repair a word');
+        });
+    }
+
+    public function test_the_vocabulary_and_hints_are_limited(): void
+    {
+        $this->fakeModel([]);
+        $body = ['mode' => 'add', 'sentences' => ['Senf'], 'items' => [], 'preview' => []];
+        $this->actingAs($this->user())->postJson('/voice/interpret', [...$body, 'vocabulary' => array_fill(0, 201, 'Senf')])
+            ->assertUnprocessable()->assertJsonValidationErrors('vocabulary');
+        $this->actingAs($this->user())->postJson('/voice/interpret', [...$body, 'hints' => [['heard' => str_repeat('a', 61), 'candidates' => []]]])
+            ->assertUnprocessable()->assertJsonValidationErrors('hints.0.heard');
+        $this->actingAs($this->user())->postJson('/voice/interpret', [...$body, 'hints' => [['heard' => 'Sanft']]])
+            ->assertUnprocessable()->assertJsonValidationErrors('hints.0.candidates');
+        // Without them it works as before.
+        $this->actingAs($this->user())->postJson('/voice/interpret', $body)->assertOk();
+        Http::assertSent(fn (ClientRequest $request) => ! array_key_exists('vocabulary', json_decode($request['input'][0]['content'][0]['text'], true)));
     }
 
     public function test_it_needs_the_opt_in_the_feature_and_valid_input(): void

@@ -137,19 +137,32 @@ class Assistant
     /** Operations of the voice input in the Vorrat (POST /voice/interpret). */
     public const VOICE_OPS = ['set', 'add', 'consume', 'retract'];
 
+    /** Most names of the device's vocabulary and local guesses (hints) sent with one interpretation. */
+    public const VOICE_VOCABULARY = 200;
+
+    public const VOICE_HINTS = 30;
+
     /**
      * Voice input in the Vorrat: new sentences (already transcribed, maybe phonetic Swiss German) → operations on
      * the items of the chosen scope. Only refs of the sent items can be targets (enum built per call), names
      * normalised to Standard German product names. `mode`: add (Einräumen), use (Aufbrauchen), inventory.
+     *
+     * Transcript repair («Meintest du …?», in the same request): words the recognition got wrong («Sanft» for «Senf»)
+     * are repaired to a name of `vocabulary` (the device's product names, local guesses first), of the items or of
+     * the synonyms, preferred over anything else; every repair is listed in `corrections` and attached to its
+     * operation (`correction`). A correction to a name nobody sent is kept with at most 0.5 confidence (the device
+     * asks). Names the model could not map stay as said with `uncertain` (also listed in `unclear`).
      *
      * @param  list<string>  $sentences  new sentences only
      * @param  list<array{ref: string, name: string, amount: int|float|null, unit: ?string}>  $items
      * @param  list<array{ref: ?string, name: string, op: string, amount: int|float|null, unit: ?string}>  $preview  what earlier sentences gave
      * @param  list<string>  $places  names of the places in the scope
      * @param  list<string>  $units  units the user has
-     * @return list<array{op: string, ref: ?string, name: string, amount: int|float|null, unit: ?string, note: ?string, used_up: bool}>
+     * @param  list<string>  $vocabulary  product names of the device (local guesses first)
+     * @param  list<array{heard: string, candidates: list<string>}>  $hints  the device's local guesses
+     * @return array{operations: list<array{op: string, ref: ?string, name: string, amount: int|float|null, unit: ?string, note: ?string, used_up: bool, uncertain: bool, correction: ?array{heard: string, meant: string, confidence: float}}>, corrections: list<array{heard: string, meant: string, reason: string, confidence: float, free: bool}>, unclear: list<string>}
      */
-    public function voicePantry(array $sentences, array $items, array $preview, array $places, array $units, string $mode, string $language): array
+    public function voicePantry(array $sentences, array $items, array $preview, array $places, array $units, string $mode, string $language, array $vocabulary = [], array $hints = []): array
     {
         $refs = array_values(array_unique(array_map(fn (array $item) => $item['ref'], $items)));
         $modes = [
@@ -158,14 +171,18 @@ class Assistant
             'inventory' => 'INVENTORY MODE (counting the stock): a plain amount is "set" (the absolute stock), also with "noch" '
                 .'("drei Eier", "noch 2 Packungen Pasta", "noch drei Deziliter Milch" = this much is left → set); only "dazu", "zusätzlich", "gekauft" add.',
         ];
-        $context = [
+        $vocabulary = array_values(array_slice($vocabulary, 0, self::VOICE_VOCABULARY));
+        $hints = array_values(array_slice($hints, 0, self::VOICE_HINTS));
+        $context = array_filter([
             'mode' => $mode,
             'items' => $items,
             'earlier' => $preview,
             'places' => $places,
             'units' => $units,
+            'vocabulary' => $vocabulary ?: null,
+            'hints' => $hints ?: null,
             'new_sentences' => $sentences,
-        ];
+        ], fn ($value) => $value !== null);
 
         $result = $this->structured('voice.interpret',
             'You turn spoken sentences about a household pantry into operations for an app. The sentences come from speech recognition '
@@ -179,40 +196,87 @@ class Assistant
             .'"name": the item\'s name when ref is set, else a short generic product name in '.$language.' (Standard spelling, dialect words translated: '
             .json_encode(VoiceVocabulary::synonyms(), JSON_UNESCAPED_UNICODE).'). '
             .'"amount" as a number ("ein halbes" = 0.5, "anderthalb" = 1.5, "ein Dutzend" = 12, "es paar"/"ein paar" = null), "unit" as spoken in short form '
-            .'(kg, g, l, dl, ml, Pck., Stk., Dose, Fl., Bund, Glas, Becher) or null for pieces. Copy amount and unit exactly as spoken, '
+            .'(kg, g, l, dl, ml, Pck., Stk., Dose, Fl., Bund, Glas, Becher, Tube) or null for pieces. Copy amount and unit exactly as spoken, '
             .'even when the item uses another unit ("drei Deziliter Milch" for an item in l → amount 3, unit "dl"; "ein halbes Kilo" → 0.5, "kg"): the app converts. '
-            .'"note": a vague amount ("ein paar", "wenig", "fast leer") or null. Sentences that are not about the pantry give no operation.',
+            .'"note": a vague amount ("ein paar", "wenig", "fast leer") or null. Sentences that are not about the pantry give no operation. '
+            .'REPAIRS: speech recognition often turns Swiss German words into odd Standard German words that make no sense for groceries '
+            .'("Sanft" for "Senf", "Eispock Spätzle" for "Eierspätzle", "Mähl" for "Mehl"; a unit cut off by a comma: "Tube, Senf" = 1 Tube Senf). '
+            .'When a product word is implausible, repair it to a name of the items or of "vocabulary" (preferred; "hints" are guesses of a local matcher: heard words → candidates), '
+            .'or to a common grocery term only when none of them fits. List every repair in "corrections" (heard = the words as recognised, meant = the name used, '
+            .'reason = a few words, confidence 0 to 1). A product word you cannot map to anything stays as said in "name" with "uncertain" true and is listed in "unclear". '
+            .'Never invent products to repair a word.',
             [AiInput::text(json_encode($context, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION))],
             'voice_pantry',
-            $this->object(['operations' => $this->list($this->object([
-                'op' => ['type' => 'string', 'enum' => self::VOICE_OPS],
-                'ref' => ['type' => ['string', 'null'], 'enum' => [...$refs, null]],
-                'name' => ['type' => 'string'],
-                'amount' => $this->nullable('number'),
-                'unit' => $this->nullable('string'),
-                'note' => $this->nullable('string'),
-                'used_up' => ['type' => 'boolean'],
-            ]))]),
+            $this->object([
+                'operations' => $this->list($this->object([
+                    'op' => ['type' => 'string', 'enum' => self::VOICE_OPS],
+                    'ref' => ['type' => ['string', 'null'], 'enum' => [...$refs, null]],
+                    'name' => ['type' => 'string'],
+                    'amount' => $this->nullable('number'),
+                    'unit' => $this->nullable('string'),
+                    'note' => $this->nullable('string'),
+                    'used_up' => ['type' => 'boolean'],
+                    'uncertain' => ['type' => 'boolean'],
+                ])),
+                'corrections' => $this->list($this->object([
+                    'heard' => ['type' => 'string'],
+                    'meant' => ['type' => 'string'],
+                    'reason' => ['type' => 'string'],
+                    'confidence' => ['type' => 'number'],
+                ])),
+                'unclear' => $this->list(['type' => 'string']),
+            ]),
         );
 
-        return collect($result['operations'] ?? [])
+        $fold = fn (?string $name) => VoiceVocabulary::fold((string) $name);
+        $allowed = collect([...array_column($items, 'name'), ...$vocabulary, ...VoiceVocabulary::names()])
+            ->merge(collect($hints)->flatMap(fn ($hint) => (array) ($hint['candidates'] ?? [])))
+            ->map($fold)->flip();
+        $corrections = collect($result['corrections'] ?? [])
+            ->filter(fn ($correction) => is_array($correction) && filled($correction['heard'] ?? null) && filled($correction['meant'] ?? null)
+                && $fold($correction['heard']) !== $fold($correction['meant']))
+            ->map(function (array $correction) use ($allowed, $fold) {
+                // Only names somebody sent are sure; anything else the device asks about.
+                $free = ! $allowed->has($fold($correction['meant']));
+                $confidence = is_numeric($correction['confidence'] ?? null) ? max(0.0, min(1.0, (float) $correction['confidence'])) : 0.5;
+
+                return [
+                    'heard' => mb_substr(trim((string) $correction['heard']), 0, 120),
+                    'meant' => mb_substr(trim((string) $correction['meant']), 0, 120),
+                    'reason' => mb_substr(trim((string) ($correction['reason'] ?? '')), 0, 255),
+                    'confidence' => round($free ? min($confidence, 0.5) : $confidence, 3),
+                    'free' => $free,
+                ];
+            })
+            ->take(self::VOICE_HINTS)
+            ->values();
+        $unclear = collect($result['unclear'] ?? [])->filter(fn ($word) => is_string($word) && filled($word))
+            ->map(fn (string $word) => mb_substr(trim($word), 0, 120))->unique()->take(self::VOICE_HINTS)->values();
+
+        $operations = collect($result['operations'] ?? [])
             ->filter(fn ($op) => is_array($op) && in_array($op['op'] ?? null, self::VOICE_OPS, true) && filled($op['name'] ?? null))
-            ->map(function (array $op) use ($refs) {
+            ->map(function (array $op) use ($refs, $corrections, $unclear, $fold) {
                 $amount = is_numeric($op['amount'] ?? null) && $op['amount'] > 0 && $op['amount'] <= 100000 ? round((float) $op['amount'], 3) : null;
+                $name = mb_substr(trim((string) $op['name']), 0, 120);
+                $correction = $corrections->first(fn (array $each) => $fold($each['meant']) === $fold($name) || str_contains($fold($name), $fold($each['meant'])));
 
                 return [
                     'op' => $op['op'],
                     // Only a ref the device sent: the model cannot point at anything else.
                     'ref' => in_array($op['ref'] ?? null, $refs, true) ? $op['ref'] : null,
-                    'name' => mb_substr(trim((string) $op['name']), 0, 120),
+                    'name' => $name,
                     'amount' => $amount !== null && floor($amount) == $amount ? (int) $amount : $amount,
                     'unit' => filled($op['unit'] ?? null) ? mb_substr(trim((string) $op['unit']), 0, 30) : null,
                     'note' => filled($op['note'] ?? null) ? mb_substr(trim((string) $op['note']), 0, 255) : null,
                     'used_up' => (bool) ($op['used_up'] ?? false),
+                    'uncertain' => (bool) ($op['uncertain'] ?? false) || $unclear->contains(fn (string $word) => $fold($word) === $fold($name)),
+                    'correction' => $correction ? ['heard' => $correction['heard'], 'meant' => $correction['meant'], 'confidence' => $correction['confidence']] : null,
                 ];
             })
             ->values()
             ->all();
+
+        return ['operations' => $operations, 'corrections' => $corrections->all(), 'unclear' => $unclear->all()];
     }
 
     /**
