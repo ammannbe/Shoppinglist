@@ -5,6 +5,7 @@ namespace App\Ai;
 use App\Models\Offer;
 use App\Models\User;
 use App\Support\ShopRegions;
+use App\Support\VoiceVocabulary;
 use Illuminate\Http\UploadedFile;
 
 /**
@@ -136,14 +137,6 @@ class Assistant
     /** Operations of the voice input in the Vorrat (POST /voice/interpret). */
     public const VOICE_OPS = ['set', 'add', 'consume', 'retract'];
 
-    /** Swiss German and colloquial words → the product name the list uses (also sent to the model). */
-    public const VOICE_SYNONYMS = [
-        'Anke' => 'Butter', 'Rüebli' => 'Karotten', 'Rübli' => 'Karotten', 'Härdöpfel' => 'Kartoffeln', 'Herdöpfel' => 'Kartoffeln',
-        'Erdäpfel' => 'Kartoffeln', 'Mähl' => 'Mehl', 'Chäs' => 'Käse', 'Ziebele' => 'Zwiebeln', 'Zibele' => 'Zwiebeln',
-        'Weggli' => 'Brötchen', 'Bürli' => 'Brötchen', 'Nidle' => 'Rahm', 'Zucchetti' => 'Zucchini',
-        'Peperoni' => 'Paprika', 'Öpfel' => 'Äpfel', 'Bire' => 'Birnen', 'Eili' => 'Eier',
-    ];
-
     /**
      * Voice input in the Vorrat: new sentences (already transcribed, maybe phonetic Swiss German) → operations on
      * the items of the chosen scope. Only refs of the sent items can be targets (enum built per call), names
@@ -184,7 +177,7 @@ class Assistant
             .'One operation per product and sentence; only products that are mentioned (never invent products, never list items that were not mentioned). '
             .'"ref" is the ref of the item the product refers to ONLY when it clearly is that item (same product, plural/singular, dialect or synonym), otherwise null. '
             .'"name": the item\'s name when ref is set, else a short generic product name in '.$language.' (Standard spelling, dialect words translated: '
-            .json_encode(self::VOICE_SYNONYMS, JSON_UNESCAPED_UNICODE).'). '
+            .json_encode(VoiceVocabulary::synonyms(), JSON_UNESCAPED_UNICODE).'). '
             .'"amount" as a number ("ein halbes" = 0.5, "anderthalb" = 1.5, "ein Dutzend" = 12, "es paar"/"ein paar" = null), "unit" as spoken in short form '
             .'(kg, g, l, dl, ml, Pck., Stk., Dose, Fl., Bund, Glas, Becher) or null for pieces. Copy amount and unit exactly as spoken, '
             .'even when the item uses another unit ("drei Deziliter Milch" for an item in l → amount 3, unit "dl"; "ein halbes Kilo" → 0.5, "kg"): the app converts. '

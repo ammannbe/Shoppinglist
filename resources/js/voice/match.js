@@ -2,33 +2,16 @@
 // it must be one of the refs sent, `refMap`); without one the local rules decide: the same name (`sameName`), then
 // folded forms (case, accents and umlauts ignored, «ae» = «ä» like meal-plan-search.js), singular/plural (Ei/Eier,
 // Tomate/Tomaten, Apfel/Äpfel) and the synonyms of Swiss German and colloquial words (Anke = Butter, Rüebli =
-// Karotten, Härdöpfel = Kartoffeln; the same list as Assistant::VOICE_SYNONYMS). One item → it; several (two places,
-// «Milch» and «Milch laktosefrei» both fold to the same) → ambiguous, the sheet asks (like scanner/code-choice.js).
+// Karotten, Härdöpfel = Kartoffeln; database/data/voice-vocabulary.json, also read by App\Support\VoiceVocabulary).
+// One item → it; several (two places, «Milch» and «Milch laktosefrei» both fold to the same) → ambiguous, the sheet
+// asks (like scanner/code-choice.js).
 // Pure, tests tests/js/voice-match.test.js.
 
+import VOCABULARY from '../../../database/data/voice-vocabulary.json';
 import { normalizeName, sameName } from '../helpers.js';
 
 /** Groups of names for one product; the first is the name a new item gets (the user's own item names win). */
-export const SYNONYMS = [
-    ['Butter', 'Anke'],
-    ['Karotten', 'Rüebli', 'Rübli', 'Möhren', 'Karotte', 'Möhre'],
-    ['Kartoffeln', 'Härdöpfel', 'Herdöpfel', 'Erdäpfel', 'Kartoffel'],
-    ['Mehl', 'Mähl'],
-    ['Käse', 'Chäs'],
-    ['Zwiebeln', 'Zibele', 'Ziebele', 'Zwiebel'],
-    ['Brötchen', 'Weggli', 'Bürli', 'Semmeln'],
-    ['Rahm', 'Nidle', 'Sahne'],
-    ['Zucchini', 'Zucchetti'],
-    ['Paprika', 'Peperoni'],
-    ['Äpfel', 'Öpfel', 'Apfel'],
-    ['Birnen', 'Bire', 'Birne'],
-    ['Eier', 'Ei', 'Eili'],
-    ['Tomaten', 'Tomate'],
-    ['Hackfleisch', 'Gehacktes', 'Hack'],
-    ['Lauch', 'Porree'],
-    ['Blumenkohl', 'Karfiol'],
-    ['Aprikosen', 'Marillen', 'Aprikose'],
-];
+export const SYNONYMS = VOCABULARY.synonyms;
 
 const UMLAUTS = { ae: 'a', oe: 'o', ue: 'u' };
 
