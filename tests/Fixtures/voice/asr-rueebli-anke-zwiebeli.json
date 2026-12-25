@@ -1,0 +1,85 @@
+{
+    "name": "asr-rueebli-anke-zwiebeli",
+    "mode": "add",
+    "local": true,
+    "local_repair": true,
+    "items": [
+        {
+            "ref": "i1",
+            "name": "Karotten",
+            "amount": 500,
+            "unit": "g"
+        },
+        {
+            "ref": "i2",
+            "name": "Butter",
+            "amount": 1,
+            "unit": "Pck."
+        },
+        {
+            "ref": "i3",
+            "name": "Zwiebeln",
+            "amount": 3,
+            "unit": null
+        }
+    ],
+    "preview": [],
+    "sentences": [
+        "Es Kilo Rüebli, zwöi Päckli Anke und vier Zwiebeli."
+    ],
+    "vocabulary": [
+        "Karotten",
+        "Butter",
+        "Zwiebeln"
+    ],
+    "hints": [],
+    "expected": [
+        {
+            "op": "add",
+            "ref": "i1",
+            "name": "Karotten",
+            "amount": 1,
+            "unit": "kg",
+            "used_up": false,
+            "note": null
+        },
+        {
+            "op": "add",
+            "ref": "i2",
+            "name": "Butter",
+            "amount": 2,
+            "unit": "Pck.",
+            "used_up": false,
+            "note": null
+        },
+        {
+            "op": "add",
+            "ref": "i3",
+            "name": "Zwiebeln",
+            "amount": 4,
+            "unit": null,
+            "used_up": false,
+            "note": null
+        }
+    ],
+    "changes": [
+        [
+            "Karotten",
+            "more",
+            1500,
+            "g"
+        ],
+        [
+            "Butter",
+            "more",
+            3,
+            "Pck."
+        ],
+        [
+            "Zwiebeln",
+            "more",
+            7,
+            null
+        ]
+    ]
+}

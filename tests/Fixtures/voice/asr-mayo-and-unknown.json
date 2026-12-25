@@ -1,0 +1,58 @@
+{
+    "name": "asr-mayo-and-unknown",
+    "mode": "add",
+    "local": true,
+    "local_repair": true,
+    "items": [
+        {
+            "ref": "i1",
+            "name": "Mayonnaise",
+            "amount": 1,
+            "unit": "Tube"
+        }
+    ],
+    "preview": [],
+    "sentences": [
+        "Mayo und es Glas Tahini."
+    ],
+    "vocabulary": [
+        "Mayonnaise",
+        "Thomy",
+        "Tomaten"
+    ],
+    "hints": [],
+    "expected": [
+        {
+            "op": "add",
+            "ref": "i1",
+            "name": "Mayonnaise",
+            "amount": null,
+            "unit": null,
+            "used_up": false,
+            "note": null
+        },
+        {
+            "op": "add",
+            "ref": null,
+            "name": "Tahini",
+            "amount": 1,
+            "unit": "Glas",
+            "used_up": false,
+            "note": null
+        }
+    ],
+    "changes": [
+        [
+            "Mayonnaise",
+            "more",
+            2,
+            "Tube"
+        ],
+        [
+            "Tahini",
+            "new",
+            1,
+            "Glas"
+        ]
+    ]
+}

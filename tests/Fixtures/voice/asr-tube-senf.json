@@ -1,0 +1,72 @@
+{
+    "name": "asr-tube-senf",
+    "mode": "add",
+    "local": false,
+    "local_repair": true,
+    "items": [
+        {
+            "ref": "i1",
+            "name": "Mayonnaise",
+            "amount": 1,
+            "unit": "Tube"
+        },
+        {
+            "ref": "i2",
+            "name": "Senf",
+            "amount": 1,
+            "unit": "Tube"
+        }
+    ],
+    "preview": [],
+    "sentences": [
+        "Zwei Tube Mayonnaise und e Tube Sanft."
+    ],
+    "vocabulary": [
+        "Senf",
+        "Mayonnaise",
+        "Sauce",
+        "Salz"
+    ],
+    "hints": [
+        {
+            "heard": "Sanft",
+            "candidates": [
+                "Senf"
+            ]
+        }
+    ],
+    "expected": [
+        {
+            "op": "add",
+            "ref": "i1",
+            "name": "Mayonnaise",
+            "amount": 2,
+            "unit": "Tube",
+            "used_up": false,
+            "note": null
+        },
+        {
+            "op": "add",
+            "ref": "i2",
+            "name": "Senf",
+            "amount": 1,
+            "unit": "Tube",
+            "used_up": false,
+            "note": null
+        }
+    ],
+    "changes": [
+        [
+            "Mayonnaise",
+            "more",
+            3,
+            "Tube"
+        ],
+        [
+            "Senf",
+            "more",
+            2,
+            "Tube"
+        ]
+    ]
+}

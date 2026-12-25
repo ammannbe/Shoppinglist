@@ -1,0 +1,51 @@
+{
+    "name": "asr-eierspaetzli",
+    "mode": "add",
+    "local": false,
+    "local_repair": true,
+    "items": [
+        {
+            "ref": "i1",
+            "name": "Eierspätzli",
+            "amount": 1,
+            "unit": "Pck."
+        }
+    ],
+    "preview": [],
+    "sentences": [
+        "Zwei Päckli Eispock Spätzle."
+    ],
+    "vocabulary": [
+        "Eierspätzli",
+        "Spätzli",
+        "Speck",
+        "Eier"
+    ],
+    "hints": [
+        {
+            "heard": "Eispock Spätzle",
+            "candidates": [
+                "Eierspätzli"
+            ]
+        }
+    ],
+    "expected": [
+        {
+            "op": "add",
+            "ref": "i1",
+            "name": "Eierspätzli",
+            "amount": 2,
+            "unit": "Pck.",
+            "used_up": false,
+            "note": null
+        }
+    ],
+    "changes": [
+        [
+            "Eierspätzli",
+            "more",
+            3,
+            "Pck."
+        ]
+    ]
+}
