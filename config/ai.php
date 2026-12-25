@@ -117,7 +117,7 @@ return [
 
         'openai' => [
             'driver' => 'responses',
-            // Named in the privacy text of the voice input («aktuell OpenAI, USA»).
+            // Named in the privacy text of the voice input («aktuell OpenAI, USA», «an OpenAI (USA)»).
             'label' => 'OpenAI',
             'region_label' => 'USA',
             'key' => env('OPENAI_API_KEY'),
@@ -169,7 +169,8 @@ return [
         'mistral' => [
             'driver' => 'responses',
             'label' => 'Mistral',
-            'region_labels' => ['eu' => 'EU', 'global' => 'global'],
+            // Region named in the privacy text: only the EU endpoint makes a claim (global = no region named).
+            'region_labels' => ['eu' => 'EU'],
             'key' => env('MISTRAL_API_KEY'),
             'region' => env('MISTRAL_REGION') ?: 'eu',
             'urls' => [

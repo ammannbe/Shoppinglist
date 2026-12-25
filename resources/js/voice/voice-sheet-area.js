@@ -8,6 +8,7 @@ import { applyInventory } from '../scanner/inventory.js';
 import { parseItems } from '../item-phrase.js';
 import { mergedAmount } from '../helpers.js';
 import { ALL_PLACES } from '../scanner/inventory.js';
+import { voicePrivacyText } from './privacy.js';
 import { itemRefs, similarName } from './match.js';
 import {
     entryKey, localOperations, pantryRows, pantrySummary, pantryWrites, previewContext, scopeItems,
@@ -154,7 +155,7 @@ export function voiceSheet({
             return this.pantry ? pantryLists(lists()) : shoppingLists(lists());
         },
         get privacyText() {
-            return this.$t('Your recording goes to the AI provider for recognition (currently :provider) and is not stored. Recognised sentences and the names of the entries in the chosen area are sent along for the interpretation.', { provider: this.voice?.provider ?? '' });
+            return voicePrivacyText(this.voice, (key, replace) => this.$t(key, replace));
         },
         get unavailable() {
             return this.reason ? micTexts(this.reason, detectPlatform()) : null;

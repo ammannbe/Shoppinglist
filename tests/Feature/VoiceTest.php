@@ -220,4 +220,47 @@ class VoiceTest extends TestCase
         config(['entitlements.local.features' => []]);
         $this->actingAs($user)->getJson('/me')->assertJsonPath('voice', null);
     }
+
+    public function test_me_lists_one_provider_when_transcription_and_interpretation_share_it(): void
+    {
+        config(['ai.capabilities.text' => 'mistral']);
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.provider', 'Mistral, EU')
+            ->assertJsonPath('voice.providers', [['name' => 'Mistral', 'region' => 'EU', 'uses' => ['transcribe', 'text']]]);
+
+        config(['ai.capabilities.transcribe' => null, 'ai.capabilities.text' => null]);
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.providers', [['name' => 'OpenAI', 'region' => 'USA', 'uses' => ['transcribe', 'text']]]);
+    }
+
+    public function test_me_lists_both_providers_when_transcription_and_interpretation_differ(): void
+    {
+        // Mistral transcribes (setUp), OpenAI interprets (the default provider).
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.provider', 'Mistral, EU')
+            ->assertJsonPath('voice.providers', [
+                ['name' => 'Mistral', 'region' => 'EU', 'uses' => ['transcribe']],
+                ['name' => 'OpenAI', 'region' => 'USA', 'uses' => ['text']],
+            ]);
+
+        config(['ai.capabilities.transcribe' => 'openai', 'ai.capabilities.text' => 'mistral']);
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.provider', 'OpenAI, USA')
+            ->assertJsonPath('voice.providers', [
+                ['name' => 'OpenAI', 'region' => 'USA', 'uses' => ['transcribe']],
+                ['name' => 'Mistral', 'region' => 'EU', 'uses' => ['text']],
+            ]);
+    }
+
+    public function test_mistral_outside_the_eu_endpoint_names_no_region(): void
+    {
+        config(['ai.capabilities.text' => 'mistral', 'ai.providers.mistral.region' => 'global']);
+        $this->actingAs($this->user())->getJson('/me')
+            ->assertJsonPath('voice.provider', 'Mistral')
+            ->assertJsonPath('voice.providers', [['name' => 'Mistral', 'region' => null, 'uses' => ['transcribe', 'text']]]);
+
+        // A region without an endpoint (e.g. «us») is not configured: no voice input instead of another region.
+        config(['ai.providers.mistral.region' => 'us']);
+        $this->actingAs($this->user())->getJson('/me')->assertJsonPath('voice', null);
+    }
 }

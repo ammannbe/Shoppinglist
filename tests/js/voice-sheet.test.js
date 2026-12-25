@@ -88,6 +88,13 @@ describe('voice sheet', () => {
         expect(component.phase).toBe('ready');
     });
 
+    it('names both providers when the transcription and the interpretation differ', () => {
+        const voice = { provider: 'OpenAI, USA', enabled: false, providers: [{ name: 'OpenAI', region: 'USA', uses: ['transcribe'] }, { name: 'Mistral', region: 'EU', uses: ['text'] }] };
+        const { component } = make({ voice });
+        component.openSheet({ kind: 'pantry', listId: 'p1' });
+        expect(component.privacyText).toBe('Your recording goes to OpenAI (USA) for recognition and is not stored. The recognised sentences and the names of the entries in the chosen area go to Mistral (EU) for the interpretation.');
+    });
+
     it('records sentences, sends the names of the place as context and shows the preview', async () => {
         script = [{ clip: true, delay: 100 }, { clip: true, delay: 100 }];
         texts = ['Drei Eier und ein halbes Kilo Mehl.', 'Keine Butter mehr.'];
