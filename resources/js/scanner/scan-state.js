@@ -16,7 +16,8 @@ export const SCAN_STATE_KEYS = [
     'shoppinglist.pantry-scan-mode',
 ];
 
-const PREFIXES = ['shoppinglist.scan-', 'shoppinglist.pantry-scan', 'shoppinglist.inventory'];
+// `shoppinglist.voice*`: the voice input's session (voice/session.js), same rule as the Inventur.
+const PREFIXES = ['shoppinglist.scan-', 'shoppinglist.pantry-scan', 'shoppinglist.inventory', 'shoppinglist.voice'];
 
 /** Removes every scan key of the device (also ones added later under the prefixes). */
 export function forgetScanState(storage = globalThis.localStorage) {

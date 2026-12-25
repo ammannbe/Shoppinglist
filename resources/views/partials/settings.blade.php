@@ -150,6 +150,23 @@
         </div>
     </fieldset>
 
+    {{-- Voice input (opt-in, AGENTS.md «Voice input»): the provider in the privacy text comes from `/me` `voice` --}}
+    <template x-if="loggedIn && $store.sync.user?.voice">
+        <fieldset>
+            <legend class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Voice input')"></legend>
+            <div class="overflow-hidden rounded-lg border border-stone-200 bg-white">
+                <label class="flex cursor-pointer items-start gap-3 p-4 hover:bg-stone-50">
+                    <input type="checkbox" class="mt-1 size-4 accent-emerald-700" :checked="$store.prefs.voice_input === true" data-voice-setting
+                        @change="$store.prefs.set('voice_input', $event.target.checked); $store.sync.user.voice = { ...$store.sync.user.voice, enabled: $event.target.checked }">
+                    <span>
+                        <span class="block" x-text="$t('Voice input')"></span>
+                        <span class="block text-sm text-stone-500" x-text="$t('Your recording goes to the AI provider for recognition (currently :provider) and is not stored. Recognised sentences and the names of the entries in the chosen area are sent along for the interpretation.', { provider: $store.sync.user.voice.provider ?? '' })"></span>
+                    </span>
+                </label>
+            </div>
+        </fieldset>
+    </template>
+
     {{-- News (ANNOUNCEMENTS_DRIVER=account-manager): the list, push and email; push and email need consent. Same block
          in Shoppinglist and Chorelist, only the push control differs (Shoppinglist: this device's subscription,
          Chorelist: the notification kind "announcement"). --}}

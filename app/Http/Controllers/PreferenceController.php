@@ -41,6 +41,8 @@ class PreferenceController extends Controller
         'scan_sound' => true,
         // Unknown barcodes are looked up at Open Food Facts through our server (opt-in, only the GTIN is sent).
         'code_lookup' => false,
+        // Voice input (opt-in, App\Ai\VoiceInput): recordings go to the AI provider for transcription (not stored).
+        'voice_input' => false,
     ];
 
     /** Wish chips of the week planner (labels translated on the client, sent to the AI as text). */
@@ -63,6 +65,7 @@ class PreferenceController extends Controller
             'scan_wedge' => ['sometimes', 'boolean'],
             'scan_sound' => ['sometimes', 'boolean'],
             'code_lookup' => ['sometimes', 'boolean'],
+            'voice_input' => ['sometimes', 'boolean'],
             'list_sort' => ['sometimes', Rule::in(self::SORTS)],
             'hidden_stores' => ['sometimes', 'array', 'max:50'],
             'hidden_stores.*' => ['string', 'max:255'],

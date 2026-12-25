@@ -50,6 +50,21 @@ return [
         'estimate_micros' => ['text' => 2000, 'vision' => 5000, 'transcribe' => 1000],
     ],
 
+    /*
+     * Voice input (POST /voice/transcribe, POST /voice/interpret; App\Ai\VoiceLimits, limiter `voice`): per user and
+     * day (Europe/Zurich) at most `audio_seconds_per_day` seconds of audio (default 20 minutes) and
+     * `interpretations_per_day` interpretations; `transcriptions_per_minute` against loops. One clip: at most
+     * `max_clip_seconds` long and `max_clip_kb` large (16 kHz mono WAV of 30 s ≈ 960 KB). The monthly budget above
+     * applies too.
+     */
+    'voice' => [
+        'audio_seconds_per_day' => (int) env('AI_VOICE_AUDIO_SECONDS_PER_DAY', 1200),
+        'interpretations_per_day' => (int) env('AI_VOICE_INTERPRETATIONS_PER_DAY', 300),
+        'transcriptions_per_minute' => (int) env('AI_VOICE_TRANSCRIPTIONS_PER_MINUTE', 30),
+        'max_clip_seconds' => 30,
+        'max_clip_kb' => 2048,
+    ],
+
     // ai_usages rows older than this are removed (ai:prune-usage, daily).
     'usage' => [
         'retention_months' => (int) env('AI_USAGE_RETENTION_MONTHS', 24),
@@ -87,6 +102,9 @@ return [
 
         'openai' => [
             'driver' => 'responses',
+            // Named in the privacy text of the voice input («aktuell OpenAI, USA»).
+            'label' => 'OpenAI',
+            'region_label' => 'USA',
             'key' => env('OPENAI_API_KEY'),
             'url' => env('OPENAI_URL', 'https://api.openai.com/v1'),
             'timeout' => (int) env('OPENAI_TIMEOUT', 150),
@@ -135,6 +153,8 @@ return [
          */
         'mistral' => [
             'driver' => 'responses',
+            'label' => 'Mistral',
+            'region_labels' => ['eu' => 'EU', 'global' => 'global'],
             'key' => env('MISTRAL_API_KEY'),
             'region' => env('MISTRAL_REGION') ?: 'eu',
             'urls' => [
