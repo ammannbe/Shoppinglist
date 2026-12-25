@@ -63,6 +63,14 @@ return [
         'transcriptions_per_minute' => (int) env('AI_VOICE_TRANSCRIPTIONS_PER_MINUTE', 30),
         'max_clip_seconds' => 30,
         'max_clip_kb' => 2048,
+        /*
+         * LOCAL DEBUGGING ONLY, NEVER IN PRODUCTION: keeps every uploaded clip in storage/app/voice-debug
+         * (<timestamp>-<n>.<ext> + a line in clips.jsonl with transcript, provider, model and hints) so own dialect
+         * recordings can be replayed with `artisan voice:compare`. Refused (and logged as warning) unless
+         * APP_ENV=local; otherwise audio is never stored. The folder is git-ignored (storage/app/.gitignore).
+         */
+        'debug_keep_clips' => (bool) env('AI_VOICE_DEBUG_KEEP_CLIPS', false),
+        'debug_path' => storage_path('app/voice-debug'),
     ],
 
     // ai_usages rows older than this are removed (ai:prune-usage, daily).
