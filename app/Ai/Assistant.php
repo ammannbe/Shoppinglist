@@ -202,8 +202,10 @@ class Assistant
             .'REPAIRS: speech recognition often turns Swiss German words into odd Standard German words that make no sense for groceries '
             .'("Sanft" for "Senf", "Eispock Spätzle" for "Eierspätzle", "Mähl" for "Mehl"; a unit cut off by a comma: "Tube, Senf" = 1 Tube Senf). '
             .'When a product word is implausible, repair it to a name of the items or of "vocabulary" (preferred; "hints" are guesses of a local matcher: heard words → candidates), '
-            .'or to a common grocery term only when none of them fits. List every repair in "corrections" (heard = the words as recognised, meant = the name used, '
-            .'reason = a few words, confidence 0 to 1). A product word you cannot map to anything stays as said in "name" with "uncertain" true and is listed in "unclear". '
+            .'or to a common grocery term only when none of them fits. List every repair in "corrections" (heard = only the misrecognised word(s) as recognised, '
+            .'without amount and unit; meant = the product name used; reason = a few words; confidence 0 to 1). Dialect words of the list above, '
+            .'singular/plural, other spellings of the same word and units ("Kilo" = kg) are translations, not repairs: never list them. '
+            .'A product word you cannot map to anything stays as said in "name" with "uncertain" true and is listed in "unclear". '
             .'Never invent products to repair a word.',
             [AiInput::text(json_encode($context, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION))],
             'voice_pantry',
@@ -229,12 +231,15 @@ class Assistant
         );
 
         $fold = fn (?string $name) => VoiceVocabulary::fold((string) $name);
+        // «Kilo» → «kg» is no repair either (the real run of 2026-12-25 listed units).
+        $unitNames = array_map(fn ($unit) => rtrim(VoiceVocabulary::fold((string) $unit), '.'), [...$units, 'kg', 'g', 'l', 'dl', 'cl', 'ml', 'Pck.', 'Stk.', 'Fl.', 'Dose', 'Bund', 'Glas', 'Becher', 'Tube']);
         $allowed = collect([...array_column($items, 'name'), ...$vocabulary, ...VoiceVocabulary::names()])
             ->merge(collect($hints)->flatMap(fn ($hint) => (array) ($hint['candidates'] ?? [])))
             ->map($fold)->flip();
         $corrections = collect($result['corrections'] ?? [])
             ->filter(fn ($correction) => is_array($correction) && filled($correction['heard'] ?? null) && filled($correction['meant'] ?? null)
-                && $fold($correction['heard']) !== $fold($correction['meant']))
+                && $fold($correction['heard']) !== $fold($correction['meant']) && ! $this->translation((string) $correction['heard'], (string) $correction['meant'])
+                && ! in_array(rtrim($fold($correction['meant']), '.'), $unitNames, true))
             ->map(function (array $correction) use ($allowed, $fold) {
                 // Only names somebody sent are sure; anything else the device asks about.
                 $free = ! $allowed->has($fold($correction['meant']));
@@ -277,6 +282,26 @@ class Assistant
             ->all();
 
         return ['operations' => $operations, 'corrections' => $corrections->all(), 'unclear' => $unclear->all()];
+    }
+
+    /**
+     * Whether a «correction» of the model only translates a dialect word or synonym of voice-vocabulary.json («Rüebli»
+     * → «Karotten», also said with its amount: «es Kilo Rüebli»): no repair, the device does not ask about it.
+     */
+    private function translation(string $heard, string $meant): bool
+    {
+        $words = preg_split('/\s+/u', VoiceVocabulary::fold($heard)) ?: [];
+        $target = VoiceVocabulary::fold($meant);
+        foreach (VoiceVocabulary::groups() as $group) {
+            $names = array_map(VoiceVocabulary::fold(...), $group);
+            if (in_array($target, $names, true) || collect($names)->contains(fn (string $name) => str_ends_with($target, ' '.$name))) {
+                if (array_intersect($words, $names) !== []) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -141,6 +141,10 @@ class VoiceInterpretTest extends TestCase
                 // Nobody sent «Kaviar»: kept, but the device asks.
                 ['heard' => 'Kawia', 'meant' => 'Kaviar', 'reason' => 'sounds alike', 'confidence' => 0.9],
                 ['heard' => 'Senf', 'meant' => 'senf', 'reason' => 'no change', 'confidence' => 1],
+                // Dialect translations are no repairs (Mistral Small 4 listed them in the real run of 2026-12-25).
+                ['heard' => 'Es Kilo Rüebli', 'meant' => '1 kg Karotten', 'reason' => 'dialect', 'confidence' => 0.5],
+                ['heard' => 'Anke', 'meant' => 'Butter', 'reason' => 'dialect', 'confidence' => 1],
+                ['heard' => 'Kilo', 'meant' => 'kg', 'reason' => 'unit', 'confidence' => 0.5],
             ],
             ['Tahini'],
         );
