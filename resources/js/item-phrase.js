@@ -7,7 +7,7 @@
 //   Mehl», «anderthalb Liter», «zweieinhalb»), quarters («ein Viertel», «drei Viertel»), dozens («zwei Dutzend» = 24,
 //   «ein halbes Dutzend» = 6), «zweimal», «2x», Swiss forms («es halbs Kilo», «zwöi», «drü», «föif»).
 // - Units in words: «Packung/Packungen», «Dose», «Bund», «Stück», «Liter/l/dl», «Kilo/kg», «Gramm/g», «Flasche»,
-//   «Glas», «Becher» … map to the unit the user already has (e.g. «Pck.», «Stk.», «Fl.»), else a short canonical one;
+//   «Glas», «Becher», «Tube» … map to the unit the user already has (e.g. «Pck.», «Stk.», «Fl.»), else a short canonical one;
 //   «Pfund» becomes 500 g.
 // - Vague amounts («ein paar», «etwas», «es bitzeli», «eine Handvoll») go to the note, like `pantryItemsToSave`.
 // - «kein/keine …» is marked `none` (the voice input reads it as used up; the composer adds the name as usual).
@@ -33,6 +33,7 @@ const UNIT_GROUPS = [
     ['Bund', ['bund', 'bünde', 'bündel', 'büschel', 'bündeli']],
     ['Glas', ['glas', 'gläser', 'glässli', 'gläsli', 'glesli']],
     ['Becher', ['becher', 'becherli']],
+    ['Tube', ['tube', 'tuben', 'tübli', 'tüebli']],
     ['Beutel', ['beutel', 'tüte', 'tüten', 'sack', 'säcke', 'säckli', 'tüütli', 'sackerl']],
     ['Tafel', ['tafel', 'tafeln', 'täfeli']],
     ['Kopf', ['kopf', 'köpfe', 'chopf']],
