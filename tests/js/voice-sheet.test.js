@@ -98,7 +98,10 @@ describe('voice sheet', () => {
         await vi.advanceTimersByTimeAsync(100);
         const form = api.post.mock.calls[0][1];
         expect(api.post.mock.calls[0][0]).toBe('/voice/transcribe');
-        expect(form.getAll('keywords[]')).toEqual(['Eier', 'Butter', 'Kühlschrank', 'Keller']);
+        // The place's items and places first, then pantry words of voice-vocabulary.json (at most 100).
+        expect(form.getAll('keywords[]').slice(0, 6)).toEqual(['Eier', 'Butter', 'Kühlschrank', 'Keller', 'Anke', 'Karotten']);
+        expect(form.getAll('keywords[]')).toContain('Senf');
+        expect(form.getAll('keywords[]').length).toBeLessThanOrEqual(100);
         expect(form.get('duration_ms')).toBe('2000');
         expect(component.announcement).toBe('Eier: more, Mehl: new');
         await vi.advanceTimersByTimeAsync(100);
@@ -225,6 +228,52 @@ describe('voice sheet', () => {
         expect(calls[1].preview).toEqual([{ ref: 'i1', name: 'Eier', op: 'set', amount: 3, unit: null }]);
         expect(component.rows.map(({ name, change }) => [name, change])).toEqual([['Eier', 'set'], ['Butter', 'gone'], ['Karotten', 'new']]);
         expect(component.thinking).toBe(false);
+    });
+
+    it('repairs odd words on a list: the chip, «bitte prüfen», accept and revert («Meintest du …?»)', () => {
+        items.push({ id: 's1', shopping_list_id: 'L', name: 'Senf', amount: 1, unit: 'Tube', done: false });
+        const { component } = make();
+        component.openSheet({ kind: 'lists', listId: 'L' });
+        component.typed = 'Eier, Tube, Sanft.';
+        component.submitTyped();
+        component.typed = 'Eispock Spätzle.';
+        component.submitTyped();
+        const [first, second] = component.transcript;
+        expect(first.segments.filter((segment) => segment.mark).map((segment) => [segment.text, segment.mark.meant])).toEqual([['Sanft', 'Senf']]);
+        expect(second.segments.filter((segment) => segment.mark).map((segment) => segment.text)).toEqual(['Eispock Spätzle']);
+        expect(component.rows.map(({ name, change, review, selected }) => [name, change, review, selected])).toEqual([
+            ['Eier', 'new', false, true], ['Senf', 'more', false, true], ['Eierspätzle', 'new', true, false],
+        ]);
+        expect(component.correctionLabel(component.rows[2])).toBe('“Eispock Spätzle” → “Eierspätzle”?');
+        component.acceptCorrection(component.rows[2]);
+        expect(component.rows[2]).toMatchObject({ name: 'Eierspätzle', review: false, selected: true });
+        component.revertCorrection(component.rows[1]);
+        expect(component.rows[1]).toMatchObject({ name: 'Sanft', change: 'new', correction: { decision: 'revert' } });
+        component.undoCorrection(component.rows[1]);
+        expect(component.rows[1]).toMatchObject({ name: 'Senf', change: 'more' });
+        expect(component.summary).toMatchObject({ added: 2, changed: 1 });
+    });
+
+    it('the Vorrat sends the local guesses and related names along and shows the AI’s corrections', async () => {
+        items.push({ id: 'i3', shopping_list_id: 'p1', name: 'Senf', amount: 1, unit: 'Tube', done: false });
+        interpret = vi.fn(async () => ({
+            operations: [{ op: 'add', ref: 'i3', name: 'Senf', amount: 1, unit: 'Tube', note: null, used_up: false, uncertain: false, correction: { heard: 'Sanft', meant: 'Senf', confidence: 0.9 } }],
+            corrections: [{ heard: 'Sanft', meant: 'Senf', reason: 'mustard', confidence: 0.9 }],
+            unclear: [],
+        }));
+        const { component } = make();
+        component.openSheet({ kind: 'pantry', listId: 'p1', mode: 'add' });
+        component.typed = 'e Tube Sanft';
+        component.submitTyped();
+        await vi.runAllTimersAsync();
+        const body = interpret.mock.calls[0][0];
+        expect(body.hints).toEqual([{ heard: 'Sanft', candidates: ['Senf'] }]);
+        expect(body.vocabulary[0]).toBe('Senf');
+        expect(body.vocabulary.length).toBeLessThanOrEqual(150);
+        expect(component.rows[0]).toMatchObject({ name: 'Senf', change: 'more', correction: { heard: 'Sanft', meant: 'Senf', source: 'ai' }, selected: true });
+        expect(component.transcript[0].segments.find((segment) => segment.mark)?.text).toBe('Sanft');
+        component.revertCorrection(component.rows[0]);
+        expect(component.rows[0]).toMatchObject({ name: 'Sanft', change: 'new' });
     });
 
     it('falls back to the local reading when the AI fails and keeps the mode', async () => {

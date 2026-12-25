@@ -12,10 +12,13 @@ import { itemRefs, similarName } from './match.js';
 import {
     entryKey, localOperations, pantryRows, pantrySummary, pantryWrites, previewContext, scopeItems,
 } from './pantry-diff.js';
-import { contextNames, mergeEntries, previewRows, previewSummary, previewWrites } from './preview.js';
+import { contextNames, previewRows, previewSummary, previewWrites, voiceEntries } from './preview.js';
+import {
+    ACCEPT, aiCorrection, buildVocabulary, correctionOf, hintWords, relatedNames, repairText, REVERT, transcriptSegments, vocabularyNames,
+} from './repair.js';
 import { createRecognizer, extensionOf, micTexts, micUnavailable, segmentAdapter } from './recognizer.js';
 import {
-    addOperations, addSentence, newVoiceSession, parseVoiceSession, removeSentence, sessionHasContent, setRowChoice, setRowEdit, uninterpreted,
+    addOperations, addSentence, newVoiceSession, parseVoiceSession, removeSentence, sessionHasContent, setRepair, setRowChoice, setRowEdit, uninterpreted,
     VOICE_HOLD_KEY, VOICE_KEY,
 } from './session.js';
 
@@ -68,6 +71,8 @@ export function voiceSheet({
     let lock = null;
     // The interpretation running now (one at a time; new sentences wait for the next one).
     let interpreting = null;
+    // The repair's vocabulary, rebuilt when its names change (buildVocabulary folds every name once).
+    let vocabularyCache = { key: null, value: null };
     const owner = () => storage?.getItem(OWNER_KEY) || null;
 
     return {
@@ -136,6 +141,7 @@ export function voiceSheet({
                 entries: this.session.entries, items: this.places.flatMap((place) => itemsOf(place.id)), places: this.places,
                 scope: this.session.scope, target: this.session.target, mode: this.session.mode, removal: this.session.removal,
                 category: this.session.category, categoryOf, choices: this.session.choices, edits: this.session.edits, known: products(),
+                repairs: this.session.repairs ?? {},
             });
         },
         get missing() {
@@ -153,13 +159,28 @@ export function voiceSheet({
         get unavailable() {
             return this.reason ? micTexts(this.reason, detectPlatform()) : null;
         },
+        /** The transcript repair's vocabulary: the target's or scope's items, the products, the lists/places. */
+        get vocabulary() {
+            const items = (this.pantry ? this.scopeItems : (this.target ? itemsOf(this.target.id) : [])).map((item) => item.name);
+            const names = products();
+            const places = (this.pantry ? this.places : this.targets).map((list) => list.name);
+            const key = `${items.join('|')}#${names.length}:${names[0] ?? ''}:${names[names.length - 1] ?? ''}#${places.join('|')}`;
+            if (vocabularyCache.key !== key) vocabularyCache = { key, value: buildVocabulary({ items, products: names, places }) };
+
+            return vocabularyCache.value;
+        },
+        /** Shopping lists: the entries of the repaired sentences and their uncertain words. */
+        get repaired() {
+            if (this.pantry || !this.session) return { entries: [], marks: {} };
+
+            return voiceEntries({ sentences: this.session.sentences, units: units(), known: products(), vocabulary: this.vocabulary, decisions: this.session.repairs ?? {} });
+        },
         get rows() {
             if (this.pantry) return this.pantryView.rows;
             if (!this.session || !this.target) return [];
-            const entries = mergeEntries(this.session.sentences, units(), products());
 
             return previewRows({
-                entries, items: itemsOf(this.target.id), listId: this.target.id, pantry: this.pantry, choices: this.session.choices, edits: this.session.edits,
+                entries: this.repaired.entries, items: itemsOf(this.target.id), listId: this.target.id, pantry: this.pantry, choices: this.session.choices, edits: this.session.edits,
             });
         },
         get summary() {
@@ -183,10 +204,24 @@ export function voiceSheet({
 
             return this.$t('Apply (:added new · :changed changed · :removed removed)', { added, changed, removed });
         },
+        /** «Erkannt»: final sentences (with their uncertain words underlined), then the pending ones. */
         get transcript() {
-            const said = (this.session?.sentences ?? []).map((sentence) => ({ ...sentence, status: 'final' }));
+            const said = (this.session?.sentences ?? []).map((sentence) => ({ ...sentence, status: 'final', segments: transcriptSegments(sentence.text, this.marksOf(sentence)) }));
 
             return [...said, ...this.pending];
+        },
+        /** The uncertain words of a sentence: the local repair's, and in the Vorrat the words the AI corrected. */
+        marksOf(sentence) {
+            if (!this.pantry) return this.repaired.marks[sentence.id] ?? [];
+            const marks = repairText(sentence.text, this.vocabulary, { id: sentence.id, units: units() }).marks;
+            for (const entry of this.session?.entries ?? []) {
+                const heard = entry.correction?.heard;
+                if (!heard || !entry.from?.includes(sentence.id)) continue;
+                const start = sentence.text.toLowerCase().indexOf(heard.toLowerCase());
+                if (start >= 0 && !marks.some((mark) => mark.start < start + heard.length && start < mark.end)) marks.push({ start, end: start + heard.length, heard, meant: entry.correction.meant });
+            }
+
+            return marks;
         },
 
         // ---- opening, closing, the session
@@ -406,11 +441,12 @@ export function voiceSheet({
                 throw error;
             }
         },
+        /** Hints for the transcription: the target's or scope's items first, the lists/places, then pantry words. */
         keywords() {
-            if (this.pantry) return contextNames({ items: this.scopeItems, lists: this.places, units: [] });
+            if (this.pantry) return contextNames({ items: this.scopeItems, lists: this.places, units: [], extra: hintWords() });
             const target = this.target;
 
-            return contextNames({ items: target ? itemsOf(target.id) : [], lists: this.targets, units: [] });
+            return contextNames({ items: target ? itemsOf(target.id) : [], lists: this.targets, units: [], extra: hintWords() });
         },
         sentence({ id, status, text, error }) {
             if (status === 'final') {
@@ -485,6 +521,10 @@ export function voiceSheet({
             const refOf = (id) => refs[items.findIndex((item) => item.id === id)]?.ref ?? null;
             const ids = batch.map((sentence) => sentence.id);
             let operations = null;
+            // The local repair first: its guesses go to the AI as hints, and offline it is the reading.
+            const vocabulary = this.vocabulary;
+            const local = batch.map((sentence) => ({ id: sentence.id, ...repairText(sentence.text, vocabulary, { id: sentence.id, units: units() }) }));
+            const guesses = local.flatMap((each) => each.corrections);
             if (this.$store?.sync?.online && this.voice?.enabled) {
                 this.thinking = true;
                 try {
@@ -495,8 +535,18 @@ export function voiceSheet({
                         preview: previewContext(session.entries, refOf),
                         places: scopePlaces(this.places, session.scope).map((place) => place.name.slice(0, 120)),
                         units: units().slice(0, 60).map((unit) => String(unit).slice(0, 30)),
+                        hints: guesses.slice(0, 30).map((guess) => ({ heard: guess.heard.slice(0, 60), candidates: [guess.meant, ...guess.alternatives].slice(0, 3) })),
+                        vocabulary: vocabularyNames({
+                            guesses: guesses.flatMap((guess) => [guess.meant, ...guess.alternatives]),
+                            products: relatedNames(batch.map((sentence) => sentence.text), products()),
+                            limit: 150,
+                        }),
                     });
-                    operations = (answer?.operations ?? []).map((op) => ({ ...op, itemId: op.ref && refMap.has(op.ref) ? refMap.get(op.ref).id : null }));
+                    operations = (answer?.operations ?? []).map((op) => ({
+                        ...op,
+                        itemId: op.ref && refMap.has(op.ref) ? refMap.get(op.ref).id : null,
+                        correction: op.correction ? aiCorrection(op.correction, ids[0], guesses) : null,
+                    }));
                     this.notice = '';
                 } catch (error) {
                     const status = error instanceof HttpError ? error.status : null;
@@ -505,7 +555,11 @@ export function voiceSheet({
                         : this.$t('The AI could not read this, the simple reading was used. Please check the preview.');
                 }
             }
-            operations ??= localOperations(batch.flatMap((sentence) => parseItems(sentence.text, units(), { known: products(), capitalize: true })), session.mode);
+            operations ??= local.flatMap((each) => localOperations(parseItems(each.text, units(), { known: products(), capitalize: true }), session.mode).map((op) => {
+                const correction = correctionOf({ name: op.name, from: [each.id] }, each.corrections.map((guess) => ({ ...guess, sentence: each.id })));
+
+                return correction ? { ...op, correction } : op;
+            }));
             // The session may have changed meanwhile (mode, scope, discard): then these operations are stale.
             if (this.session !== session && (this.session?.mode !== session.mode || this.session?.scope !== session.scope)) return;
             this.save(addOperations(this.session, operations, ids, {
@@ -534,6 +588,33 @@ export function voiceSheet({
         },
         removeSentence(id) {
             this.save(removeSentence(this.session, id));
+        },
+        /** «Sanft → Senf?» ✓: the correction is kept and the row ticked. */
+        acceptCorrection(row) {
+            if (!row?.correction?.id) return;
+            this.save(setRowChoice(setRepair(this.session, row.correction.id, ACCEPT), row.key, true));
+        },
+        /** ✕: the heard word stays (the row is read again with it). */
+        revertCorrection(row) {
+            if (!row?.correction?.id) return;
+            this.save(setRepair(this.session, row.correction.id, REVERT));
+        },
+        /** «Meintest du Senf oder Sauce?»: the name picked; the decision goes again with ↺. */
+        pickCorrection(row, name) {
+            if (!row?.correction?.id) return;
+            const session = setRepair(this.session, row.correction.id, name === row.correction.meant ? ACCEPT : name);
+            this.save(name === row.correction.meant ? setRowChoice(session, row.key, true) : session);
+        },
+        undoCorrection(row) {
+            if (!row?.correction?.id) return;
+            this.save(setRepair(this.session, row.correction.id, null));
+        },
+        /** A row the AI could not map («bitte prüfen» without a suggestion) is ticked by the user like any other. */
+        correctionLabel(row) {
+            const correction = row?.correction;
+            if (!correction?.heard) return '';
+
+            return this.$t('“:heard” → “:meant”?', { heard: correction.heard, meant: correction.meant });
         },
         toggleRow(key) {
             const row = [...this.rows, ...this.missing].find((each) => each.key === key);

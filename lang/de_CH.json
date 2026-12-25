@@ -1324,5 +1324,15 @@
     "Too much text at once.": "Zu viel Text auf einmal.",
     "Pick one": "Auswählen",
     ":count changes in the pantry": ":count Änderungen im Vorrat",
-    ":added new · :changed changed · :removed removed": ":added neu · :changed geändert · :removed entfallen"
+    ":added new · :changed changed · :removed removed": ":added neu · :changed geändert · :removed entfallen",
+    "“:heard” → “:meant”?": "«:heard» → «:meant»?",
+    "Uncertain, maybe “:name”": "Unsicher, vielleicht «:name»",
+    "please check": "bitte prüfen",
+    "Use “:name”": "«:name» übernehmen",
+    "Keep “:name”": "«:name» behalten",
+    "Did you mean": "Meintest du",
+    "None of these": "Keins davon",
+    "Kept as heard (suggestion “:name”)": "Wie gehört behalten (Vorschlag «:name»)",
+    "Instead of “:heard”": "statt «:heard»",
+    "No, as heard": "Nein"
 }

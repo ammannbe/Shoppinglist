@@ -12,6 +12,9 @@
     Einträge in»), the AI's reading («liest …»; a notice when the local reading was used), a row «welcher?» for a name
     that fits several items, and in the Inventur the separate block «nicht Genanntes entfernen» (default off, an own
     confirmation before «Übernehmen»).
+    Transcript repair («Meintest du …?», repair.js and the AI's corrections): uncertain words underlined in «Erkannt», a
+    row from a correction shows «Sanft → Senf?» (✓/✕), several candidates as a question, unsure rows «bitte prüfen» and
+    unticked.
 --}}
 <dialog x-data="voiceSheet({ itemsOf: (id) => itemsOf(id), units: () => unitNames, lists: () => lists,
         products: () => $store.data.products.map((product) => product.name),
@@ -126,7 +129,16 @@
                 <ul class="max-h-40 space-y-1 overflow-y-auto" data-voice-transcript>
                     <template x-for="sentence in transcript" :key="sentence.id">
                         <li class="flex min-h-9 items-center gap-2 text-sm" :data-status="sentence.status">
-                            <span x-show="sentence.status === 'final'" class="min-w-0 flex-1 text-stone-900" x-text="sentence.text"></span>
+                            {{-- Uncertain words of the transcript repair (repair.js) underlined, with the suggestion --}}
+                            <span x-show="sentence.status === 'final'" class="min-w-0 flex-1 text-stone-900">
+                                <template x-for="(segment, index) in sentence.segments ?? []" :key="index">
+                                    <span>
+                                        <span x-show="!segment.mark" x-text="segment.text"></span>
+                                        <span x-show="segment.mark" class="underline decoration-amber-500 decoration-wavy decoration-2 underline-offset-4" data-voice-uncertain
+                                            :title="segment.mark ? $t('Uncertain, maybe “:name”', { name: segment.mark.meant }) : ''"><span x-text="segment.text"></span><span class="sr-only" x-text="segment.mark ? ` (${$t('Uncertain, maybe “:name”', { name: segment.mark.meant })})` : ''"></span></span>
+                                    </span>
+                                </template>
+                            </span>
                             <span x-show="sentence.status === 'pending'" class="min-w-0 flex-1 text-stone-400" x-text="$t('… being recognised')"></span>
                             <span x-show="sentence.status === 'empty'" class="min-w-0 flex-1 text-stone-400" x-text="$t('Nothing recognised')"></span>
                             <span x-show="sentence.status === 'error'" class="min-w-0 flex-1 text-red-700" x-text="$t('Not recognised')"></span>
@@ -147,7 +159,7 @@
                 <h3 class="section-title" x-text="$t('Preview')"></h3>
                 <ul class="divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
                     <template x-for="row in rows" :key="row.key">
-                        <li class="px-2" :data-change="row.change" data-voice-row>
+                        <li class="px-2" :class="row.review && 'bg-amber-50'" :data-change="row.change" :data-review="row.review ? 'true' : null" data-voice-row>
                             {{-- Several items fit the name (two places, similar names): which one? --}}
                             <template x-if="row.change === 'choose'">
                                 <label class="flex min-h-11 flex-wrap items-center gap-2 py-1" data-voice-choose>
@@ -161,6 +173,7 @@
                                 </label>
                             </template>
                             <template x-if="editing?.key !== row.key && row.change !== 'choose'">
+                                <div>
                                 <div class="flex min-h-11 items-center gap-2">
                                     <button type="button" role="checkbox" :aria-checked="row.selected" :disabled="row.change === 'same'" class="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-60" @click="toggleRow(row.key)">
                                         <span class="flex size-5 shrink-0 items-center justify-center rounded border" :class="row.selected ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-400'" aria-hidden="true">
@@ -174,6 +187,7 @@
                                             </span>
                                             <span x-show="row.result && amount(row.result) !== amount(row)" class="block text-xs text-stone-500" x-text="row.result ? $t('→ :amount', { amount: amount(row.result) || '1' }) : ''"></span>
                                         </span>
+                                        <span x-show="row.review" class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-voice-review x-text="$t('please check')"></span>
                                         <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
                                             :class="{ 'bg-emerald-100 text-emerald-800': row.change === 'new', 'bg-sky-100 text-sky-800': ['more', 'reopen', 'set'].includes(row.change), 'bg-amber-100 text-amber-800': ['gone', 'less'].includes(row.change), 'bg-stone-100 text-stone-600': row.change === 'same' }"
                                             x-text="changeLabel(row)"></span>
@@ -181,6 +195,42 @@
                                     <button x-show="row.change !== 'same'" type="button" class="icon-button size-11 text-stone-500" @click="editRow(row.key)" :aria-label="$t('Change “:name”', { name: row.name })" :title="$t('Change')">
                                         <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg>
                                     </button>
+                                </div>
+                                {{-- «Meintest du …?»: a row from a repaired word (repair.js, or the AI's correction). Unsure: the chip
+                                     «Sanft → Senf?» with ✓/✕, several candidates as a question; sure or decided: «statt «Sanft»» with
+                                     the way back. The pencil edits as usual; nothing is applied before «Übernehmen». --}}
+                                <template x-if="row.correction?.heard">
+                                    <div class="flex flex-wrap items-center gap-2 pb-2 pl-8 text-sm" data-voice-correction :data-decision="row.correction.decision ?? ''">
+                                        <template x-if="row.review && row.correction.alternatives.length < 2">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <span class="text-stone-700" x-text="correctionLabel(row)"></span>
+                                                <button type="button" class="chip" @click="acceptCorrection(row)" :aria-label="$t('Use “:name”', { name: row.correction.meant })" data-voice-accept>✓ <span x-text="$t('Yes')"></span></button>
+                                                <button type="button" class="chip" @click="revertCorrection(row)" :aria-label="$t('Keep “:name”', { name: row.correction.heard })" data-voice-revert>✕ <span x-text="$t('No, as heard')"></span></button>
+                                            </div>
+                                        </template>
+                                        <template x-if="row.review && row.correction.alternatives.length > 1">
+                                            <div class="flex flex-wrap items-center gap-2" data-voice-ambiguous>
+                                                <span class="text-stone-700" x-text="$t('Did you mean')"></span>
+                                                <template x-for="(name, index) in row.correction.alternatives" :key="name">
+                                                    <span class="flex items-center gap-2">
+                                                        <span x-show="index > 0" class="text-stone-500" x-text="$t('or')"></span>
+                                                        <button type="button" class="chip" @click="pickCorrection(row, name)" x-text="name"></button>
+                                                    </span>
+                                                </template>
+                                                <span class="text-stone-700">?</span>
+                                                <button type="button" class="chip" @click="revertCorrection(row)" :aria-label="$t('Keep “:name”', { name: row.correction.heard })" x-text="$t('None of these')"></button>
+                                            </div>
+                                        </template>
+                                        <template x-if="!row.review">
+                                            <p class="flex flex-wrap items-center gap-x-2 text-xs text-stone-500">
+                                                <span x-text="row.correction.decision === 'revert' ? $t('Kept as heard (suggestion “:name”)', { name: row.correction.meant }) : $t('Instead of “:heard”', { heard: row.correction.heard })"></span>
+                                                <button type="button" class="touch-target font-medium text-emerald-800 underline" data-voice-undo-correction
+                                                    @click="row.correction.decision ? undoCorrection(row) : revertCorrection(row)"
+                                                    x-text="row.correction.decision === 'revert' ? $t('Use “:name”', { name: row.correction.meant }) : $t('Keep “:name”', { name: row.correction.heard })"></button>
+                                            </p>
+                                        </template>
+                                    </div>
+                                </template>
                                 </div>
                             </template>
                             <template x-if="editing?.key === row.key">
