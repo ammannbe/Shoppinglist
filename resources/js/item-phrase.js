@@ -80,7 +80,11 @@ const LEADING_PHRASES = [
     ['es', 'hat'], ['es', 'het'], ['es', 'hät'], ['hat', 'es'], ['haben', 'wir'], ['es', 'gibt'], ['da', 'sind'], ['da', 'ist'],
     ['wir', 'brauchen'], ['ich', 'brauche'], ['mir', 'bruuche'], ['mir', 'bruched'], ['bitte', 'noch'],
 ];
-const TRAILING_FILLERS = new Set(['bitte', 'noch', 'dazu', 'auch', 'mehr', 'da']);
+const TRAILING_FILLERS = new Set([
+    'bitte', 'noch', 'dazu', 'auch', 'mehr', 'da',
+    // Verbs at the end of a spoken sentence («zwei Gipfeli gegessen», «es Kilo Rüebli kauft»).
+    'gekauft', 'kauft', 'poschtet', 'gebraucht', 'brucht', 'verbraucht', 'aufgebraucht', 'ufbrucht', 'gegessen', 'gässe', 'eingeräumt', 'iigruumt',
+]);
 const SKIP_AFTER_UNIT = new Set(['von', 'vom', 'voll']);
 // Abbreviations that end with a dot inside an item («3 Stk. Äpfel»): no sentence end.
 const ABBREVIATIONS = new Set(['stk', 'pck', 'fl', 'st', 'gr', 'ca', 'bzw', 'evtl', 'z', 'b', 'nr', 'pkg', 'el', 'tl', 'ltr', 'lt']);

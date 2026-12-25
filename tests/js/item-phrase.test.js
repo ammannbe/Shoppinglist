@@ -121,6 +121,8 @@ describe('parseItemPhrase', () => {
         expect(parseItemPhrase('es Päckli Anke', UNITS)).toEqual(item('Anke', 1, 'Pck.'));
         expect(parseItemPhrase('mir händ no drü Eier', UNITS)).toEqual(item('Eier', 3));
         expect(parseItemPhrase('Zwei Tube Mayonnaise', UNITS)).toEqual(item('Mayonnaise', 2, 'Tube'));
+        expect(parseItemPhrase('zwei Gipfeli gegessen', UNITS)).toEqual(item('Gipfeli', 2));
+        expect(parseItemPhrase('es Kilo Rüebli kauft', UNITS)).toEqual(item('Rüebli', 1, 'kg'));
     });
 
     it('puts vague amounts into the note', () => {
