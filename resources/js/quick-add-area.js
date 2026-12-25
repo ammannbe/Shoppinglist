@@ -1,5 +1,6 @@
 import { dismissCheckoffHints } from './checkoff-hint.js';
-import { mergedAmount, parseItemInput, sameName } from './helpers.js';
+import { mergedAmount, sameName } from './helpers.js';
+import { parseItems } from './item-phrase.js';
 import {
     CONFIRM_DELAY, closesOnBlur, defaultTarget, LIST_TARGET_KEY, PLACE_TARGET_KEY, refocus, revealAndFocus, watchViewport,
 } from './quick-add.js';
@@ -20,13 +21,22 @@ import {
  * @param {() => string|null} options.fixed the list/place shown alone (no choice), null in «Alle …»
  * @param {(listId: string) => object[]} options.itemsOf items of a list
  * @param {() => string[]} options.units known units
+ * @param {() => string[]} [options.products] product names (an enumeration keeps «Salz und Pfeffer» together)
  * @param {(listId: string, parsed: object) => Promise<unknown>} options.add new item on a list
  * @param {(id: string, patch: object) => Promise<unknown>} options.update
  * @param {Storage} [options.storage]
  * @param {Window} [options.win]
  */
+/** The fields of a new item (the note only when there is one, e.g. «ein paar»). */
+function fieldsOf(parsed) {
+    const fields = { name: parsed.name, amount: parsed.amount ?? null, unit: parsed.unit ?? null };
+    if (parsed.note) fields.note = parsed.note;
+
+    return fields;
+}
+
 export function quickAdd({
-    kind = 'lists', shown, targets, fixed, itemsOf, units, add, update, storage = globalThis.localStorage, win = globalThis.window,
+    kind = 'lists', shown, targets, fixed, itemsOf, units, products = () => [], add, update, storage = globalThis.localStorage, win = globalThis.window,
 }) {
     const key = kind === 'pantry' ? PLACE_TARGET_KEY : LIST_TARGET_KEY;
     let stopViewport = null;
@@ -40,6 +50,9 @@ export function quickAdd({
         targetId: null,
         // Same product open on the target list: { listId, existing, parsed, merged }.
         duplicate: null,
+        // Several items typed or dictated at once («Eier, Milch und zwei Packungen Pasta»): a preview before adding,
+        // { listId, rows: [{ key, parsed, existing, merged, selected }] } (item-phrase.js parseItems).
+        batch: null,
         // «Milch zu «Wocheneinkauf» hinzugefügt» (aria-live), cleared after CONFIRM_DELAY.
         confirmation: '',
         // Keyboard inset (px) and visible height while open (quick-add.js watchViewport).
@@ -83,6 +96,7 @@ export function quickAdd({
                 items: offered.flatMap((target) => itemsOf(target.id)),
             });
             this.duplicate = null;
+            this.batch = null;
             this.composing = true;
             revealAndFocus(this.$refs.composer, this.field());
             // The «Erledigt» hint of the lists would sit on top of the composer (the change stays); after the focus (iOS).
@@ -100,6 +114,7 @@ export function quickAdd({
             this.composing = false;
             this.text = '';
             this.duplicate = null;
+            this.batch = null;
             this.inset = 0;
             this.room = null;
             stopViewport?.();
@@ -116,7 +131,7 @@ export function quickAdd({
                 if (!this.composing) return;
                 const composer = this.$refs.composer;
                 const active = composer?.ownerDocument?.activeElement ?? null;
-                if (closesOnBlur({ text: this.text, insideComposer: Boolean(active && composer.contains(active)), pending: Boolean(this.duplicate) })) {
+                if (closesOnBlur({ text: this.text, insideComposer: Boolean(active && composer.contains(active)), pending: Boolean(this.duplicate || this.batch) })) {
                     this.close();
                 }
             }, 0);
@@ -125,6 +140,7 @@ export function quickAdd({
         chooseTarget(id) {
             this.targetId = id;
             this.duplicate = null;
+            if (this.batch) this.batch = this.batchFor(id, this.batch.rows.map((row) => row.parsed));
             this.keepFocus();
         },
 
@@ -134,14 +150,23 @@ export function quickAdd({
             else focus();
         },
 
-        /** Adds the typed item to the target; the same product open there asks first (merge or add anyway). */
+        /**
+         * Adds the typed item to the target; the same product open there asks first (merge or add anyway). Several
+         * items at once (an enumeration, number words: item-phrase.js) show a preview first (`batch`).
+         */
         async submit() {
             const target = this.target;
-            const parsed = parseItemInput(this.text, units());
-            if (!target || !parsed.name) return;
+            const entries = parseItems(this.text, units(), { known: products() });
+            if (!target || !entries.length) return;
             // Clear before awaiting, the next entry may already be typed.
             this.text = '';
             this.keepFocus();
+            if (entries.length > 1) {
+                this.duplicate = null;
+                this.batch = this.batchFor(target.id, entries);
+                return;
+            }
+            const parsed = fieldsOf(entries[0]);
             const existing = itemsOf(target.id).find((item) => !item.done && sameName(item.name, parsed.name));
             if (existing) {
                 this.duplicate = { listId: target.id, existing, parsed, merged: mergedAmount(existing, parsed) };
@@ -149,6 +174,50 @@ export function quickAdd({
             }
             this.duplicate = null;
             await this.insert(target, parsed);
+        },
+
+        /** Preview rows of several items for a list: open items of the name are merged when the units allow it. */
+        batchFor(listId, entries) {
+            const open = itemsOf(listId).filter((item) => !item.done);
+
+            return {
+                listId,
+                rows: entries.map((parsed, index) => {
+                    const existing = open.find((item) => sameName(item.name, parsed.name)) ?? null;
+
+                    return { key: `${index}:${parsed.name}`, parsed, existing, merged: existing ? mergedAmount(existing, parsed) : null, selected: true };
+                }),
+            };
+        },
+        get batchSelected() {
+            return this.batch ? this.batch.rows.filter((row) => row.selected).length : 0;
+        },
+        toggleBatchRow(key) {
+            const row = this.batch?.rows.find((each) => each.key === key);
+            if (row) row.selected = !row.selected;
+            this.keepFocus();
+        },
+        cancelBatch() {
+            this.batch = null;
+            this.keepFocus();
+        },
+        /** Adds the ticked rows of the preview: merged into the open item of the name, else a new item. */
+        async addBatch() {
+            const batch = this.batch;
+            const target = targets().find((each) => each.id === batch?.listId);
+            if (!batch || !target) return;
+            this.batch = null;
+            const rows = batch.rows.filter((row) => row.selected);
+            for (const row of rows) {
+                if (row.existing && row.merged !== null) await update(row.existing.id, { amount: row.merged, unit: row.existing.unit ?? row.parsed.unit });
+                else await add(target.id, fieldsOf(row.parsed));
+            }
+            if (rows.length) {
+                storage?.setItem(key, target.id);
+                const message = kind === 'pantry' ? ':count items added to “:place”' : ':count items added to “:list”';
+                this.confirm(this.$t(message, { count: rows.length, list: target.name, place: target.name }));
+            }
+            this.keepFocus();
         },
 
         async insert(target, parsed) {

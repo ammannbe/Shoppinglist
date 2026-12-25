@@ -14,9 +14,12 @@
     (id shown alone or null), `add` (with `listId` and `parsed`). Slots: `store` (before the field, the shop picker of
     the lists), `actions` (after it, the camera of the Vorrat). Every control of the row is `--control-height` (44 px).
     A section's «+» in «Alle …» opens it for its list: window event `quick-add` { kind, listId }.
+    Several items at once («Eier, Milch und zwei Packungen Pasta», number words, phone dictation: item-phrase.js) show a
+    preview (`batch`): one row per item with a checkbox, «→ 4 Pck.» for an open item of the name, «Abbrechen» and
+    «n hinzufügen».
 --}}
 <div x-data="quickAdd({ kind: '{{ $kind }}', shown: () => {{ $shown }}, targets: () => {{ $targets }}, fixed: () => {{ $fixed }},
-        itemsOf: (id) => itemsOf(id), units: () => unitNames, add: (listId, parsed) => {{ $add }}, update: (id, patch) => patchItem(id, patch) })"
+        itemsOf: (id) => itemsOf(id), units: () => unitNames, products: () => $store.data.products.map((product) => product.name), add: (listId, parsed) => {{ $add }}, update: (id, patch) => patchItem(id, patch) })"
     @quick-add.window="$event.detail.kind === kind && start($event.detail.listId ?? null)">
 
     <button type="button" x-show="fabVisible && !keyboardOpen" x-transition.opacity data-quick-add-fab class="fab"
@@ -68,6 +71,37 @@
                         @click="mergeDuplicate((value) => amount(value))"
                         x-text="$t('Increase to :amount', { amount: amount({ amount: duplicate.merged, unit: duplicate.existing.unit ?? duplicate.parsed.unit }) })"></button>
                     <button type="button" class="min-h-11 font-medium underline" @pointerdown.prevent @mousedown.prevent @click="addDuplicate()" x-text="$t('Add anyway')"></button>
+                </div>
+            </template>
+
+            {{-- Several items at once: preview with a checkbox per row, then «n hinzufügen» (the buttons keep the focus) --}}
+            <template x-if="batch">
+                <div class="mt-2 rounded-lg border border-stone-200 bg-white" data-quick-batch>
+                    <p class="px-3 pt-2 text-sm font-medium text-stone-600" x-text="$t(':count items recognised', { count: batch.rows.length })"></p>
+                    <ul class="max-h-[min(40vh,calc(var(--composer-room,100vh)-12rem))] overflow-y-auto py-1">
+                        <template x-for="row in batch.rows" :key="row.key">
+                            <li>
+                                <button type="button" role="checkbox" :aria-checked="row.selected" class="flex min-h-11 w-full items-center gap-3 px-3 text-left"
+                                    @pointerdown.prevent @mousedown.prevent @click="toggleBatchRow(row.key)" data-quick-batch-row>
+                                    <span class="flex size-5 shrink-0 items-center justify-center rounded border" :class="row.selected ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-400'" aria-hidden="true">
+                                        <svg x-show="row.selected" viewBox="0 0 20 20" class="size-4" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 10l3.5 3.5L15 7"/></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1 truncate">
+                                        <span x-show="amount(row.parsed)" class="text-stone-500" x-text="amount(row.parsed)"></span>
+                                        <span x-text="row.parsed.name"></span>
+                                        <span x-show="row.parsed.note" class="text-stone-500" x-text="row.parsed.note ? `(${row.parsed.note})` : ''"></span>
+                                    </span>
+                                    <span x-show="row.existing" class="shrink-0 text-xs text-stone-500"
+                                        x-text="row.existing ? (row.merged !== null ? $t('→ :amount', { amount: amount({ amount: row.merged, unit: row.existing.unit ?? row.parsed.unit }) }) : $t('already there')) : ''"></span>
+                                </button>
+                            </li>
+                        </template>
+                    </ul>
+                    <div class="dialog-footer border-t border-stone-200 p-2">
+                        <button type="button" class="button-secondary" @pointerdown.prevent @mousedown.prevent @click="cancelBatch()" x-text="$t('Cancel')"></button>
+                        <button type="button" class="button" :disabled="!batchSelected" @pointerdown.prevent @mousedown.prevent @click="addBatch()" data-quick-batch-add
+                            x-text="$t('Add :count', { count: batchSelected })"></button>
+                    </div>
                 </div>
             </template>
 

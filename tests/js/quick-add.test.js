@@ -207,6 +207,56 @@ describe('quickAdd component', () => {
         expect(added[0][0]).toBe('l1');
     });
 
+    it('shows several items as a preview and adds the ticked ones, merging open items', async () => {
+        const { component, added, updated, dialog } = make();
+        component.start('l2');
+        component.text = 'drei Schrauben, zwei Kilo Nägel und ein paar Dübel';
+        await component.submit();
+        expect(added).toEqual([]);
+        expect(component.text).toBe('');
+        expect(component.batch.rows.map((row) => [row.parsed.name, row.parsed.amount, row.parsed.unit, row.parsed.note, Boolean(row.existing)])).toEqual([
+            ['Schrauben', 3, null, null, true],
+            ['Nägel', 2, 'kg', null, false],
+            ['Dübel', null, null, 'ein paar', false],
+        ]);
+        // Schrauben (1 kg) and 3 pieces do not merge: added as a new item.
+        expect(component.batch.rows[0].merged).toBeNull();
+        // A blur while the preview waits does not close.
+        component.focusLeft();
+        vi.runAllTimers();
+        expect(dialog.open).toBe(true);
+        component.toggleBatchRow(component.batch.rows[2].key);
+        expect(component.batchSelected).toBe(2);
+        await component.addBatch();
+        expect(added).toEqual([['l2', { name: 'Schrauben', amount: 3, unit: null }], ['l2', { name: 'Nägel', amount: 2, unit: 'kg' }]]);
+        expect(updated).toEqual([]);
+        expect(component.batch).toBeNull();
+        expect(component.confirmation).toBe('2 items added to “Baumarkt”');
+    });
+
+    it('merges a previewed item into the open one when the units fit and keeps the note of vague amounts', async () => {
+        const { component, added, updated } = make();
+        component.start('l2');
+        component.text = 'ein halbes Kilo Schrauben, ein paar Dübel';
+        await component.submit();
+        expect(component.batch.rows[0].merged).toBe(1.5);
+        await component.addBatch();
+        expect(updated).toEqual([[items[0].id, { amount: 1.5, unit: 'kg' }]]);
+        expect(added).toEqual([['l2', { name: 'Dübel', amount: null, unit: null, note: 'ein paar' }]]);
+    });
+
+    it('cancelling the preview adds nothing; one item in words is added at once', async () => {
+        const { component, added } = make();
+        component.start('l1');
+        component.text = 'Milch und Brot';
+        await component.submit();
+        component.cancelBatch();
+        expect(component.batch).toBeNull();
+        component.text = 'zwei Liter Milch';
+        await component.submit();
+        expect(added).toEqual([['l1', { name: 'Milch', amount: 2, unit: 'l' }]]);
+    });
+
     it('a section opens it for its list', () => {
         const { component } = make();
         component.start('l1');
