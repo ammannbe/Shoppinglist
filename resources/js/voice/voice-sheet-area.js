@@ -5,10 +5,18 @@ import { closeDialogThen } from '../layers.js';
 import { offlineTips } from '../offline-tip.js';
 import { pantryLists, shoppingLists } from '../pantry.js';
 import { applyInventory } from '../scanner/inventory.js';
+import { parseItems } from '../item-phrase.js';
+import { mergedAmount } from '../helpers.js';
+import { ALL_PLACES } from '../scanner/inventory.js';
+import { itemRefs, similarName } from './match.js';
+import {
+    entryKey, localOperations, pantryRows, pantrySummary, pantryWrites, previewContext, scopeItems,
+} from './pantry-diff.js';
 import { contextNames, mergeEntries, previewRows, previewSummary, previewWrites } from './preview.js';
 import { createRecognizer, extensionOf, micTexts, micUnavailable, segmentAdapter } from './recognizer.js';
 import {
-    addSentence, newVoiceSession, parseVoiceSession, removeSentence, sessionHasContent, setRowChoice, setRowEdit, VOICE_HOLD_KEY, VOICE_KEY,
+    addOperations, addSentence, newVoiceSession, parseVoiceSession, removeSentence, sessionHasContent, setRowChoice, setRowEdit, uninterpreted,
+    VOICE_HOLD_KEY, VOICE_KEY,
 } from './session.js';
 
 // Voice input sheet (<x-voice-sheet>, once in app.blade.php, the pattern of <x-scan-dialog>): opened by the microphone
@@ -24,6 +32,12 @@ import {
 
 export const UNDO_DELAY = 8000;
 const OWNER_KEY = 'shoppinglist.owner';
+/** Last place used for new items in the Vorrat (shared with the photos and the scan). */
+const PLACE_KEY = 'shoppinglist.pantry-place';
+/** Mode of the Vorrat's voice input last used (device only). */
+export const VOICE_MODE_KEY = 'shoppinglist.voice-mode';
+/** Max. characters of new sentences per interpretation (the server's limit). */
+export const MAX_INTERPRET_CHARS = 1000;
 
 const defaultApi = createApi();
 
@@ -37,14 +51,23 @@ const defaultApi = createApi();
  * @param {(id: string, patch: object) => Promise<void>} options.patch
  * @param {(id: string) => Promise<object|null>} options.getItem
  * @param {(ids: string[]) => Promise<void>} options.remove
+ * @param {(name: string) => string|null} [options.categoryOf] category of a product name (Vorrat scope)
+ * @param {(key: string) => string} [options.categoryLabel]
  */
+/** The places of a scope. */
+function scopePlaces(places, scope) {
+    return scope && scope !== ALL_PLACES ? places.filter((place) => place.id === scope) : places;
+}
+
 export function voiceSheet({
-    itemsOf, units, lists, products = () => [], insert, patch, getItem, remove,
+    itemsOf, units, lists, products = () => [], insert, patch, getItem, remove, categoryOf = () => null, categoryLabel = (key) => key,
     api = defaultApi, adapter = () => segmentAdapter(), storage = globalThis.localStorage, nav = globalThis.navigator, doc = globalThis.document,
 }) {
     // Not reactive: the recognizer holds the MediaStream, the wake lock is a sentinel.
     let recognizer = null;
     let lock = null;
+    // The interpretation running now (one at a time; new sentences wait for the next one).
+    let interpreting = null;
     const owner = () => storage?.getItem(OWNER_KEY) || null;
 
     return {
@@ -66,6 +89,10 @@ export function voiceSheet({
         // aria-live: one short summary per sentence.
         announcement: '',
         editing: null,
+        // Vorrat: an interpretation runs; the AI was not reachable (local reading used).
+        thinking: false,
+        notice: '',
+        removalConfirmed: false,
 
         init() {
             this.watchOfflineTip?.();
@@ -82,6 +109,38 @@ export function voiceSheet({
         get target() {
             return lists().find((list) => list.id === this.session?.target) ?? null;
         },
+        get places() {
+            return pantryLists(lists());
+        },
+        get modes() {
+            return [
+                { value: 'add', label: this.$t('Store') },
+                { value: 'use', label: this.$t('Use up') },
+                { value: 'inventory', label: this.$t('Inventory') },
+            ];
+        },
+        /** Items of the Vorrat's scope (one place or «Alle Orte»). */
+        get scopeItems() {
+            return this.session ? scopeItems({ items: this.places.flatMap((place) => itemsOf(place.id)), places: this.places, scope: this.session.scope }) : [];
+        },
+        /** Categories of the open items in the scope (for «nicht Genanntes» of one category). */
+        get categories() {
+            const keys = [...new Set(this.scopeItems.filter((item) => !item.done).map((item) => categoryOf(item.name)).filter(Boolean))];
+
+            return keys.map((key) => ({ value: key, label: categoryLabel(key) }));
+        },
+        get pantryView() {
+            if (!this.pantry || !this.session) return { rows: [], missing: [], placeId: null };
+
+            return pantryRows({
+                entries: this.session.entries, items: this.places.flatMap((place) => itemsOf(place.id)), places: this.places,
+                scope: this.session.scope, target: this.session.target, mode: this.session.mode, removal: this.session.removal,
+                category: this.session.category, categoryOf, choices: this.session.choices, edits: this.session.edits, known: products(),
+            });
+        },
+        get missing() {
+            return this.pantryView.missing;
+        },
         get pantry() {
             return this.session?.kind === 'pantry';
         },
@@ -95,6 +154,7 @@ export function voiceSheet({
             return this.reason ? micTexts(this.reason, detectPlatform()) : null;
         },
         get rows() {
+            if (this.pantry) return this.pantryView.rows;
             if (!this.session || !this.target) return [];
             const entries = mergeEntries(this.session.sentences, units(), products());
 
@@ -103,7 +163,14 @@ export function voiceSheet({
             });
         },
         get summary() {
-            return previewSummary(this.rows);
+            return this.pantry ? pantrySummary(this.rows, this.missing) : previewSummary(this.rows);
+        },
+        /** «Übernehmen» waits for the confirmation of the not mentioned ones and for a place of new items. */
+        get applyBlocked() {
+            if (!this.summary.total || this.busy) return true;
+            if (this.pantry && this.summary.missing && !this.removalConfirmed) return true;
+
+            return Boolean(this.pantry && this.summary.needsPlace);
         },
         /** The second line of «Übernehmen»: «2 neu · 1 geändert · 0 entfallen». */
         get applyCounts() {
@@ -124,14 +191,30 @@ export function voiceSheet({
 
         // ---- opening, closing, the session
 
-        /** Window event `voice-open` { kind, listId }: the session of that list/place, else a new one. */
-        openSheet({ kind = 'lists', listId = null } = {}) {
+        /**
+         * Window event `voice-open` { kind, listId, mode }: the session of that list (place, or «Alle Orte» for the
+         * Vorrat without `listId`) if there is one, else a new one. The Vorrat: scope = the place (or all), new items
+         * go there (in «Alle Orte» the last used place), the mode is the given one or the last used.
+         */
+        openSheet({ kind = 'lists', listId = null, mode = null } = {}) {
             if (!this.voice) return;
             const stored = parseVoiceSession(storage?.getItem(VOICE_KEY) ?? null, owner());
-            const target = listId ?? stored?.target ?? null;
-            this.session = stored && stored.kind === kind && stored.target === target
-                ? stored
-                : newVoiceSession({ owner: owner(), kind, target: target ?? this.targetsFor(kind)[0]?.id ?? null });
+            if (kind === 'pantry') {
+                const scope = listId ?? ALL_PLACES;
+                const remembered = storage?.getItem(PLACE_KEY);
+                const target = listId ?? (this.places.some((place) => place.id === remembered) ? remembered : this.places[0]?.id ?? null);
+                const wanted = mode ?? stored?.mode ?? storage?.getItem(VOICE_MODE_KEY) ?? 'add';
+                this.session = stored && stored.kind === 'pantry' && stored.scope === scope && (!mode || stored.mode === mode)
+                    ? stored
+                    : newVoiceSession({ owner: owner(), kind, target, scope, mode: wanted });
+            } else {
+                const target = listId ?? stored?.target ?? null;
+                this.session = stored && stored.kind === kind && stored.target === target
+                    ? stored
+                    : newVoiceSession({ owner: owner(), kind, target: target ?? this.targetsFor(kind)[0]?.id ?? null });
+            }
+            this.removalConfirmed = false;
+            this.notice = '';
             this.save();
             this.error = '';
             this.reason = null;
@@ -154,7 +237,36 @@ export function voiceSheet({
             }
         },
         chooseTarget(id) {
-            this.save({ ...this.session, target: id, choices: {}, edits: {} });
+            this.save({ ...this.session, target: id, choices: this.pantry ? this.session.choices : {}, edits: this.pantry ? this.session.edits : {} });
+            if (this.pantry) storage?.setItem(PLACE_KEY, id);
+        },
+        /** Vorrat: Einräumen | Aufbrauchen | Inventur; the said sentences are read again in the new mode. */
+        setMode(mode) {
+            if (!this.session || this.session.mode === mode) return;
+            storage?.setItem(VOICE_MODE_KEY, mode);
+            this.save({ ...this.session, mode, removal: mode === 'inventory' ? this.session.removal : false, entries: [], interpreted: [], choices: {}, edits: {} });
+            this.removalConfirmed = false;
+            this.interpretPending();
+        },
+        /** Vorrat: the scope (a place or «Alle Orte»); the sentences are read again against its items. */
+        setScope(scope) {
+            if (!this.session) return;
+            const target = scope !== ALL_PLACES ? scope : this.session.target;
+            this.save({ ...this.session, scope, target, category: null, entries: [], interpreted: [], choices: {}, edits: {} });
+            this.removalConfirmed = false;
+            this.interpretPending();
+        },
+        setCategory(category) {
+            this.save({ ...this.session, category: category || null });
+            this.removalConfirmed = false;
+        },
+        /** «Nicht Genanntes als aufgebraucht vorschlagen» (Inventur only, default off, its own confirmation). */
+        setRemoval(on) {
+            this.save({ ...this.session, removal: Boolean(on) });
+            this.removalConfirmed = false;
+        },
+        chooseItem(key, itemId) {
+            this.save({ ...this.session, choices: { ...this.session.choices, [key]: { ...this.session.choices[key], item: itemId, selected: true } } });
         },
         /** ✕, back, Esc: stops recording, the session stays for the next time. */
         close() {
@@ -295,6 +407,7 @@ export function voiceSheet({
             }
         },
         keywords() {
+            if (this.pantry) return contextNames({ items: this.scopeItems, lists: this.places, units: [] });
             const target = this.target;
 
             return contextNames({ items: target ? itemsOf(target.id) : [], lists: this.targets, units: [] });
@@ -303,7 +416,8 @@ export function voiceSheet({
             if (status === 'final') {
                 this.pending = this.pending.filter((entry) => entry.id !== id);
                 this.save(addSentence(this.session, { id, text }));
-                this.announce(id);
+                if (this.pantry) this.interpretPending();
+                else this.announce(id);
             } else if (status === 'pending') {
                 this.pending = [...this.pending, { id, status, text: '' }];
             } else {
@@ -318,7 +432,92 @@ export function voiceSheet({
             this.announcement = rows.map((row) => `${row.name}: ${this.changeLabel(row)}`).join(', ');
         },
         changeLabel(row) {
-            return this.$t({ new: 'new', more: 'more', reopen: 'back again', gone: 'removed', same: 'unchanged', less: 'less', set: 'set' }[row.change] ?? row.change);
+            return this.$t({ new: 'new', more: 'more', reopen: 'back again', gone: 'removed', same: 'unchanged', less: 'less', set: 'set', choose: 'which one?' }[row.change] ?? row.change);
+        },
+
+        // ---- Vorrat: interpreting the sentences (AI, else the local parser)
+
+        /**
+         * Batching: one request at a time; sentences said meanwhile wait and go together with the next one (at most
+         * MAX_INTERPRET_CHARS). The AI gets the scope's items as short refs, the places, the units and the current
+         * preview (so a correction or a name said twice is merged); offline, without opt-in or when it fails the
+         * local parser reads them (notice once).
+         */
+        interpretPending() {
+            if (!this.pantry || !this.session) return interpreting;
+            if (interpreting) {
+                interpreting.again = true;
+
+                return interpreting.promise;
+            }
+            const run = { again: false, promise: null };
+            interpreting = run;
+            run.promise = (async () => {
+                try {
+                    do {
+                        run.again = false;
+                        const batch = this.nextBatch();
+                        if (batch.length) await this.interpretBatch(batch);
+                    } while (run.again || this.nextBatch().length);
+                } finally {
+                    interpreting = null;
+                    this.thinking = false;
+                }
+            })();
+
+            return run.promise;
+        },
+        nextBatch() {
+            const batch = [];
+            let length = 0;
+            for (const sentence of uninterpreted(this.session)) {
+                if (batch.length && length + sentence.text.length + 1 > MAX_INTERPRET_CHARS) break;
+                batch.push(sentence);
+                length += sentence.text.length + 1;
+            }
+
+            return batch;
+        },
+        async interpretBatch(batch) {
+            const session = this.session;
+            const items = this.scopeItems;
+            const { refs, refMap } = itemRefs(items);
+            const refOf = (id) => refs[items.findIndex((item) => item.id === id)]?.ref ?? null;
+            const ids = batch.map((sentence) => sentence.id);
+            let operations = null;
+            if (this.$store?.sync?.online && this.voice?.enabled) {
+                this.thinking = true;
+                try {
+                    const answer = await api.post('/voice/interpret', {
+                        mode: session.mode,
+                        sentences: batch.map((sentence) => sentence.text.slice(0, MAX_INTERPRET_CHARS)),
+                        items: refs.slice(0, 300),
+                        preview: previewContext(session.entries, refOf),
+                        places: scopePlaces(this.places, session.scope).map((place) => place.name.slice(0, 120)),
+                        units: units().slice(0, 60).map((unit) => String(unit).slice(0, 30)),
+                    });
+                    operations = (answer?.operations ?? []).map((op) => ({ ...op, itemId: op.ref && refMap.has(op.ref) ? refMap.get(op.ref).id : null }));
+                    this.notice = '';
+                } catch (error) {
+                    const status = error instanceof HttpError ? error.status : null;
+                    this.notice = status === 429
+                        ? (error.body?.message ?? this.$t('Too many requests. Please try again later.'))
+                        : this.$t('The AI could not read this, the simple reading was used. Please check the preview.');
+                }
+            }
+            operations ??= localOperations(batch.flatMap((sentence) => parseItems(sentence.text, units(), { known: products(), capitalize: true })), session.mode);
+            // The session may have changed meanwhile (mode, scope, discard): then these operations are stale.
+            if (this.session !== session && (this.session?.mode !== session.mode || this.session?.scope !== session.scope)) return;
+            this.save(addOperations(this.session, operations, ids, {
+                same: (a, b) => similarName(a, b),
+                merge: (entry, next) => mergedAmount(entry, next),
+                keyOf: (name, itemId) => entryKey(name, itemId),
+            }));
+            this.announcePantry(ids);
+        },
+        announcePantry(ids) {
+            const rows = this.rows.filter((row) => row.from?.some((id) => ids.includes(id)));
+            this.announcement = rows.map((row) => `${row.name}: ${this.changeLabel(row)}`).join(', ');
         },
 
         // ---- typed fallback, rows
@@ -330,14 +529,15 @@ export function voiceSheet({
             const id = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
             this.save(addSentence(this.session, { id, text: said, source: 'typed' }));
             this.typed = '';
-            this.announce(id);
+            if (this.pantry) this.interpretPending();
+            else this.announce(id);
         },
         removeSentence(id) {
             this.save(removeSentence(this.session, id));
         },
         toggleRow(key) {
-            const row = this.rows.find((each) => each.key === key);
-            if (row && row.change !== 'same') this.save(setRowChoice(this.session, key, !row.selected));
+            const row = [...this.rows, ...this.missing].find((each) => each.key === key);
+            if (row && !['same', 'choose'].includes(row.change)) this.save(setRowChoice(this.session, key, !row.selected));
         },
         editRow(key) {
             const row = this.rows.find((each) => each.key === key);
@@ -356,10 +556,13 @@ export function voiceSheet({
         /** «Übernehmen»: every ticked row at once (all or nothing), then ONE undo toast that also brings the session back. */
         async apply() {
             const session = this.session;
-            const target = this.target;
+            const target = this.pantry ? (this.target ?? this.places[0] ?? null) : this.target;
             if (!session || !target || this.busy) return;
             this.stopListening('apply');
-            const writes = previewWrites(this.rows, target.id);
+            // Sentences still being read belong to the preview the user confirms.
+            await interpreting?.promise;
+            if (this.applyBlocked) return;
+            const writes = this.pantry ? pantryWrites(this.rows, this.missing, { confirmed: this.removalConfirmed }) : previewWrites(this.rows, target.id);
             if (!writes.updates.length && !writes.adds.length) return;
             this.busy = true;
             this.error = '';
@@ -378,7 +581,9 @@ export function voiceSheet({
             this.busy = false;
             const count = writes.updates.length + writes.adds.length;
             this.save(null);
-            const message = this.$t(':count changes in “:list”', { count, list: target.name });
+            const message = session.kind === 'pantry' && session.scope === ALL_PLACES
+                ? this.$t(':count changes in the pantry', { count })
+                : this.$t(':count changes in “:list”', { count, list: target.name });
             closeDialogThen(this.$refs.dialog, () => {
                 Alpine.store('undo').schedule([], message, async () => {}, async () => {
                     await applied.undo();

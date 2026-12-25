@@ -11,7 +11,8 @@
         "test:e2e:pantry": "node tests/e2e/barcode-pantry.mjs",
         "test:e2e:shopping": "node tests/e2e/barcode-shopping.mjs",
         "test:e2e:inventory": "node tests/e2e/barcode-inventory.mjs",
-        "test:e2e:lookup": "node tests/e2e/barcode-lookup.mjs"
+        "test:e2e:lookup": "node tests/e2e/barcode-lookup.mjs",
+        "test:e2e:voice": "node tests/e2e/voice-sheet.mjs"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",

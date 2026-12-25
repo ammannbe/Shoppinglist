@@ -1,0 +1,57 @@
+{
+  "name": "add-swiss-german",
+  "mode": "add",
+  "local": false,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Butter",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Karotten",
+      "amount": 500,
+      "unit": "g"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Mir händ no zwöi Päckli Anke kauft und es Kilo Rüebli."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": "i1",
+      "name": "Butter",
+      "amount": 2,
+      "unit": "Pck.",
+      "used_up": false,
+      "note": null
+    },
+    {
+      "op": "add",
+      "ref": "i2",
+      "name": "Karotten",
+      "amount": 1,
+      "unit": "kg",
+      "used_up": false,
+      "note": null
+    }
+  ],
+  "changes": [
+    [
+      "Butter",
+      "more",
+      3,
+      "Pck."
+    ],
+    [
+      "Karotten",
+      "more",
+      1500,
+      "g"
+    ]
+  ]
+}

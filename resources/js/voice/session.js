@@ -16,6 +16,8 @@ export const KINDS = ['lists', 'pantry'];
 export const MODES = ['add', 'use', 'inventory'];
 
 const text = (value, max = 255) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+const OPS = ['set', 'add', 'consume'];
+const MAX_ENTRIES = 300;
 
 /** A new, empty session for a list (kind `lists`) or a place (`pantry`; `target` 'all' = «Alle Orte»). */
 export function newVoiceSession({ owner = null, kind = 'lists', target = null, mode = 'add', scope = null, now = Date.now() } = {}) {
@@ -26,7 +28,13 @@ export function newVoiceSession({ owner = null, kind = 'lists', target = null, m
         target: target || null,
         mode: MODES.includes(mode) ? mode : 'add',
         scope: scope || null,
+        // Vorrat (package 3): the place of new items in «Alle Orte», a category scope, «nicht Genanntes entfernen».
+        category: null,
+        removal: false,
         sentences: [],
+        // Operations accumulated per product (`addOperations`) and the sentences they came from.
+        entries: [],
+        interpreted: [],
         choices: {},
         edits: {},
         started_at: now,
@@ -49,7 +57,11 @@ export function parseVoiceSession(json, owner = null) {
         .slice(-MAX_SENTENCES);
     const choices = {};
     for (const [key, choice] of Object.entries(value.choices && typeof value.choices === 'object' ? value.choices : {})) {
-        if (choice && typeof choice === 'object' && typeof choice.selected === 'boolean') choices[text(key, 300)] = { selected: choice.selected };
+        if (!choice || typeof choice !== 'object') continue;
+        const clean = {};
+        if (typeof choice.selected === 'boolean') clean.selected = choice.selected;
+        if (text(choice.item, 64)) clean.item = text(choice.item, 64);
+        if (Object.keys(clean).length) choices[text(key, 300)] = clean;
     }
     const edits = {};
     for (const [key, edit] of Object.entries(value.edits && typeof value.edits === 'object' ? value.edits : {})) {
@@ -58,9 +70,20 @@ export function parseVoiceSession(json, owner = null) {
         edits[text(key, 300)] = { name: text(edit.name), amount: edit.amount === null || edit.amount === '' || !(amount > 0) ? null : amount, unit: text(edit.unit, 50) || null };
     }
 
+    const ids = new Set(sentences.map((entry) => entry.id));
+    const entries = (Array.isArray(value.entries) ? value.entries : [])
+        .map(cleanEntry)
+        .filter(Boolean)
+        .map((entry) => ({ ...entry, from: entry.from.filter((id) => ids.has(id)) }))
+        .slice(0, MAX_ENTRIES);
+
     return {
         ...newVoiceSession({ owner, kind: value.kind, target: text(value.target, 64), mode: value.mode, scope: text(value.scope, 64), now: Number(value.started_at) || Date.now() }),
+        category: text(value.category, 64) || null,
+        removal: value.removal === true,
         sentences,
+        entries,
+        interpreted: (Array.isArray(value.interpreted) ? value.interpreted : []).filter((id) => ids.has(id)),
         choices,
         edits,
     };
@@ -75,12 +98,81 @@ export function addSentence(session, { id, text: said, source = 'voice' }) {
     return { ...session, sentences: [...sentences, { id, text: clean, source: source === 'typed' ? 'typed' : 'voice' }].slice(-MAX_SENTENCES) };
 }
 
+/** Without the sentence and what it said (entries only from it go, others forget it). */
 export function removeSentence(session, id) {
-    return { ...session, sentences: session.sentences.filter((entry) => entry.id !== id) };
+    const entries = (session.entries ?? [])
+        .map((entry) => ({ ...entry, from: entry.from.filter((each) => each !== id) }))
+        .filter((entry) => entry.from.length);
+
+    return { ...session, sentences: session.sentences.filter((entry) => entry.id !== id), entries, interpreted: (session.interpreted ?? []).filter((each) => each !== id) };
+}
+
+function cleanEntry(entry) {
+    if (!entry || typeof entry !== 'object' || !OPS.includes(entry.op) || !text(entry.name, 120) || !text(entry.key, 300)) return null;
+    const amount = Number(entry.amount);
+
+    return {
+        key: text(entry.key, 300),
+        name: text(entry.name, 120),
+        itemId: text(entry.itemId, 64) || null,
+        op: entry.op,
+        amount: entry.amount === null || entry.amount === undefined || !(amount >= 0) ? null : amount,
+        unit: text(entry.unit, 30) || null,
+        note: text(entry.note) || null,
+        used_up: entry.used_up === true,
+        from: (Array.isArray(entry.from) ? entry.from : []).filter((id) => typeof id === 'string'),
+    };
+}
+
+/** Sentences not interpreted yet (the next request of the batch). */
+export function uninterpreted(session) {
+    const done = new Set(session?.interpreted ?? []);
+
+    return (session?.sentences ?? []).filter((sentence) => !done.has(sentence.id));
+}
+
+/**
+ * The session with the operations of some sentences (`ids`), accumulated per product: an item (`itemId`, resolved by
+ * the caller from the AI's ref or the local match) or a name. `retract` withdraws the product's entry («nein, vier
+ * Eier» = retract + set 4). The same operation twice adds up (`add`, `consume` in a convertible unit), `set` and a
+ * different operation replace. The sentences count as interpreted.
+ *
+ * @param {object} session
+ * @param {object[]} operations { op, name, amount, unit, note, used_up, itemId }
+ * @param {string[]} ids the sentences these operations are for
+ * @param {(a: string, b: string) => boolean} same names of one product (match.js similarName)
+ * @param {(entry: object, next: object) => number|null} merge the added amounts in the entry's unit, null when they do not convert
+ */
+export function addOperations(session, operations, ids, { same = (a, b) => a === b, merge = () => null, keyOf = (name) => name } = {}) {
+    const entries = [...(session.entries ?? [])].map((entry) => ({ ...entry, from: [...entry.from] }));
+    const find = (op) => entries.findIndex((entry) => (op.itemId && entry.itemId === op.itemId) || (!op.itemId || !entry.itemId ? same(entry.name, op.name) : false));
+    for (const op of operations ?? []) {
+        const index = find(op);
+        if (op.op === 'retract') {
+            if (index >= 0) entries.splice(index, 1);
+            continue;
+        }
+        const next = cleanEntry({ ...op, key: keyOf(op.name, op.itemId ?? null), from: ids });
+        if (!next) continue;
+        if (index < 0) {
+            if (entries.length < MAX_ENTRIES) entries.push(next);
+            continue;
+        }
+        const entry = entries[index];
+        const from = [...new Set([...entry.from, ...ids])];
+        if (entry.op === next.op && ['add', 'consume'].includes(next.op) && !next.used_up && !entry.used_up && next.amount !== null && entry.amount !== null) {
+            const sum = merge(entry, next);
+            entries[index] = sum !== null ? { ...entry, amount: sum, from } : { ...next, key: entry.key, from };
+        } else {
+            entries[index] = { ...next, key: entry.key, itemId: next.itemId ?? entry.itemId, from };
+        }
+    }
+
+    return { ...session, entries, interpreted: [...new Set([...(session.interpreted ?? []), ...ids])] };
 }
 
 export function setRowChoice(session, key, selected) {
-    return { ...session, choices: { ...session.choices, [key]: { selected: Boolean(selected) } } };
+    return { ...session, choices: { ...session.choices, [key]: { ...session.choices[key], selected: Boolean(selected) } } };
 }
 
 export function setRowEdit(session, key, edit) {

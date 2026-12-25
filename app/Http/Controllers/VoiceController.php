@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Ai\AiException;
 use App\Ai\AiGateway;
+use App\Ai\Assistant;
 use App\Ai\AudioClip;
 use App\Ai\TranscriptionRequest;
 use App\Ai\VoiceInput;
@@ -76,6 +77,63 @@ class VoiceController extends Controller
             return response()->json(array_filter(['message' => __($e->getMessage()), 'reason' => $e->reason]) + $e->context, $e->status);
         } finally {
             $this->forget($file);
+        }
+    }
+
+    /** Longest text of the new sentences of one interpretation (characters). */
+    public const MAX_SENTENCE_CHARS = 1000;
+
+    /**
+     * New sentences of the Vorrat's voice input → operations on the items of the chosen scope (Assistant::voicePantry).
+     * The device sends only short refs (`i1` …), names, amounts and units of the scope's items, the names of its places
+     * and units and its current preview in short form: no ids, e-mails or households. Counted by `throttle:voice`
+     * (interpretations per day), metered as `voice.interpret`.
+     */
+    public function interpret(Request $request, Assistant $assistant): JsonResponse
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'mode' => ['required', 'in:add,use,inventory'],
+            'sentences' => ['required', 'array', 'min:1', 'max:30'],
+            'sentences.*' => ['required', 'string', 'max:'.self::MAX_SENTENCE_CHARS],
+            'items' => ['present', 'array', 'max:300'],
+            'items.*.ref' => ['required', 'string', 'regex:/^i[0-9]{1,4}$/', 'distinct'],
+            'items.*.name' => ['required', 'string', 'max:120'],
+            'items.*.amount' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'items.*.unit' => ['nullable', 'string', 'max:30'],
+            'preview' => ['sometimes', 'array', 'max:100'],
+            'preview.*.ref' => ['nullable', 'string', 'regex:/^i[0-9]{1,4}$/'],
+            'preview.*.name' => ['required', 'string', 'max:120'],
+            'preview.*.op' => ['required', 'in:'.implode(',', Assistant::VOICE_OPS)],
+            'preview.*.amount' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'preview.*.unit' => ['nullable', 'string', 'max:30'],
+            'places' => ['sometimes', 'array', 'max:30'],
+            'places.*' => ['string', 'max:120'],
+            'units' => ['sometimes', 'array', 'max:60'],
+            'units.*' => ['string', 'max:30'],
+        ]);
+        if (mb_strlen(implode("\n", $validated['sentences'])) > self::MAX_SENTENCE_CHARS) {
+            return response()->json(['message' => __('Too much text at once.'), 'errors' => ['sentences' => [__('Too much text at once.')]]], 422);
+        }
+        if (! VoiceInput::optedIn($user)) {
+            return response()->json(['message' => __('Turn on the voice input first.'), 'reason' => 'opt_in'], 403);
+        }
+        $clean = fn (array $rows, array $keys) => array_map(fn (array $row) => array_intersect_key($row + array_fill_keys($keys, null), array_flip($keys)), $rows);
+
+        try {
+            $operations = $assistant->for($user)->voicePantry(
+                array_values($validated['sentences']),
+                $clean($validated['items'], ['ref', 'name', 'amount', 'unit']),
+                $clean($validated['preview'] ?? [], ['ref', 'name', 'op', 'amount', 'unit']),
+                array_values($validated['places'] ?? []),
+                array_values($validated['units'] ?? []),
+                $validated['mode'],
+                Assistant::SWISS_GERMAN,
+            );
+
+            return response()->json(['operations' => $operations]);
+        } catch (AiException $e) {
+            return response()->json(array_filter(['message' => __($e->getMessage()), 'reason' => $e->reason]) + $e->context, $e->status);
         }
     }
 

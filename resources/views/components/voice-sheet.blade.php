@@ -8,18 +8,55 @@
     «Verwerfen» / «Übernehmen (n neu · m geändert · k entfallen)». Errors of the microphone like the camera's
     (`micTexts`). aria-live announces one short summary per sentence. Offline the microphone is greyed out with
     <x-offline-tip key="voice-mic">; a ready preview can still be applied (RxDB only).
+    Vorrat (package 3): the mode (Einräumen | Aufbrauchen | Inventur), the scope (a place or «Alle Orte», then «Neue
+    Einträge in»), the AI's reading («liest …»; a notice when the local reading was used), a row «welcher?» for a name
+    that fits several items, and in the Inventur the separate block «nicht Genanntes entfernen» (default off, an own
+    confirmation before «Übernehmen»).
 --}}
 <dialog x-data="voiceSheet({ itemsOf: (id) => itemsOf(id), units: () => unitNames, lists: () => lists,
         products: () => $store.data.products.map((product) => product.name),
         insert: (listId, fields) => insertItemInto(listId, fields), patch: (id, patch) => patchItem(id, patch),
-        getItem: (id) => findItem(id), remove: (ids) => removeItems(ids) })"
+        getItem: (id) => findItem(id), remove: (ids) => removeItems(ids), categoryOf: (name) => categoryOf(name), categoryLabel: (key) => categoryLabel(key) })"
     x-ref="dialog" class="dialog w-[min(32rem,calc(100vw-1rem))]" @close="closed()" @voice-open.window="openSheet($event.detail)"
     data-voice-sheet :data-phase="phase" aria-labelledby="voice-sheet-title">
     <div class="space-y-4">
         <x-dialog-header close="close()" id="voice-sheet-title" x-text="$t('Voice input')" />
 
-        {{-- Target: the list or place the changes go to --}}
-        <template x-if="session && targets.length > 1">
+        {{-- Vorrat: the mode (Einräumen | Aufbrauchen | Inventur), the scope and the place of new items in «Alle Orte» --}}
+        <template x-if="session && pantry">
+            <div class="space-y-3" data-voice-pantry>
+                <div class="grid grid-cols-3 overflow-hidden rounded-lg border border-stone-300" role="group" :aria-label="$t('Mode')">
+                    <template x-for="mode in modes" :key="mode.value">
+                        <button type="button" class="min-h-11 border-l border-stone-300 px-1.5 py-1 text-sm leading-tight first:border-l-0"
+                            :class="session.mode === mode.value ? 'bg-emerald-700 font-medium text-white' : 'bg-white text-stone-700 hover:bg-stone-50'"
+                            :aria-pressed="session.mode === mode.value" :data-voice-mode="mode.value" @click="setMode(mode.value)" x-text="mode.label"></button>
+                    </template>
+                </div>
+                <label class="flex items-center gap-2">
+                    <span class="w-24 shrink-0 text-sm text-stone-600" x-text="$t('Area')"></span>
+                    <select class="field h-11 min-w-0 flex-1" data-voice-scope @change="setScope($event.target.value)">
+                        <option value="all" :selected="session.scope === 'all'" x-text="$t('All places')"></option>
+                        <template x-for="place in places" :key="place.id">
+                            <option :value="place.id" :selected="place.id === session.scope" x-text="place.name"></option>
+                        </template>
+                    </select>
+                </label>
+                <template x-if="session.scope === 'all'">
+                    <label class="flex items-center gap-2">
+                        <span class="w-24 shrink-0 text-sm text-stone-600" x-text="$t('New items in')"></span>
+                        <select class="field h-11 min-w-0 flex-1" data-voice-target @change="chooseTarget($event.target.value)">
+                            <option value="" disabled :selected="!session.target" x-text="$t('Choose a place')"></option>
+                            <template x-for="place in places" :key="place.id">
+                                <option :value="place.id" :selected="place.id === session.target" x-text="place.name"></option>
+                            </template>
+                        </select>
+                    </label>
+                </template>
+            </div>
+        </template>
+
+        {{-- Target: the list the changes go to --}}
+        <template x-if="session && !pantry && targets.length > 1">
             <label class="flex items-center gap-2">
                 <span class="shrink-0 text-sm text-stone-600" x-text="pantry ? $t('Place') : $t('List')"></span>
                 <select class="field h-11 min-w-0 flex-1" data-voice-target @change="chooseTarget($event.target.value)">
@@ -29,7 +66,7 @@
                 </select>
             </label>
         </template>
-        <p x-show="session && targets.length <= 1 && target" class="text-sm font-medium text-stone-600" x-text="target ? $t('Add to :place', { place: target.name }) : ''"></p>
+        <p x-show="session && !pantry && targets.length <= 1 && target" class="text-sm font-medium text-stone-600" x-text="target ? $t('Add to :place', { place: target.name }) : ''"></p>
 
         {{-- First use: the opt-in with the privacy text (the provider comes from the server's configuration) --}}
         <template x-if="phase === 'intro'">
@@ -101,6 +138,9 @@
             </section>
         </template>
 
+        <p x-show="thinking" class="flex items-center gap-2 text-sm text-stone-500" role="status" data-voice-thinking><x-spinner /><span x-text="$t('Reading what you said …')"></span></p>
+        <p x-show="notice" class="notice text-sm" role="status" data-voice-notice x-text="notice"></p>
+
         {{-- Preview: one row per product, ticked ones are applied --}}
         <template x-if="rows.length">
             <section class="space-y-1" data-voice-preview>
@@ -108,7 +148,19 @@
                 <ul class="divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
                     <template x-for="row in rows" :key="row.key">
                         <li class="px-2" :data-change="row.change" data-voice-row>
-                            <template x-if="editing?.key !== row.key">
+                            {{-- Several items fit the name (two places, similar names): which one? --}}
+                            <template x-if="row.change === 'choose'">
+                                <label class="flex min-h-11 flex-wrap items-center gap-2 py-1" data-voice-choose>
+                                    <span class="min-w-0 flex-1 text-sm"><span x-text="row.name"></span> <span class="text-stone-500" x-text="$t('which one?')"></span></span>
+                                    <select class="field h-11 min-w-0 flex-1" @change="chooseItem(row.key, $event.target.value)" :aria-label="$t('Which entry is “:name”?', { name: row.name })">
+                                        <option value="" selected disabled x-text="$t('Pick one')"></option>
+                                        <template x-for="option in row.options" :key="option.id">
+                                            <option :value="option.id" x-text="`${option.name}${amount(option) ? ` (${amount(option)})` : ''} · ${places.find((place) => place.id === option.shopping_list_id)?.name ?? ''}`"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                            </template>
+                            <template x-if="editing?.key !== row.key && row.change !== 'choose'">
                                 <div class="flex min-h-11 items-center gap-2">
                                     <button type="button" role="checkbox" :aria-checked="row.selected" :disabled="row.change === 'same'" class="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-60" @click="toggleRow(row.key)">
                                         <span class="flex size-5 shrink-0 items-center justify-center rounded border" :class="row.selected ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-400'" aria-hidden="true">
@@ -151,6 +203,52 @@
             </section>
         </template>
 
+        {{-- Inventur: not mentioned items of the scope as «Aufgebraucht» (never deleted), off by default, own confirmation --}}
+        <template x-if="session && pantry && session.mode === 'inventory'">
+            <section class="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3" data-voice-removal>
+                <label class="flex cursor-pointer items-start gap-3">
+                    <input type="checkbox" class="mt-1 size-4 accent-emerald-700" :checked="session.removal" @change="setRemoval($event.target.checked)" data-voice-removal-toggle>
+                    <span>
+                        <span class="block text-sm font-medium" x-text="$t('Inventory (remove what was not mentioned)')"></span>
+                        <span class="block text-xs text-stone-600" x-text="$t('Open items of the area you did not mention are proposed as used up. Nothing is deleted.')"></span>
+                    </span>
+                </label>
+                <template x-if="session.removal">
+                    <div class="space-y-2">
+                        <template x-if="categories.length > 1">
+                            <label class="flex items-center gap-2">
+                                <span class="shrink-0 text-sm text-stone-600" x-text="$t('Only')"></span>
+                                <select class="field h-11 min-w-0 flex-1" @change="setCategory($event.target.value)" data-voice-category>
+                                    <option value="" :selected="!session.category" x-text="$t('All categories')"></option>
+                                    <template x-for="category in categories" :key="category.value">
+                                        <option :value="category.value" :selected="category.value === session.category" x-text="category.label"></option>
+                                    </template>
+                                </select>
+                            </label>
+                        </template>
+                        <p x-show="!missing.length" class="text-sm text-stone-600" x-text="$t('Everything open was mentioned.')"></p>
+                        <ul x-show="missing.length" class="divide-y divide-amber-200" data-voice-missing>
+                            <template x-for="row in missing" :key="row.key">
+                                <li>
+                                    <button type="button" role="checkbox" :aria-checked="row.selected" class="flex min-h-11 w-full items-center gap-3 text-left" @click="toggleRow(row.key)">
+                                        <span class="flex size-5 shrink-0 items-center justify-center rounded border" :class="row.selected ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-400'" aria-hidden="true">
+                                            <svg x-show="row.selected" viewBox="0 0 20 20" class="size-4" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 10l3.5 3.5L15 7"/></svg>
+                                        </span>
+                                        <span class="min-w-0 flex-1 truncate"><span x-show="amount(row)" class="text-stone-500" x-text="amount(row)"></span> <span x-text="row.name"></span></span>
+                                        <span class="shrink-0 text-xs text-amber-800" x-text="$t('→ used up')"></span>
+                                    </button>
+                                </li>
+                            </template>
+                        </ul>
+                        <label x-show="summary.missing" class="flex cursor-pointer items-start gap-3 pt-1">
+                            <input type="checkbox" class="mt-1 size-4 accent-emerald-700" x-model="removalConfirmed" data-voice-removal-confirm>
+                            <span class="text-sm font-medium" x-text="$t('Yes, mark :count not mentioned items as used up', { count: summary.missing })"></span>
+                        </label>
+                    </div>
+                </template>
+            </section>
+        </template>
+
         {{-- Typing instead of speaking: the same parsing (offline too) --}}
         <form class="flex items-stretch gap-2" @submit.prevent="submitTyped()" data-voice-typed>
             <input class="field min-w-0 flex-1" x-model="typed" autocomplete="off" enterkeyhint="send" :aria-label="$t('Type instead of speaking')" :placeholder="$t('Type instead of speaking')">
@@ -162,7 +260,7 @@
 
         <div class="dialog-footer">
             <button type="button" class="button-secondary" @click="discard()" data-voice-discard x-text="$t('Discard')"></button>
-            <button type="button" class="button" :disabled="!summary.total || busy" @click="apply()" data-voice-apply :aria-label="applyLabel">
+            <button type="button" class="button" :disabled="applyBlocked" @click="apply()" data-voice-apply :aria-label="applyLabel">
                 <span class="flex flex-col items-center leading-tight">
                     <span x-text="$t('Apply')"></span>
                     <span class="text-xs font-normal opacity-90" x-text="applyCounts"></span>

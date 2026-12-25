@@ -1,0 +1,63 @@
+{
+  "name": "correction",
+  "mode": "inventory",
+  "local": false,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 6,
+      "unit": null
+    }
+  ],
+  "preview": [
+    {
+      "ref": "i1",
+      "name": "Eier",
+      "op": "set",
+      "amount": 3,
+      "unit": null
+    }
+  ],
+  "earlier": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 3,
+      "unit": null,
+      "used_up": false
+    }
+  ],
+  "sentences": [
+    "Nein, vier Eier."
+  ],
+  "expected": [
+    {
+      "op": "retract",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": null,
+      "unit": null,
+      "used_up": false,
+      "note": null
+    },
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 4,
+      "unit": null,
+      "used_up": false,
+      "note": null
+    }
+  ],
+  "changes": [
+    [
+      "Eier",
+      "set",
+      4,
+      null
+    ]
+  ]
+}

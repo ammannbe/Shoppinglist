@@ -1,0 +1,58 @@
+{
+  "name": "use-none-left",
+  "mode": "use",
+  "local": false,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 2,
+      "unit": "l"
+    },
+    {
+      "ref": "i2",
+      "name": "Eier",
+      "amount": 6,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Keine Milch mehr.",
+    "Zwei Eier gebraucht."
+  ],
+  "expected": [
+    {
+      "op": "consume",
+      "ref": "i1",
+      "name": "Milch",
+      "amount": null,
+      "unit": null,
+      "used_up": true,
+      "note": null
+    },
+    {
+      "op": "consume",
+      "ref": "i2",
+      "name": "Eier",
+      "amount": 2,
+      "unit": null,
+      "used_up": false,
+      "note": null
+    }
+  ],
+  "changes": [
+    [
+      "Milch",
+      "gone",
+      null,
+      null
+    ],
+    [
+      "Eier",
+      "less",
+      4,
+      null
+    ]
+  ]
+}

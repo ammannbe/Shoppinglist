@@ -166,6 +166,7 @@ Route::middleware('auth')->group(function () {
         // Voice input (AI, opt-in): a recorded clip to text; limits per user (throttle:voice, VoiceLimits, AiBudget).
         Route::middleware([EnsureAiFeature::class, 'throttle:voice'])->prefix('voice')->name('voice.')->group(function () {
             Route::post('transcribe', [VoiceController::class, 'transcribe'])->name('transcribe');
+            Route::post('interpret', [VoiceController::class, 'interpret'])->name('interpret');
         });
 
         // Own recipes by name for the planner (no AI request).

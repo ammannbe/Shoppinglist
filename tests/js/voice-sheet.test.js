@@ -15,9 +15,10 @@ describe('voice sheet', () => {
     let api;
     let script;
     let texts;
+    let interpret;
 
     function make({ voice = { provider: 'Mistral, EU', enabled: true } } = {}) {
-        const lists = [
+        const lists = globalThis.testLists ?? [
             { id: 'p1', name: 'Kühlschrank', kind: 'pantry' },
             { id: 'p2', name: 'Keller', kind: 'pantry' },
             { id: 'L', name: 'Wocheneinkauf', kind: 'shopping' },
@@ -56,7 +57,9 @@ describe('voice sheet', () => {
         ];
         // FormData turns the fake blob into a File (its text is lost): the answers come from `texts`.
         texts = [];
-        api = { post: vi.fn(async () => ({ text: texts.shift() ?? '' })) };
+        // /voice/interpret: the AI is not reachable unless a test answers (the local reading is used then).
+        interpret = vi.fn(async () => { throw new Error('offline'); });
+        api = { post: vi.fn(async (path, body) => (path === '/voice/interpret' ? interpret(body) : { text: texts.shift() ?? '' })) };
         script = [];
         stores.undo = { schedule: vi.fn() };
         globalThis.document = { addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [] };
@@ -185,5 +188,89 @@ describe('voice sheet', () => {
         component.discard();
         expect(storage.getItem(VOICE_KEY)).toBeNull();
         expect(stores.undo.schedule.mock.calls[0][1]).toBe('Voice input discarded');
+    });
+
+    it('the Vorrat asks the AI with short refs only and batches sentences said meanwhile', async () => {
+        let release;
+        const calls = [];
+        interpret = vi.fn((body) => {
+            calls.push(body);
+            if (calls.length === 1) return new Promise((resolve) => { release = () => resolve({ operations: [{ op: 'set', ref: 'i1', name: 'Eier', amount: 3, unit: null, note: null, used_up: false }] }); });
+
+            return Promise.resolve({ operations: [
+                { op: 'consume', ref: 'i2', name: 'Butter', amount: null, unit: null, note: null, used_up: true },
+                { op: 'set', ref: null, name: 'Karotten', amount: 1, unit: 'kg', note: null, used_up: false },
+            ] });
+        });
+        const { component } = make();
+        component.openSheet({ kind: 'pantry', listId: 'p1', mode: 'inventory' });
+        expect(component.session).toMatchObject({ scope: 'p1', target: 'p1', mode: 'inventory' });
+        component.typed = 'drei Eier';
+        component.submitTyped();
+        await Promise.resolve();
+        expect(component.thinking).toBe(true);
+        component.typed = 'd Anke isch fertig';
+        component.submitTyped();
+        component.typed = 'es Kilo Rüebli';
+        component.submitTyped();
+        expect(calls).toHaveLength(1);
+        release();
+        await vi.runAllTimersAsync();
+        expect(calls).toHaveLength(2);
+        expect(calls[0]).toMatchObject({ mode: 'inventory', sentences: ['drei Eier'], places: ['Kühlschrank'], preview: [] });
+        expect(calls[0].items).toEqual([{ ref: 'i1', name: 'Eier', amount: 2, unit: null }, { ref: 'i2', name: 'Butter', amount: 1, unit: null }]);
+        expect(JSON.stringify(calls[0])).not.toContain('"id"');
+        // The second call takes both sentences said meanwhile and the preview so far.
+        expect(calls[1].sentences).toEqual(['d Anke isch fertig', 'es Kilo Rüebli']);
+        expect(calls[1].preview).toEqual([{ ref: 'i1', name: 'Eier', op: 'set', amount: 3, unit: null }]);
+        expect(component.rows.map(({ name, change }) => [name, change])).toEqual([['Eier', 'set'], ['Butter', 'gone'], ['Karotten', 'new']]);
+        expect(component.thinking).toBe(false);
+    });
+
+    it('falls back to the local reading when the AI fails and keeps the mode', async () => {
+        const { component } = make();
+        component.openSheet({ kind: 'pantry', listId: 'p1', mode: 'use' });
+        component.typed = 'zwei Eier und keine Butter mehr';
+        component.submitTyped();
+        await vi.runAllTimersAsync();
+        expect(component.notice).toBe('The AI could not read this, the simple reading was used. Please check the preview.');
+        expect(component.rows.map(({ name, change, result }) => [name, change, result?.amount ?? null])).toEqual([['Eier', 'gone', null], ['Butter', 'gone', null]]);
+        // Another mode reads the same sentences again.
+        component.setMode('add');
+        await vi.runAllTimersAsync();
+        expect(component.rows.map(({ name, change, result }) => [name, change, result?.amount ?? null])).toEqual([['Eier', 'more', 4], ['Butter', 'gone', null]]);
+    });
+
+    it('the Inventur proposes not mentioned items only with removal on and its own confirmation', async () => {
+        const { component } = make();
+        component.openSheet({ kind: 'pantry', listId: 'p1', mode: 'inventory' });
+        component.typed = 'drei Eier';
+        component.submitTyped();
+        await vi.runAllTimersAsync();
+        expect(component.missing).toEqual([]);
+        component.setRemoval(true);
+        expect(component.missing.map(({ name }) => name)).toEqual(['Butter']);
+        expect(component.applyLabel).toBe('Apply (0 new · 1 changed · 1 removed)');
+        expect(component.applyCounts).toBe('0 new · 1 changed · 1 removed');
+        expect(component.applyBlocked).toBe(true);
+        component.removalConfirmed = true;
+        expect(component.applyBlocked).toBe(false);
+        await component.apply();
+        expect(items.map(({ name, amount, done }) => [name, amount, done])).toEqual([['Eier', 3, false], ['Butter', 1, true]]);
+        expect(stores.undo.schedule.mock.calls[0][1]).toBe('2 changes in “Kühlschrank”');
+    });
+
+    it('«Inventur per Sprache» in «Alle Orte» puts new items into the last used place', async () => {
+        storage.setItem('shoppinglist.pantry-place', 'p2');
+        const { component } = make();
+        component.openSheet({ kind: 'pantry', listId: null, mode: 'inventory' });
+        expect(component.session).toMatchObject({ scope: 'all', target: 'p2' });
+        component.typed = 'zwei Packungen Pasta';
+        component.submitTyped();
+        await vi.runAllTimersAsync();
+        expect(component.rows[0]).toMatchObject({ name: 'Pasta', change: 'new', placeId: 'p2' });
+        await component.apply();
+        expect(items.at(-1)).toMatchObject({ shopping_list_id: 'p2', name: 'Pasta', amount: 2, unit: 'Pck.' });
+        expect(stores.undo.schedule.mock.calls[0][1]).toBe('1 changes in the pantry');
     });
 });

@@ -1,0 +1,63 @@
+{
+  "name": "inventory-numbers",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 2,
+      "unit": null
+    },
+    {
+      "ref": "i2",
+      "name": "Mehl",
+      "amount": 1000,
+      "unit": "g"
+    },
+    {
+      "ref": "i3",
+      "name": "Milch",
+      "amount": 1,
+      "unit": "l"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Drei Eier und ein halbes Kilo Mehl."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 3,
+      "unit": null,
+      "used_up": false,
+      "note": null
+    },
+    {
+      "op": "set",
+      "ref": "i2",
+      "name": "Mehl",
+      "amount": 0.5,
+      "unit": "kg",
+      "used_up": false,
+      "note": null
+    }
+  ],
+  "changes": [
+    [
+      "Eier",
+      "set",
+      3,
+      null
+    ],
+    [
+      "Mehl",
+      "set",
+      500,
+      "g"
+    ]
+  ]
+}

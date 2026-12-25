@@ -1,0 +1,37 @@
+{
+  "name": "noise-and-dialect",
+  "mode": "add",
+  "local": false,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Reis",
+      "amount": 1,
+      "unit": "kg"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Ähm, wo isch jetzt das Ding?",
+    "Reis han i grad es Kilo kauft."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": "i1",
+      "name": "Reis",
+      "amount": 1,
+      "unit": "kg",
+      "used_up": false,
+      "note": null
+    }
+  ],
+  "changes": [
+    [
+      "Reis",
+      "more",
+      2,
+      "kg"
+    ]
+  ]
+}

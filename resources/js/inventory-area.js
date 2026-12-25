@@ -96,6 +96,18 @@ export function inventoryArea({
             };
         },
 
+        /** «Inventur per Sprache» next to «Inventur starten» (voice input, `/me` `voice`): the voice sheet in the mode Inventur. */
+        voiceInventoryAction(placeId = null) {
+            return {
+                label: this.$t('Inventory by voice'),
+                icon: 'inventory',
+                run: () => window.dispatchEvent(new CustomEvent('voice-open', { detail: { kind: 'pantry', listId: placeId, mode: 'inventory' } })),
+            };
+        },
+        voiceActions(placeId = null) {
+            return this.$store?.sync?.user?.voice ? [this.voiceInventoryAction(placeId)] : [];
+        },
+
         /** Starts an Inventur of the place (or «Alle Orte»), or continues the open one (its scope stays). */
         startInventory(placeId = null) {
             const places = this.scanPlaces();

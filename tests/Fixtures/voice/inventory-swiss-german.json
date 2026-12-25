@@ -1,0 +1,58 @@
+{
+  "name": "inventory-swiss-german",
+  "mode": "inventory",
+  "local": false,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Kartoffeln",
+      "amount": 2,
+      "unit": "kg"
+    },
+    {
+      "ref": "i2",
+      "name": "Butter",
+      "amount": 250,
+      "unit": "g"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Es het no es halbs Kilo Härdöpfel.",
+    "D Anke isch fertig."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Kartoffeln",
+      "amount": 0.5,
+      "unit": "kg",
+      "used_up": false,
+      "note": null
+    },
+    {
+      "op": "consume",
+      "ref": "i2",
+      "name": "Butter",
+      "amount": null,
+      "unit": null,
+      "used_up": true,
+      "note": null
+    }
+  ],
+  "changes": [
+    [
+      "Kartoffeln",
+      "set",
+      0.5,
+      "kg"
+    ],
+    [
+      "Butter",
+      "gone",
+      null,
+      null
+    ]
+  ]
+}
