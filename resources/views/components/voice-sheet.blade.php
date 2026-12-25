@@ -131,13 +131,8 @@
                         <li class="flex min-h-9 items-center gap-2 text-sm" :data-status="sentence.status">
                             {{-- Uncertain words of the transcript repair (repair.js) underlined, with the suggestion --}}
                             <span x-show="sentence.status === 'final'" class="min-w-0 flex-1 text-stone-900">
-                                <template x-for="(segment, index) in sentence.segments ?? []" :key="index">
-                                    <span>
-                                        <span x-show="!segment.mark" x-text="segment.text"></span>
-                                        <span x-show="segment.mark" class="underline decoration-amber-500 decoration-wavy decoration-2 underline-offset-4" data-voice-uncertain
-                                            :title="segment.mark ? $t('Uncertain, maybe “:name”', { name: segment.mark.meant }) : ''"><span x-text="segment.text"></span><span class="sr-only" x-text="segment.mark ? ` (${$t('Uncertain, maybe “:name”', { name: segment.mark.meant })})` : ''"></span></span>
-                                    </span>
-                                </template>
+                                {{-- No whitespace between the parts: «Sanft.» stays one word --}}
+                                <template x-for="(segment, index) in sentence.segments ?? []" :key="index"><span :class="segment.mark && 'underline decoration-amber-500 decoration-wavy decoration-2 underline-offset-4'" :data-voice-uncertain="segment.mark ? '' : null" :title="segment.mark ? $t('Uncertain, maybe “:name”', { name: segment.mark.meant }) : null"><span x-text="segment.text"></span><span x-show="segment.mark" class="sr-only" x-text="segment.mark ? ` (${$t('Uncertain, maybe “:name”', { name: segment.mark.meant })})` : ''"></span></span></template>
                             </span>
                             <span x-show="sentence.status === 'pending'" class="min-w-0 flex-1 text-stone-400" x-text="$t('… being recognised')"></span>
                             <span x-show="sentence.status === 'empty'" class="min-w-0 flex-1 text-stone-400" x-text="$t('Nothing recognised')"></span>
@@ -187,7 +182,7 @@
                                             </span>
                                             <span x-show="row.result && amount(row.result) !== amount(row)" class="block text-xs text-stone-500" x-text="row.result ? $t('→ :amount', { amount: amount(row.result) || '1' }) : ''"></span>
                                         </span>
-                                        <span x-show="row.review" class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-voice-review x-text="$t('please check')"></span>
+                                        <span x-show="row.review && !row.correction?.heard" class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-voice-review x-text="$t('please check')"></span>
                                         <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
                                             :class="{ 'bg-emerald-100 text-emerald-800': row.change === 'new', 'bg-sky-100 text-sky-800': ['more', 'reopen', 'set'].includes(row.change), 'bg-amber-100 text-amber-800': ['gone', 'less'].includes(row.change), 'bg-stone-100 text-stone-600': row.change === 'same' }"
                                             x-text="changeLabel(row)"></span>
@@ -203,6 +198,7 @@
                                     <div class="flex flex-wrap items-center gap-2 pb-2 pl-8 text-sm" data-voice-correction :data-decision="row.correction.decision ?? ''">
                                         <template x-if="row.review && row.correction.alternatives.length < 2">
                                             <div class="flex flex-wrap items-center gap-2">
+                                                <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-voice-review x-text="$t('please check')"></span>
                                                 <span class="text-stone-700" x-text="correctionLabel(row)"></span>
                                                 <button type="button" class="chip" @click="acceptCorrection(row)" :aria-label="$t('Use “:name”', { name: row.correction.meant })" data-voice-accept>✓ <span x-text="$t('Yes')"></span></button>
                                                 <button type="button" class="chip" @click="revertCorrection(row)" :aria-label="$t('Keep “:name”', { name: row.correction.heard })" data-voice-revert>✕ <span x-text="$t('No, as heard')"></span></button>
@@ -210,14 +206,15 @@
                                         </template>
                                         <template x-if="row.review && row.correction.alternatives.length > 1">
                                             <div class="flex flex-wrap items-center gap-2" data-voice-ambiguous>
+                                                <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-voice-review x-text="$t('please check')"></span>
                                                 <span class="text-stone-700" x-text="$t('Did you mean')"></span>
                                                 <template x-for="(name, index) in row.correction.alternatives" :key="name">
                                                     <span class="flex items-center gap-2">
                                                         <span x-show="index > 0" class="text-stone-500" x-text="$t('or')"></span>
                                                         <button type="button" class="chip" @click="pickCorrection(row, name)" x-text="name"></button>
+                                                        <span x-show="index === row.correction.alternatives.length - 1" class="-ml-1 text-stone-700">?</span>
                                                     </span>
                                                 </template>
-                                                <span class="text-stone-700">?</span>
                                                 <button type="button" class="chip" @click="revertCorrection(row)" :aria-label="$t('Keep “:name”', { name: row.correction.heard })" x-text="$t('None of these')"></button>
                                             </div>
                                         </template>
