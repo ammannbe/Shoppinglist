@@ -81,12 +81,16 @@ return [
      * Mistral, docs.mistral.ai/inference/pricing and the model cards, read 2026-12-24: Mistral Small 4 0.15 / –
      * (no cached price, cached tokens at the input price) / 0.60; Mistral 5 Nano 0.105 / 0.0125 / 0.30; Mistral 5
      * Flash 0.21 / 0.025 / 0.60; Voxtral Mini Transcribe 3 0.0035 per minute; EU regional inference +10 %.
+     * Read 2026-12-25: whisper-1 0.006 per minute (OpenAI pricing page, «Whisper»); Voxtral Mini Transcribe 3.1 0.0035,
+     * Voxtral Small Transcribe 3 / 3.1 0.004 per minute (docs.mistral.ai/models/voxtral-*-transcribe-3-*, release
+     * notes 2026-12-21).
      */
     'prices' => [
-        'version' => '2026-12-24',
+        'version' => '2026-12-25',
         'openai' => [
             'gpt-6-luna' => ['input' => 0.10, 'cached_input' => 0.01, 'output' => 0.50],
             'gpt-transcribe' => ['audio_minute' => 0.0045],
+            'whisper-1' => ['audio_minute' => 0.006],
         ],
         'mistral' => [
             'region_surcharge' => ['eu' => 1.1],
@@ -95,6 +99,9 @@ return [
             'mistral-5-nano' => ['input' => 0.105, 'cached_input' => 0.0125, 'output' => 0.30],
             'mistral-5-flash' => ['input' => 0.21, 'cached_input' => 0.025, 'output' => 0.60],
             'voxtral-mini-transcribe-3-0' => ['audio_minute' => 0.0035],
+            'voxtral-mini-transcribe-3-1' => ['audio_minute' => 0.0035],
+            'voxtral-small-transcribe-3-0' => ['audio_minute' => 0.004],
+            'voxtral-small-transcribe-3-1' => ['audio_minute' => 0.004],
         ],
     ],
 

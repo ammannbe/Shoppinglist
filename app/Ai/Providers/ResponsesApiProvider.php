@@ -18,8 +18,8 @@ use Throwable;
  * The Responses API (`POST /responses`, structured JSON output) and `POST /audio/transcriptions`, used by
  * OpenAI and Mistral alike. Differences: base URL and key (Credentials), model and reasoning effort
  * (config/ai.php, the effort only for models that take it), `store`/`safety_identifier` only for OpenAI,
- * and the transcription fields (OpenAI `languages[]`/`keywords[]`, its older models `language`/`prompt`,
- * Mistral `language`/`context_bias`). No SDK: Http::fake() keeps the tests simple.
+ * and the transcription fields (OpenAI `languages[]`/`keywords[]`/`prompt`, its older models `language`/`prompt`,
+ * Mistral `language`/`context_bias`, the prompt as a free-form entry of it). No SDK: Http::fake() keeps the tests simple.
  */
 class ResponsesApiProvider implements AiProvider
 {
@@ -93,9 +93,14 @@ class ResponsesApiProvider implements AiProvider
             if ($language !== null) {
                 $parts[] = ['name' => 'language', 'contents' => $language];
             }
-            // Mistral: a list of strings, as repeated fields (accepted by the real API, 2026-12-24).
+            // Mistral: a list of strings, as repeated fields (accepted by the real API, 2026-12-24). An entry may also be
+            // free-form text about the recording (docs.mistral.ai/studio/audio/speech-to-text/bias-context-and-vocabulary,
+            // read 2026-12-25): the prompt goes there.
             foreach ($request->keywords as $keyword) {
                 $parts[] = ['name' => 'context_bias', 'contents' => $keyword];
+            }
+            if (filled($request->prompt)) {
+                $parts[] = ['name' => 'context_bias', 'contents' => mb_substr((string) $request->prompt, 0, 1000)];
             }
         }
 
