@@ -65,6 +65,7 @@ describe('unitWord', () => {
         expect(unitWord('Packung', ['Packung'])).toBe('Packung');
         expect(unitWord('Dose', ['Dosen'])).toBe('Dosen');
         expect(unitWord('Tuben', UNITS)).toBe('Tube');
+        expect(unitWord('Körbli', UNITS)).toBe('Körbli');
         expect(unitWord('Eier', UNITS)).toBeNull();
     });
 });

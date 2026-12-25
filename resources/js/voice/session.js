@@ -37,6 +37,8 @@ export function newVoiceSession({ owner = null, kind = 'lists', target = null, m
         interpreted: [],
         choices: {},
         edits: {},
+        // Decisions on the transcript repair (repair.js): { correction id: 'accept' | 'revert' | the name picked }.
+        repairs: {},
         started_at: now,
     };
 }
@@ -70,6 +72,11 @@ export function parseVoiceSession(json, owner = null) {
         edits[text(key, 300)] = { name: text(edit.name), amount: edit.amount === null || edit.amount === '' || !(amount > 0) ? null : amount, unit: text(edit.unit, 50) || null };
     }
 
+    const repairs = {};
+    for (const [key, decision] of Object.entries(value.repairs && typeof value.repairs === 'object' ? value.repairs : {})) {
+        if (text(key, 300) && text(decision, 120)) repairs[text(key, 300)] = text(decision, 120);
+    }
+
     const ids = new Set(sentences.map((entry) => entry.id));
     const entries = (Array.isArray(value.entries) ? value.entries : [])
         .map(cleanEntry)
@@ -86,6 +93,7 @@ export function parseVoiceSession(json, owner = null) {
         interpreted: (Array.isArray(value.interpreted) ? value.interpreted : []).filter((id) => ids.has(id)),
         choices,
         edits,
+        repairs,
     };
 }
 
@@ -121,6 +129,25 @@ function cleanEntry(entry) {
         note: text(entry.note) || null,
         used_up: entry.used_up === true,
         from: (Array.isArray(entry.from) ? entry.from : []).filter((id) => typeof id === 'string'),
+        ...cleanCorrection(entry.correction),
+        ...(entry.uncertain === true ? { uncertain: true } : {}),
+    };
+}
+
+/** A correction of the transcript repair kept with an entry (repair.js or the AI's `corrections`). */
+function cleanCorrection(correction) {
+    if (!correction || typeof correction !== 'object' || !text(correction.id, 300) || !text(correction.heard, 120) || !text(correction.meant, 120)) return {};
+    const confidence = Number(correction.confidence);
+
+    return {
+        correction: {
+            id: text(correction.id, 300),
+            heard: text(correction.heard, 120),
+            meant: text(correction.meant, 120),
+            alternatives: (Array.isArray(correction.alternatives) ? correction.alternatives : []).map((name) => text(name, 120)).filter(Boolean).slice(0, 4),
+            confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0.5,
+            source: correction.source === 'ai' ? 'ai' : 'local',
+        },
     };
 }
 
@@ -166,9 +193,21 @@ export function addOperations(session, operations, ids, { same = (a, b) => a ===
         } else {
             entries[index] = { ...next, key: entry.key, itemId: next.itemId ?? entry.itemId, from };
         }
+        // The same product said again without a repair keeps the earlier one («Sanft» → «Senf», then «noch ein Senf»).
+        const correction = entries[index].correction ?? next.correction ?? entry.correction;
+        if (correction) entries[index] = { ...entries[index], correction };
     }
 
     return { ...session, entries, interpreted: [...new Set([...(session.interpreted ?? []), ...ids])] };
+}
+
+/** The user's decision on a correction: 'accept', 'revert' or the name of an alternative; null forgets it. */
+export function setRepair(session, id, decision) {
+    const repairs = { ...(session.repairs ?? {}) };
+    if (decision) repairs[id] = String(decision).slice(0, 120);
+    else delete repairs[id];
+
+    return { ...session, repairs };
 }
 
 export function setRowChoice(session, key, selected) {

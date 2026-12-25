@@ -40,6 +40,7 @@ const UNIT_GROUPS = [
     ['Scheibe', ['scheibe', 'scheiben', 'tranche', 'tranchen']],
     ['Rolle', ['rolle', 'rollen']],
     ['Schale', ['schale', 'schalen', 'schälchen', 'schäli']],
+    ['Körbli', ['körbli', 'körbchen', 'chörbli', 'körbe', 'korb']],
     ['Netz', ['netz', 'netze']],
     ['Kiste', ['kiste', 'kisten', 'harass', 'harasse', 'karton', 'kartons']],
     ['EL', ['el', 'esslöffel']],

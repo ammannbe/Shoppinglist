@@ -1,0 +1,259 @@
+{
+    "_comment": "Transcripts with Swiss German words and speech recognition errors → the product names the list should get. Used by tests/js/voice-repair.test.js (local repair: accuracy before/after) with the standard products as vocabulary plus `items`. The three first ones are Benjamin's test of 2026-12-24 (Voxtral Mini Transcribe 3).",
+    "items": [
+        "Eier",
+        "Senf",
+        "Mayonnaise",
+        "Milch",
+        "Butter",
+        "Mehl"
+    ],
+    "sentences": [
+        {
+            "heard": "Zwei Tube Mayonnaise",
+            "expected": [
+                "Mayonnaise"
+            ]
+        },
+        {
+            "heard": "Eier, Tube, Sanft.",
+            "expected": [
+                "Eier",
+                "Senf"
+            ]
+        },
+        {
+            "heard": "Eispock Spätzle.",
+            "expected": [
+                "Eierspätzle"
+            ]
+        },
+        {
+            "heard": "es halbs Kilo Mähl",
+            "expected": [
+                "Mehl"
+            ]
+        },
+        {
+            "heard": "zwei Kilo Meel",
+            "expected": [
+                "Mehl"
+            ]
+        },
+        {
+            "heard": "ein Becher Quarg",
+            "expected": [
+                "Quark"
+            ]
+        },
+        {
+            "heard": "drei Deziliter Ram",
+            "expected": [
+                "Rahm"
+            ]
+        },
+        {
+            "heard": "es Kilo Rüebli",
+            "expected": [
+                "Rüebli"
+            ]
+        },
+        {
+            "heard": "zwöi Päckli Anke",
+            "expected": [
+                "Anke"
+            ]
+        },
+        {
+            "heard": "zwei Päckli Anker",
+            "expected": [
+                "Anke"
+            ]
+        },
+        {
+            "heard": "drü Zwiebeli",
+            "expected": [
+                "Zwiebeli"
+            ]
+        },
+        {
+            "heard": "e Tube Tomatemark",
+            "expected": [
+                "Tomatenmark"
+            ]
+        },
+        {
+            "heard": "es Säckli Nüssli",
+            "expected": [
+                "Nüssli"
+            ]
+        },
+        {
+            "heard": "vier Gipfeli",
+            "expected": [
+                "Gipfeli"
+            ]
+        },
+        {
+            "heard": "Senft und Mayo",
+            "expected": [
+                "Senf",
+                "Mayo"
+            ]
+        },
+        {
+            "heard": "Ketschap",
+            "expected": [
+                "Ketchup"
+            ]
+        },
+        {
+            "heard": "zwei Liter Hafermilch",
+            "expected": [
+                "Hafermilch"
+            ]
+        },
+        {
+            "heard": "es Körbli Champions",
+            "expected": [
+                "Champignons"
+            ]
+        },
+        {
+            "heard": "e Glas Gomfi",
+            "expected": [
+                "Gomfi"
+            ]
+        },
+        {
+            "heard": "zwei Tafeln Schoggi",
+            "expected": [
+                "Schoggi"
+            ]
+        },
+        {
+            "heard": "es Poulet",
+            "expected": [
+                "Poulet"
+            ]
+        },
+        {
+            "heard": "Nüsslisalat",
+            "expected": [
+                "Nüsslisalat"
+            ]
+        },
+        {
+            "heard": "Mozarella",
+            "expected": [
+                "Mozzarella"
+            ]
+        },
+        {
+            "heard": "drei Jogurt",
+            "expected": [
+                "Joghurt"
+            ]
+        },
+        {
+            "heard": "e Packig Spagetti",
+            "expected": [
+                "Spaghetti"
+            ]
+        },
+        {
+            "heard": "e Packig Spätzli",
+            "expected": [
+                "Spätzli"
+            ]
+        },
+        {
+            "heard": "Mayonäse",
+            "expected": [
+                "Mayonnaise"
+            ]
+        },
+        {
+            "heard": "Härdöpfel, Rüebli und Lauch",
+            "expected": [
+                "Härdöpfel",
+                "Rüebli",
+                "Lauch"
+            ]
+        },
+        {
+            "heard": "Zucker und Sals",
+            "expected": [
+                "Zucker",
+                "Salz"
+            ]
+        },
+        {
+            "heard": "ein Liter Milch",
+            "expected": [
+                "Milch"
+            ]
+        },
+        {
+            "heard": "Eier, Tube, Senf",
+            "expected": [
+                "Eier",
+                "Senf"
+            ]
+        },
+        {
+            "heard": "zwei Tuben Zahnpasta",
+            "expected": [
+                "Zahnpasta"
+            ]
+        },
+        {
+            "heard": "Gschwellti",
+            "expected": [
+                "Gschwellti"
+            ]
+        },
+        {
+            "heard": "e Bund Peterli",
+            "expected": [
+                "Peterli"
+            ]
+        },
+        {
+            "heard": "drei Bananä",
+            "expected": [
+                "Bananen"
+            ]
+        },
+        {
+            "heard": "e Glas Tomatensose",
+            "expected": [
+                "Tomatensauce"
+            ]
+        },
+        {
+            "heard": "es Päckli Ruchmähl",
+            "expected": [
+                "Ruchmehl"
+            ]
+        },
+        {
+            "heard": "zwei Becher Joghurth",
+            "expected": [
+                "Joghurt"
+            ]
+        },
+        {
+            "heard": "ich hole noch Bohnen",
+            "expected": [
+                "Ich hole noch Bohnen"
+            ]
+        },
+        {
+            "heard": "e Flasche Tahini",
+            "expected": [
+                "Tahini"
+            ]
+        }
+    ]
+}
