@@ -8,12 +8,14 @@ import {
     addUnknown, ALL_PLACES, countOf, countScan, INVENTORY_CAMERA_KEY, INVENTORY_KEY, INVENTORY_SCOPE_KEY, inventoryDiff, inventoryScope,
     applyInventory, inventoryWrites, newInventory, parseInventory, removeUnknown, restockState, setAllRestock, setChoice, writesCount,
 } from './scanner/inventory.js';
+import { parseVoiceSession, sessionHasContent, VOICE_KEY } from './voice/session.js';
 
 // Inventur (docs/barcode-scanning-plan.md 4.7, decisions 5 and 6; phase 5). Mixin of `pantryArea` (pantry-area.js,
 // methods and plain state only), next to the Vorrat scan (pantry-scan-area.js, whose result rows, «Neues Produkt»
 // dialog and restock path it reuses). Entry: «Inventur starten» in the «…» of a place (scope: that place) and of
 // «Alle Orte» (scope: the last one chosen there, `INVENTORY_SCOPE_KEY`, else «Alle Orte»); an open session makes it
-// «Inventur fortsetzen». The scan dialog runs continuous in the session's scope (changeable on top), with «Kamera aus»
+// «Inventur fortsetzen» with «Inventur verwerfen» next to it (discards the stored session without opening the dialog,
+// undo toast; the Vorrat stays untouched); the same for a voice Inventur kept on the device. The scan dialog runs continuous in the session's scope (changeable on top), with «Kamera aus»
 // for keyboard-wedge scanners (the dialog's code field takes their scans), the result view (Gefunden / Neu / Fehlt /
 // unknown codes, inventory.js `inventoryDiff`) and the footer «Später weiter» / «Inventur abschliessen»; «Inventur
 // verwerfen» in its «…». The session lives in localStorage only (`INVENTORY_KEY`): it survives reloads and closing the
@@ -96,16 +98,50 @@ export function inventoryArea({
             };
         },
 
+        /**
+         * The Inventur entries of a «…» menu: «Inventur starten», or with an open session «Inventur fortsetzen» and
+         * «Inventur verwerfen» (the session goes at once, undo toast; nothing in the Vorrat changes).
+         */
+        inventoryMenuActions(placeId = null) {
+            const actions = [this.inventoryMenuAction(placeId)];
+            if (this.inventory) actions.push({ label: this.$t('Discard inventory'), icon: 'inventory', danger: true, run: () => this.discardInventory() });
+
+            return actions;
+        },
+
+        /** The voice Inventur kept on this device (voice sheet, mode Inventur, something said), null without. */
+        voiceInventorySession() {
+            const session = parseVoiceSession(stored(VOICE_KEY), stored(OWNER_KEY));
+
+            return session?.kind === 'pantry' && session.mode === 'inventory' && sessionHasContent(session) ? session : null;
+        },
         /** «Inventur per Sprache» next to «Inventur starten» (voice input, `/me` `voice`): the voice sheet in the mode Inventur. */
         voiceInventoryAction(placeId = null) {
+            const open = this.voiceInventorySession();
+            // The sheet continues a session of the same scope (voice-sheet-area.js openSheet).
+            const continues = open && open.scope === (placeId ?? ALL_PLACES);
+
             return {
-                label: this.$t('Inventory by voice'),
+                label: continues ? this.$t('Continue inventory by voice') : this.$t('Inventory by voice'),
                 icon: 'inventory',
                 run: () => window.dispatchEvent(new CustomEvent('voice-open', { detail: { kind: 'pantry', listId: placeId, mode: 'inventory' } })),
             };
         },
         voiceActions(placeId = null) {
-            return this.$store?.sync?.user?.voice ? [this.voiceInventoryAction(placeId)] : [];
+            if (!this.$store?.sync?.user?.voice) return [];
+            const actions = [this.voiceInventoryAction(placeId)];
+            if (this.voiceInventorySession()) {
+                actions.push({ label: this.$t('Discard inventory by voice'), icon: 'inventory', danger: true, run: () => this.discardVoiceInventory() });
+            }
+
+            return actions;
+        },
+        /** «Inventur per Sprache verwerfen»: the kept voice session goes (undo brings it back), the Vorrat stays. */
+        discardVoiceInventory() {
+            const json = stored(VOICE_KEY);
+            if (!this.voiceInventorySession()) return;
+            store(VOICE_KEY, null);
+            Alpine.store('undo').schedule([], this.$t('Inventory by voice discarded'), async () => {}, async () => store(VOICE_KEY, json), { delay: UNDO_DELAY });
         },
 
         /** Starts an Inventur of the place (or «Alle Orte»), or continues the open one (its scope stays). */
@@ -303,7 +339,7 @@ export function inventoryArea({
             closeDialogThen(scanDialogElement(), () => Alpine.store('notice').show(this.$t('Inventory saved on this device. Continue it in the «…» menu.')));
         },
 
-        /** «Inventur verwerfen»: the session goes (undoable from the toast). */
+        /** «Inventur verwerfen» (the dialog's «…» or the «…» menu of the Vorrat): the session goes (undoable from the toast). */
         discardInventory() {
             const session = this.inventory;
             if (!session) return;

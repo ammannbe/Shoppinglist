@@ -1341,5 +1341,8 @@
     "Recording mode": "Aufnahme",
     "Tap to talk": "Antippen",
     "Microphone ready: hold it while you speak.": "Mikrofon bereit: Halte es gedrückt, während du sprichst.",
-    "Too short: hold the microphone while you speak.": "Zu kurz: Halte das Mikrofon gedrückt, während du sprichst."
+    "Too short: hold the microphone while you speak.": "Zu kurz: Halte das Mikrofon gedrückt, während du sprichst.",
+    "Continue inventory by voice": "Inventur per Sprache fortsetzen",
+    "Discard inventory by voice": "Inventur per Sprache verwerfen",
+    "Inventory by voice discarded": "Inventur per Sprache verworfen"
 }

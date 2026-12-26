@@ -115,7 +115,7 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString("route.view === 'lists' ? allMenu('lists') : list ? listActions(list) : []", $html);
         // The Vorrat's «…» adds «Inventur starten» (barcode phase 5) and «Inventur per Sprache» (voice input, only with
         // `/me` `voice`) after «Orte verwalten» and after a place's actions.
-        $this->assertStringContainsString("allPlaces ? [...allMenu('pantry'), ...(places.length ? [inventoryMenuAction(null), ...voiceActions(null)] : [])] : shownPlace ? [...listActions(shownPlace), inventoryMenuAction(shownPlace.id), ...voiceActions(shownPlace.id)] : []", $html);
+        $this->assertStringContainsString("allPlaces ? [...allMenu('pantry'), ...(places.length ? [...inventoryMenuActions(null), ...voiceActions(null)] : [])] : shownPlace ? [...listActions(shownPlace), ...inventoryMenuActions(shownPlace.id), ...voiceActions(shownPlace.id)] : []", $html);
         $this->assertStringContainsString('<x-inventory-result', file_get_contents(resource_path('views/components/scan-dialog.blade.php')));
         $this->assertStringContainsString('x-show="manageTab && $store.data.loaded"', $html);
         $this->assertStringContainsString('@row-move="moveRow(\'lists\', $event.detail, manageEntries)"', $html);
