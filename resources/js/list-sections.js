@@ -41,12 +41,17 @@ export function listSections(lists, itemsOf, query = '') {
 
 /**
  * What the «Alle …» page shows instead of sections: `none` (no list/place yet), `nothing-found` (a search without
- * match), `missing` (a single place of the route unknown on this device), else null.
+ * match), `missing` (a single place of the route unknown on this device), else null. One place (`all` false) can be
+ * searched too (the magnifier bar): an existing place without match is `nothing-found`.
  *
- * @param {{ entries: number, sections: number, searching: boolean, all?: boolean }} state
+ * @param {{ entries: number, sections: number, searching: boolean, all?: boolean, exists?: boolean }} state
  */
-export function sectionsEmptyState({ entries, sections, searching, all = true }) {
-    if (!all) return sections ? null : 'missing';
+export function sectionsEmptyState({ entries, sections, searching, all = true, exists = true }) {
+    if (!all) {
+        if (sections) return null;
+
+        return searching && exists ? 'nothing-found' : 'missing';
+    }
     if (!entries) return 'none';
     if (searching && !sections) return 'nothing-found';
 

@@ -12,7 +12,8 @@
     (shared item row: check, swipe/long press actions, shop badges and recipe links), «Nichts auf der Liste», and the
     done (used up) items collapsed with «Erledigte entfernen» (undo). No dragging here (order in «Listen verwalten»
     and in the list's own view). `all` (JS expression, pantry only): false = one place (#/pantry/<id>) with category
-    headings and dragging (the sort is the icon in the switcher row), no header and no search.
+    headings and dragging (the sort is the icon in the switcher row), no header and no search field (its search is the
+    magnifier bar of the app shell, item-search.js).
 --}}
 <div {{ $attributes->merge(['class' => 'space-y-5']) }}>
     <div x-show="({{ $all }}) && sectionEntries" class="space-y-2">

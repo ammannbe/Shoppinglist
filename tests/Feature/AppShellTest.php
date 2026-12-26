@@ -20,9 +20,10 @@ class AppShellTest extends TestCase
         $header = substr($html, strpos($html, '<header'), strpos($html, '</header>') - strpos($html, '<header'));
         $this->assertStringNotContainsString('data-tab-bar', $header);
         // Page and toasts keep room for it (update notice, notice, undo toast and the Menüplan's move bar); the page and
-        // the install hint also for the «+» of the quick add.
+        // the install hint also for the «+» of the quick add; the toasts also for the search bar of one list or place.
         $this->assertStringContainsString('pb-[calc(2rem+var(--tab-bar-space)+var(--fab-space,0px)+env(safe-area-inset-bottom))]', $html);
-        $this->assertSame(4, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]'));
+        $this->assertSame(1, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))]'));
+        $this->assertSame(3, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+var(--item-search-space,0px)+env(safe-area-inset-bottom))]'));
         $this->assertSame(1, substr_count($html, 'bottom-[calc(0.75rem+var(--tab-bar-space)+var(--fab-space,0px)+env(safe-area-inset-bottom))]'));
     }
 
@@ -48,6 +49,25 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString("\$dispatch('quick-add', { kind: 'lists', listId: section.list.id })", $html);
         $this->assertStringContainsString("\$dispatch('quick-add', { kind: 'pantry', listId: section.list.id })", $html);
         $this->assertStringNotContainsString('sectionTexts', $html);
+    }
+
+    public function test_one_list_or_place_is_searched_from_a_magnifier_left_of_the_plus(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // A magnifier next to the «+» of both composers, only for one list/place with items; both hide while it is open.
+        $this->assertSame(2, substr_count($html, 'data-item-search-fab class="fab-search"'));
+        $this->assertStringContainsString("search=\"route.view === 'list' && list && itemsOf(list.id).length > 0\"", file_get_contents(resource_path('views/app.blade.php')));
+        $this->assertStringContainsString('x-show="fabVisible && !keyboardOpen && !itemSearchOpen" x-transition.opacity data-quick-add-fab', $html);
+        // One bar in the app shell: a non-modal dialog docked like the composer, the shared search field, a ✕ that closes.
+        $this->assertSame(1, substr_count($html, 'x-ref="itemSearch" class="composer" data-item-search'));
+        $this->assertStringContainsString('@close="itemSearchClosed()" @keydown.escape.prevent="closeItemSearch()"', $html);
+        $this->assertStringContainsString('x-model="itemQuery" class="field w-full" data-item-search-input', $html);
+        $this->assertStringContainsString('data-item-search-close @pointerdown.prevent @mousedown.prevent @click="closeItemSearch()"', $html);
+        // The list filters its open and done rows; a place passes the search to its section; toasts move above the bar.
+        $this->assertStringContainsString('<template x-for="item in shownDoneItems" :key="item.id">', $html);
+        $this->assertStringContainsString("search: () => (itemSearchActive() ? itemQuery : '')", $html);
+        $this->assertSame(3, substr_count($html, 'var(--tab-bar-space)+var(--item-search-space,0px)+env(safe-area-inset-bottom)'));
     }
 
     public function test_filter_and_sort_are_icons_with_a_dropdown_in_the_switcher_row(): void
@@ -128,7 +148,7 @@ class AppShellTest extends TestCase
 
         // Done (used up) items only exist while shown: sections of both «Alle …» views and the single list.
         $this->assertSame(2, substr_count($html, '<template x-if="sectionDoneVisible(section.list.id)">'));
-        $this->assertStringContainsString('<template x-if="showDone">', $html);
+        $this->assertStringContainsString('<template x-if="showDone || itemSearchActive()">', $html);
         $this->assertStringNotContainsString('x-show="sectionDoneVisible(section.list.id)" class="mt-1', $html);
         $this->assertStringNotContainsString('<ul x-show="showDone"', $html);
         // The Menüplan's «Verlauf (n)» too (the history keeps growing).
@@ -201,17 +221,18 @@ class AppShellTest extends TestCase
         $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
 
         // <x-search-field>: «Listen durchsuchen», «Vorrat durchsuchen», products/units/shops, offers, the planner's
-        // «Gericht oder Rezept», the Menüplan's «Gericht oder Text» (a text field) and «Rezeptname».
-        $this->assertSame(7, substr_count($html, '<span data-search-field class="search-field relative block'));
-        $this->assertSame(7, substr_count($html, 'data-search-clear x-show="searchClearShown('));
-        $this->assertSame(6, substr_count($html, '<input type="search"'));
-        $this->assertSame(6, substr_count($html, 'type="search"'));
-        foreach (['sectionSearch', 'catalogSearch', 'search', 'query', 'adding.text', 'adding.query'] as $model) {
+        // «Gericht oder Rezept», the Menüplan's «Gericht oder Text» (a text field), «Rezeptname» and the search bar of
+        // one list or place (the magnifier left of the «+»).
+        $this->assertSame(8, substr_count($html, '<span data-search-field class="search-field relative block'));
+        $this->assertSame(8, substr_count($html, 'data-search-clear x-show="searchClearShown('));
+        $this->assertSame(7, substr_count($html, '<input type="search"'));
+        $this->assertSame(7, substr_count($html, 'type="search"'));
+        foreach (['sectionSearch', 'catalogSearch', 'search', 'query', 'adding.text', 'adding.query', 'itemQuery'] as $model) {
             $this->assertStringContainsString('x-show="searchClearShown('.$model.')"', $html);
         }
         // The ✕ never takes the focus (no keyboard opens, an open one stays), 44 px, «Suche leeren».
-        $this->assertSame(7, substr_count($html, '@pointerdown.prevent @mousedown.prevent @click="clearSearch($event)'));
-        $this->assertSame(7, substr_count($html, ':aria-label="$t(\'Clear search\')"'));
+        $this->assertSame(8, substr_count($html, '@pointerdown.prevent @mousedown.prevent @click="clearSearch($event)'));
+        $this->assertSame(8, substr_count($html, ':aria-label="$t(\'Clear search\')"'));
         // The planner's ✕ also forgets the name search; the products' ✕ sits left of the scan button.
         $this->assertStringContainsString('@click="clearSearch($event); clearQuery()"', $html);
         $this->assertStringContainsString("x-bind:style=\"{ '--search-end': route.view === 'products' ? '3rem' : null }\"", $html);

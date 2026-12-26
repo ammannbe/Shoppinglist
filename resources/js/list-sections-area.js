@@ -14,9 +14,11 @@ import { isPantry } from './pantry.js';
  * @param {object} options
  * @param {(listId: string) => object[]} options.itemsOf items of a list (sorted, without hidden ones)
  * @param {(ids: string[]) => Promise<void>} options.removeItems
- * @param {() => boolean} [options.searchable] whether the search applies (only in «Alle …»)
+ * @param {() => boolean} [options.searchable] whether the search field on top applies (only in «Alle …»)
+ * @param {(inline: string) => string} [options.query] the search to apply, given the field's (one place: the
+ *        magnifier bar's search, item-search.js); default the field's
  */
-export function listSectionsState({ itemsOf, removeItems, searchable = () => true }) {
+export function listSectionsState({ itemsOf, removeItems, searchable = () => true, query = (inline) => inline }) {
     return {
         // Search over all sections (device only, not kept).
         sectionSearch: '',
@@ -25,14 +27,21 @@ export function listSectionsState({ itemsOf, removeItems, searchable = () => tru
 
         /** Sections of the given lists (`listSections`), filtered by the search. */
         sectionsOf(lists) {
-            return listSections(lists, itemsOf, this.sectionSearching() ? this.sectionSearch : '');
+            return listSections(lists, itemsOf, this.sectionQuery());
+        },
+        /** The search applied: the field's in «Alle …», the magnifier bar's in one place (`query`). */
+        sectionQuery() {
+            return query(searchable() ? this.sectionSearch : '') ?? '';
         },
         sectionSearching() {
-            return searchable() && this.sectionSearch.trim() !== '';
+            return this.sectionQuery().trim() !== '';
         },
         /** Empty state instead of sections (`sectionsEmptyState`): 'none', 'nothing-found', 'missing' or null. */
         sectionEmpty(all = true) {
-            return sectionsEmptyState({ entries: this.sectionEntries, sections: this.sections.length, searching: this.sectionSearching(), all });
+            return sectionsEmptyState({
+                entries: this.sectionEntries, sections: this.sections.length, searching: this.sectionSearching(), all,
+                exists: this.sectionTargetExists ? this.sectionTargetExists() : true,
+            });
         },
         sectionDoneVisible(listId) {
             return this.sectionSearching() || Boolean(this.sectionDoneShown[listId]);

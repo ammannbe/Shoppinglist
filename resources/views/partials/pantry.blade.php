@@ -10,7 +10,8 @@
     and the search over all places, then every place as a section with its open items (check = used up), a «+» that
     opens the quick add composer for it, the used up items (collapsed, "Restock" in the row actions). The name
     (`.section-title`) opens the place in this view. One place: sorting and dragging (like a list), open items (category
-    headings when sorted by category) and used up items; no search. Adding: the «+» at the bottom right (<x-quick-add>,
+    headings when sorted by category) and used up items; its search is the magnifier left of the «+» (item-search.js,
+    the bar of the app shell). Adding: the «+» at the bottom right (<x-quick-add>,
     below). Item rows, the edit dialog, undo and photos are the shared ones of the app shell. «Aus Foto erfassen» is a
     camera icon in the composer (AI assistant only, needs a connection: offline greyed out with a tooltip): it reads
     photos and saves the recognized items into the composer's place. The dialogs (restock, place for the photos when the place is gone
@@ -23,6 +24,7 @@
     getItem: (id) => findItem(id), removeList: (id, removed) => removeUnusedList(id, removed),
     view: () => (route.view === 'pantry' ? route.id : null),
     shown: () => route.view === 'pantry',
+    search: () => (itemSearchActive() ? itemQuery : ''),
     scan: { products: () => $store.data.products, addCode: (name, raw, store, format) => addProductCode(name, raw, store, format),
         setCategory: (name, category) => setProductCategory(name, category), categoryOf: (name) => categoryOf(name), amountText: (item) => amount(item),
         chooseProduct: (request) => chooseScanProduct(request), storeTags: () => codeStoreOptions().map((option) => option.tag) } })">
@@ -49,7 +51,7 @@
          `shoppinglist.quick-add-place`, else the place of the newest item). «Aus Foto erfassen» (camera, AI assistant
          only, needs a connection) reads photos into the composer's place; progress and errors show at its section. --}}
     <x-quick-add kind="pantry" shown="route.view === 'pantry' && $store.data.loaded" targets="places"
-        fixed="shownPlace ? shownPlace.id : null" add="insertItemInto(listId, parsed)">
+        fixed="shownPlace ? shownPlace.id : null" add="insertItemInto(listId, parsed)" search="shownPlace && itemsOf(shownPlace.id).length > 0">
         <x-slot:actions>
             <span x-show="$store.sync.user?.assistant && target" class="relative inline-flex shrink-0" data-offline-anchor>
                 <x-offline-tip key-expr="`photo-${target?.id}`" align="end" />

@@ -17,7 +17,7 @@
     App shell: cached by the service worker and used offline. It must not contain user data
     or server side translations, the UI translates itself ($t) and reads the local database.
 --}}
-<body class="min-h-dvh bg-stone-50 text-stone-900 antialiased" :class="{ 'is-offline': !$store.sync.online, 'has-tab-bar': showTabBar, 'has-fab': ['lists', 'list', 'pantry'].includes(route.view) }" x-data="shoppinglist" x-cloak>
+<body class="min-h-dvh bg-stone-50 text-stone-900 antialiased" :class="{ 'is-offline': !$store.sync.online, 'has-tab-bar': showTabBar, 'has-fab': ['lists', 'list', 'pantry'].includes(route.view), 'has-item-search': itemSearchOpen }" x-data="shoppinglist" x-cloak>
     <header class="sticky top-0 z-10 border-b border-stone-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div class="mx-auto flex h-12 max-w-xl items-center gap-2 px-3">
             <a :href="backLink" @click.prevent="goBack()" x-show="!tab && route.view !== 'offline'" class="icon-button" :aria-label="$t('Back')">
@@ -175,11 +175,14 @@
             {{-- Only built while shown: a place (#/pantry/<id>) sets `list` too --}}
             <template x-if="list && route.view === 'list'">
                 <div>
-                    <p x-show="!openItems.length" class="py-6 text-center text-stone-500" x-text="inPantry ? $t('Nothing at home yet.') : $t('Nothing to buy.')"></p>
+                    <p x-show="!openItems.length && !itemSearchActive()" class="py-6 text-center text-stone-500" x-text="inPantry ? $t('Nothing at home yet.') : $t('Nothing to buy.')"></p>
+                    {{-- Search (magnifier left of the «+», item-search.js): nothing matches --}}
+                    <p x-show="itemSearchActive() && !shownOpenItems.length && !shownDoneItems.length" class="py-6 text-center text-stone-500" data-item-search-empty
+                        x-text="$t('Nothing found in “:name”.', { name: list.name })"></p>
 
                     {{-- Filtered by shop (icon in the switcher row): how many are hidden, one tap shows all again --}}
-                    <p x-show="shownOpenItems.length < openItems.length" class="mb-2 flex flex-wrap items-center gap-x-3 text-sm text-stone-500">
-                        <span x-text="$t('Hidden (other shops): :count', { count: openItems.length - shownOpenItems.length })"></span>
+                    <p x-show="shownOpenItems.length < searchedItems(openItems).length" class="mb-2 flex flex-wrap items-center gap-x-3 text-sm text-stone-500">
+                        <span x-text="$t('Hidden (other shops): :count', { count: searchedItems(openItems).length - shownOpenItems.length })"></span>
                         <button type="button" class="touch-target font-medium text-stone-700 underline" @click="clearStoreFilter()" x-text="$t('Show all shops')"></button>
                     </p>
 
@@ -200,15 +203,16 @@
                         </template>
                     </div>
 
-                    <div x-show="doneItems.length" class="mt-6">
+                    {{-- Done items, collapsed; while searching the matches are shown (like «Alle Listen») --}}
+                    <div x-show="shownDoneItems.length" class="mt-6">
                         <div class="mb-2 flex items-center justify-between">
-                            <button type="button" class="min-h-11 text-sm font-medium text-stone-600" @click="showDone = !showDone"
-                                x-text="`${inPantry ? $t('Used up') : $t('Done')} (${doneItems.length}) ${showDone ? '▾' : '▸'}`"></button>
-                            <button type="button" class="min-h-11 text-sm text-stone-600 underline" @click="clearDone()" x-text="inPantry ? $t('Clear used up') : $t('Clear done')"></button>
+                            <button type="button" class="min-h-11 text-sm font-medium text-stone-600" @click="showDone = !showDone" :aria-expanded="showDone || itemSearchActive()"
+                                x-text="`${inPantry ? $t('Used up') : $t('Done')} (${shownDoneItems.length}) ${showDone || itemSearchActive() ? '▾' : '▸'}`"></button>
+                            <button type="button" x-show="!itemSearchActive()" class="min-h-11 text-sm text-stone-600 underline" @click="clearDone()" x-text="inPantry ? $t('Clear used up') : $t('Clear done')"></button>
                         </div>
-                        <template x-if="showDone">
+                        <template x-if="showDone || itemSearchActive()">
                             <ul class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
-                                <template x-for="item in doneItems" :key="item.id">
+                                <template x-for="item in shownDoneItems" :key="item.id">
                                     <x-swipe-row actions="itemActions(item)" class="text-stone-400">
                                         <x-item-row done />
                                     </x-swipe-row>
@@ -224,7 +228,7 @@
              alone is the target, «Alle Listen» offers a chip (last used, else the list of the newest item). The shop
              picker (native select on top of the badge) sets the shop of new items until changed (`newItemStore`). --}}
         <x-quick-add kind="lists" shown="['lists', 'list'].includes(route.view) && $store.data.loaded" targets="shownLists"
-            fixed="route.view === 'list' && list ? list.id : null"
+            fixed="route.view === 'list' && list ? list.id : null" search="route.view === 'list' && list && itemsOf(list.id).length > 0"
             add="insertItemInto(listId, { ...parsed, stores: newItemStore ? [newItemStore] : [] })">
             <x-slot:store>
                 <label class="field relative flex shrink-0 cursor-pointer items-center px-2" :title="newItemStore ? storeLabel(newItemStore) : $t('Shop')">
@@ -241,6 +245,9 @@
                 </label>
             </x-slot:store>
         </x-quick-add>
+
+        {{-- Search inside one list or place: the magnifier left of the «+» opens this bar (item-search.js) --}}
+        <x-item-search />
 
         @include('partials.pantry')
         @include('partials.settings')
@@ -915,7 +922,7 @@
          (not offline, no sync error); «Später» hides it for this session (~12 h). Not while a toast shows; the install hint
          waits while it shows. The wrapper lets taps through, only the pill takes them. --}}
     <div x-show="$store.update.visible && !$store.undo.toast && !$store.notice.text" x-transition.opacity
-        data-update-notice class="pointer-events-none fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-xl justify-center">
+        data-update-notice class="pointer-events-none fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+var(--item-search-space,0px)+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-xl justify-center">
         <div role="status" aria-live="polite" class="pointer-events-auto flex max-w-full items-center gap-1 rounded-full bg-emerald-800 py-0.5 pr-1 pl-4 text-sm text-white shadow-lg">
             <span class="min-w-0 truncate" x-text="$t('New version available')"></span>
             <button type="button" class="min-h-11 shrink-0 rounded-full px-3 font-semibold underline" @click="$store.update.reload()" x-text="$t('Reload')"></button>
@@ -925,7 +932,7 @@
 
     {{-- Short notices (e.g. offline) --}}
     <div x-show="$store.notice.text" x-transition role="alert" data-notice
-        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-1 text-sm text-white shadow-lg"
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+var(--item-search-space,0px)+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-1 text-sm text-white shadow-lg"
         @click="$store.notice.text = null">
         <span class="min-w-0 flex-1 py-2 break-words" x-text="$store.notice.text"></span>
         {{-- Optional action, e.g. «Zuweisen» for a scanned unknown code --}}
@@ -935,7 +942,7 @@
 
     {{-- Undo deletion; also short hints with a second action (Vorrat: «<name> aufgebraucht.» with «Nachkaufen», pantry-hint.js) --}}
     <div x-show="$store.undo.toast" x-transition role="status" aria-live="polite" data-undo-toast
-        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-1 text-sm text-white shadow-lg">
+        class="fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+var(--item-search-space,0px)+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-1 text-sm text-white shadow-lg">
         <span class="min-w-0 flex-1 py-2 break-words line-clamp-2" x-text="$store.undo.toast?.message"></span>
         <button type="button" x-show="$store.undo.toast?.action" class="-mx-1 min-h-11 shrink-0 px-1 font-semibold text-emerald-300 uppercase" @click="$store.undo.runAction()" x-text="$store.undo.toast?.action?.label"></button>
         <button type="button" class="-mx-1 min-h-11 shrink-0 px-1 font-semibold text-emerald-300 uppercase" @click="$store.undo.undo()" x-text="$t('Undo')"></button>

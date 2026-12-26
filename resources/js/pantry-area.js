@@ -76,7 +76,8 @@ function plain(entries) {
  *        setCategory, categoryOf, amountText
  */
 export function pantryArea({
-    lists, itemsOf, units, addItem, updateItem, removeItems, createList, getItem = async () => null, removeList = async () => {}, view = () => null, shown = () => true, scan = {},
+    lists, itemsOf, units, addItem, updateItem, removeItems, createList, getItem = async () => null, removeList = async () => {}, view = () => null, shown = () => true,
+    search = () => '', scan = {},
 }) {
     // Resolves the restock list asked for by a scan (askRestockList): the id, '' for a new list, null when closed.
     let restockResolve = null;
@@ -85,7 +86,8 @@ export function pantryArea({
 
     return {
         // Sections, used up items and the search (only in «Alle Orte»), shared with «Alle Listen».
-        ...listSectionsState({ itemsOf, removeItems, searchable: () => !view() }),
+        // One place: the search of the magnifier bar (item-search.js, `search`) instead of the field of «Alle Orte».
+        ...listSectionsState({ itemsOf, removeItems, searchable: () => !view(), query: (inline) => (view() ? search() : inline) }),
         // Scan button and keyboard-wedge scans of the Vorrat («Einlagern», «Aufbrauchen», «+ Nachkaufen»).
         ...pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, ...scan }),
         // Inventur («Inventur starten» in the «…» of a place and of «Alle Orte»): inventory-area.js + scanner/inventory.js.
@@ -164,6 +166,10 @@ export function pantryArea({
         },
         get sectionEntries() {
             return this.places.length;
+        },
+        /** One place: whether it exists on this device (a search without match is «nothing found», not «missing»). */
+        sectionTargetExists() {
+            return Boolean(this.shownPlace);
         },
 
         // ---- restocking: a copy onto a shopping list, the pantry item is used up

@@ -1335,5 +1335,10 @@
     "None of these": "Keins davon",
     "Kept as heard (suggestion “:name”)": "Wie gehört behalten (Vorschlag «:name»)",
     "Instead of “:heard”": "statt «:heard»",
-    "No, as heard": "Nein"
+    "No, as heard": "Nein",
+    "Search this list": "Diese Liste durchsuchen",
+    "Search this place": "Diesen Ort durchsuchen",
+    "Search “:name”": "«:name» durchsuchen",
+    "Close search": "Suche schliessen",
+    "Nothing found in “:name”.": "Nichts gefunden in «:name»."
 }
