@@ -1268,7 +1268,6 @@
     "Start recording": "Aufnahme starten",
     "Listening …": "Ich höre zu …",
     "Speak, sentence by sentence.": "Sprich, Satz für Satz.",
-    "Hold the microphone while you speak.": "Halte das Mikrofon gedrückt, während du sprichst.",
     "Tap the microphone and speak.": "Tippe aufs Mikrofon und sprich.",
     "Recognised": "Erkannt",
     "… being recognised": "… wird erkannt",
@@ -1335,5 +1334,12 @@
     "None of these": "Keins davon",
     "Kept as heard (suggestion “:name”)": "Wie gehört behalten (Vorschlag «:name»)",
     "Instead of “:heard”": "statt «:heard»",
-    "No, as heard": "Nein"
+    "No, as heard": "Nein",
+    "Release to send": "Loslassen zum Senden",
+    "Recording … release to send.": "Aufnahme läuft … loslassen zum Senden.",
+    "Hold the microphone while you speak. Releasing sends it.": "Halte das Mikrofon gedrückt, während du sprichst. Loslassen sendet.",
+    "Recording mode": "Aufnahme",
+    "Tap to talk": "Antippen",
+    "Microphone ready: hold it while you speak.": "Mikrofon bereit: Halte es gedrückt, während du sprichst.",
+    "Too short: hold the microphone while you speak.": "Zu kurz: Halte das Mikrofon gedrückt, während du sprichst."
 }
