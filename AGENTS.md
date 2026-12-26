@@ -126,9 +126,10 @@ Shoppinglist: offline-first PWA for shared shopping lists. One Laravel app serve
   `version > stored`, API answers always apply (current truth, also with a lower version, e.g. after a backup restore of the AccountManager); 404 sets `none` and keeps the version; unknown subjects are ignored (the OIDC
   login fetches the snapshot: `syncOnSignIn()`, 5 s, failures keep the last state and log a warning). `entitlements:sync`
   (daily 04:30) for every linked user. Stored when the driver or the admin source is `account-manager` and configured.
-- Webhook `POST /api/account-manager/webhook`: open with mirrored households or synced entitlements, otherwise 404;
-  `entitlements.changed` applied right away (with the `event_id` row in one transaction; `service` must be ours, else 422),
-  `user.deleted` queued (`DeleteAccountManagerUser`), unknown types 204.
+- Webhook `POST /api/account-manager/webhook`: open with mirrored households, synced entitlements, mirrored announcements
+  or `ACCOUNT_MANAGER_REPORT_USERS`, otherwise 404; `entitlements.changed` applied right away (with the `event_id` row in
+  one transaction; `service` must be ours, else 422), `user.deleted` queued (`DeleteAccountManagerUser`), `app_user.deleted`
+  synchronous (below), unknown types 204.
 - Access (driver account-manager): `EnsureEntitlementAccess` (web group) blocks linked users with status `suspended`,
   `requested` or `none`. JSON requests (`/me`, sync, planner …) get 403 `{message, access: suspended|disabled}` and keep the
   session; page requests sign out and show «Dein Zugang zu :app ist gesperrt.» / «… ist nicht freigeschaltet.» on the login
@@ -140,7 +141,18 @@ Shoppinglist: offline-first PWA for shared shopping lists. One Laravel app serve
   admin-less one goes to its longest member, an empty one is deleted; mirrored: only leaving); products, shops, offers,
   planned recipes, planner state, passkeys go with the user (FK cascades); week plans are handed over or deleted like lists, sessions (database driver) and photos of own
   products unless items still show them. Removing the access is no deletion (`status: none`).
-- Tests: `AccountManagerEntitlementsTest`.
+- `shared_content` (optional in `user.deleted` and `app_user.deleted`, `UserDeletion::mode()`): `transfer` = the handover
+  above, `delete` = shared lists and week plans are deleted too (the deleted one moves to a remaining member as tombstone,
+  because `owner_id` cascades and the members' devices would never get the deletion); missing/unknown = `DEFAULT_MODE`
+  (`transfer`, no env; "Delete account" in the settings uses it too). Households are left in both modes.
+- `app_user.deleted` (a moderator deletes a reported LOCAL user; `data.user.external_id` = our user id, `email` optional):
+  answered synchronously (the AccountManager waits 10 s, no retries): 200 `{"result":"deleted"}` / `{"result":"not_found"}`
+  (unknown id; a repeated `event_id` never deletes, the event id is claimed first), 409 `{"result":"refused","reason":…}`
+  checked in this order: `mismatch` (email given and not the user's, case-insensitive), `linked` (`oidc_sub`: only
+  `user.deleted` of the person), `protected` (`AUTH_LOCAL_EMERGENCY_EMAILS`, the app's only admins); a refused or failed
+  event is released. Deletion = `UserDeletion` (no mails), `Log::info` with user id and event id only; the
+  `ReportsToAccountManager` `deleted` hook reports the deletion, so the AccountManager row goes away.
+- Tests: `AccountManagerEntitlementsTest`, `AccountManagerAppUserDeletionTest`.
 
 ## Announcements from the AccountManager
 
