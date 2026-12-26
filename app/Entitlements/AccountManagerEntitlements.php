@@ -44,12 +44,13 @@ class AccountManagerEntitlements
     /**
      * Webhook user.deleted: the user and their private contents are deleted (unknown subjects: nothing).
      */
-    public function handleDeleted(string $sub): void
+    public function handleDeleted(string $sub, ?string $sharedContent = null): void
     {
         $user = User::query()->where('oidc_sub', $sub)->first();
 
         if ($user !== null) {
-            app(UserDeletion::class)->delete($user);
+            app(UserDeletion::class)->delete($user, $sharedContent);
+            Log::info('Deleted a user on request of the AccountManager (user.deleted).', ['user_id' => $user->getKey(), 'shared_content' => UserDeletion::mode($sharedContent)]);
         }
     }
 
