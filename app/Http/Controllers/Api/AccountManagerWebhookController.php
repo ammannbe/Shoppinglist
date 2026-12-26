@@ -97,7 +97,7 @@ class AccountManagerWebhookController extends Controller
             $deleted = Validator::make($data, ['user.sub' => ['required', 'string', 'max:255']])->validate();
 
             if ($this->accept($event)) {
-                DeleteAccountManagerUser::dispatch($deleted['user']['sub']);
+                DeleteAccountManagerUser::dispatch($deleted['user']['sub'], self::sharedContent($data));
             }
 
             return response()->noContent();
@@ -114,6 +114,16 @@ class AccountManagerWebhookController extends Controller
 
         // Unknown types (later extensions) are acknowledged.
         return response()->noContent();
+    }
+
+    /**
+     * The optional `shared_content` ("transfer" | "delete"); anything else is the app's default (UserDeletion::mode()).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function sharedContent(array $data): ?string
+    {
+        return is_string($data['shared_content'] ?? null) ? $data['shared_content'] : null;
     }
 
     /**
