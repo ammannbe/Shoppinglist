@@ -623,14 +623,16 @@ export function voiceSheet({
         },
         editRow(key) {
             const row = this.rows.find((each) => each.key === key);
-            if (row) this.editing = { key, name: row.name, amount: row.amount ?? '', unit: row.unit ?? '' };
+            if (row) this.editing = { key, name: row.name, amount: row.amount ?? '', unit: row.unit ?? '', note: row.note ?? '' };
         },
         saveEdit() {
             const edit = this.editing;
             if (!edit) return;
             this.editing = null;
             if (!String(edit.name).trim()) return;
-            this.save(setRowEdit(this.session, edit.key, { name: String(edit.name), amount: edit.amount === '' ? null : Number(String(edit.amount).replace(',', '.')), unit: edit.unit }));
+            this.save(setRowEdit(this.session, edit.key, {
+                name: String(edit.name), amount: edit.amount === '' ? null : Number(String(edit.amount).replace(',', '.')), unit: edit.unit, note: edit.note ?? '',
+            }));
         },
 
         // ---- apply, discard

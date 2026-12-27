@@ -18,7 +18,7 @@ import { mergedAmount, metricUnit, normalizeName } from '../helpers.js';
 import { ALL_PLACES, scopePlaceIds } from '../scanner/inventory.js';
 import { inversePatch as inverse } from '../scanner/pantry-scan.js';
 import { canonicalName, matchItem } from './match.js';
-import { rowCorrection } from './preview.js';
+import { editedEntry, rowCorrection, withNote } from './preview.js';
 import { ACCEPT, REVERT } from './repair.js';
 
 const round = (value) => Math.round(value * 1000) / 1000;
@@ -76,21 +76,26 @@ function change(entry, item, { placeId, known }) {
     if (op === 'set') {
         if (open) {
             if (entry.amount === null || entry.amount === undefined) {
-                return entry.note && entry.note !== open.note ? { change: 'set', patch: { note: entry.note }, result: { amount: open.amount, unit: open.unit } } : { change: 'same', reason: 'kept' };
+                const noted = withNote({}, entry.note, open);
+
+                return 'note' in noted ? { change: 'set', patch: noted, result: { amount: open.amount, unit: open.unit } } : { change: 'same', reason: 'kept' };
             }
             const converted = convertAmount(entry.amount, entry.unit, open.unit);
             const patch = converted === null ? { amount: entry.amount, unit: entry.unit ?? null } : { amount: converted };
             if (patch.amount === 0) return { change: 'gone', patch: { done: true } };
             const same = converted !== null && Number(open.amount ?? (open.unit ? null : 1)) === converted;
 
-            return same ? { change: 'same', reason: 'equal' } : { change: 'set', patch, result: { amount: patch.amount, unit: 'unit' in patch ? patch.unit : open.unit } };
+            const noted = withNote(patch, entry.note, open);
+            if (same && 'note' in noted) return { change: 'set', patch: { note: noted.note }, result: { amount: open.amount, unit: open.unit } };
+
+            return same ? { change: 'same', reason: 'equal' } : { change: 'set', patch: noted, result: { amount: patch.amount, unit: 'unit' in patch ? patch.unit : open.unit } };
         }
         if (entry.amount === 0) return { change: 'same', reason: 'absent' };
     }
     // add (and set without an open item)
     if (open) {
         const merged = mergedAmount(open, { amount: entry.amount ?? null, unit: entry.amount !== null && entry.amount !== undefined ? entry.unit : open.unit });
-        if (merged !== null) return { change: 'more', patch: { amount: merged }, result: { amount: merged, unit: open.unit } };
+        if (merged !== null) return { change: 'more', patch: withNote({ amount: merged }, entry.note, open), result: { amount: merged, unit: open.unit } };
 
         return { change: 'new', fields: fieldsOf(entry, known), placeId, mismatch: open };
     }
@@ -99,7 +104,7 @@ function change(entry, item, { placeId, known }) {
             ? { done: false, amount: convertAmount(entry.amount, entry.unit, used.unit) ?? entry.amount, ...(convertAmount(entry.amount, entry.unit, used.unit) === null ? { unit: entry.unit ?? null } : {}) }
             : { done: false };
 
-        return { change: 'reopen', patch, result: { amount: patch.amount ?? used.amount, unit: 'unit' in patch ? patch.unit : used.unit } };
+        return { change: 'reopen', patch: withNote(patch, entry.note, used), result: { amount: patch.amount ?? used.amount, unit: 'unit' in patch ? patch.unit : used.unit } };
     }
 
     return { change: 'new', fields: fieldsOf(entry, known), placeId };
@@ -119,7 +124,7 @@ function change(entry, item, { placeId, known }) {
  * @param {string|null} [options.category] only this category (`categoryOf`)
  * @param {(name: string) => string|null} [options.categoryOf]
  * @param {object} [options.choices] { key: { selected, item } } (`item`: an id chosen for an ambiguous name)
- * @param {object} [options.edits] { key: { name, amount, unit } }
+ * @param {object} [options.edits] { key: { name, amount, unit, note } }
  * @param {string[]} [options.known] product names (synonyms keep the user's own name)
  * @param {object} [options.repairs] decisions on corrections { id: 'accept' | 'revert' | name } (session `repairs`)
  */
@@ -137,7 +142,7 @@ export function pantryRows({
         const original = decision === REVERT ? { ...given, name: given.correction.heard, itemId: null }
             : decision && decision !== ACCEPT ? { ...given, name: decision, itemId: null } : given;
         const edit = edits[original.key];
-        const entry = edit ? { ...original, name: edit.name || original.name, amount: edit.amount, unit: edit.unit, note: edit.amount !== null ? null : original.note } : original;
+        const entry = editedEntry(original, edit);
         const correction = edit ? null : rowCorrection(given.correction ?? null, { decision, uncertain: Boolean(given.uncertain), applied: original.name });
         const byId = original.itemId ? pool.find((item) => item.id === original.itemId) ?? null : null;
         const found = byId ? { item: byId } : matchItem({ name: entry.name, items: [...pool].sort((a, b) => Number(a.done) - Number(b.done)), chosen: choices[original.key]?.item ?? null });

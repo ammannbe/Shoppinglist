@@ -342,6 +342,12 @@ export function splitItems(input, known = []) {
             return `\u0000${kept.length - 1}\u0000`;
         });
     }
+    // A note in brackets («Milch (laktosefrei, Bio)», `bracketNote`) is one part with its item.
+    text = text.replace(/\([^()\n]*\)/g, (match) => {
+        kept.push(match);
+
+        return `\u0000${kept.length - 1}\u0000`;
+    });
     // Sentence ends: a dot (?, !) followed by a space, not after an abbreviation or a number.
     text = text.replace(/([\p{L}\d]+)([.!?…]+)\s+/gu, (whole, word, mark) => (
         mark === '.' && (ABBREVIATIONS.has(word.toLowerCase()) || /^\d+$/.test(word)) ? whole : `${word}\n`));
@@ -367,8 +373,20 @@ export function splitItems(input, known = []) {
  */
 export function parseItems(input, units = [], { known = [], capitalize = false } = {}) {
     return splitItems(input, known)
-        .map((part) => parseItemPhrase(part, units, { capitalize }))
+        .map((part) => bracketNote(parseItemPhrase(part, units, { capitalize }), known))
         .filter((item) => item.name && !LEADING_FILLERS.has(fold(item.name)) && fold(item.name) !== 'sowie');
+}
+
+/**
+ * A note in brackets at the end of the name: «2 l Milch (laktosefrei)» → Milch, note «laktosefrei» (added to a vague
+ * amount's note). A known product with brackets («Spinat (tiefgekühlt)», standard products) keeps its name.
+ */
+export function bracketNote(item, known = []) {
+    const match = /^(.*\S)\s*\(([^()]*)\)$/.exec(item?.name ?? '');
+    if (!match || known.some((name) => sameName(name, item.name))) return item;
+    const note = [item.note, match[2].trim()].filter(Boolean).join(', ').slice(0, 255);
+
+    return { ...item, name: match[1].trim(), note: note || item.note || null };
 }
 
 /** The fields of an item to insert (no `none` flag): { name, amount, unit, note }. */
