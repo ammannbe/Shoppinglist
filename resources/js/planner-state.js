@@ -313,6 +313,17 @@ export function withoutPlanned(suggestions, planned) {
     return suggestions.filter((suggestion) => !keys.has(suggestion.key));
 }
 
+/**
+ * Rows of the name search: every recipe the recipe app found, in its order. Unlike the suggestions a recipe planned
+ * already (same key) is never hidden (otherwise a bookmarked «Lasagne» read «No recipe matches»), it is marked with
+ * the state of its entry: `plannedState` 'saved' (bookmarked) or 'scheduled'. «Einplanen» then updates that entry.
+ */
+export function foundRows(found, planned) {
+    const states = new Map((planned ?? []).filter((recipe) => recipe?.key).map((recipe) => [recipe.key, recipe.state === 'saved' ? 'saved' : 'scheduled']));
+
+    return (found ?? []).map((recipe) => (states.has(recipe.key) ? { ...recipe, plannedState: states.get(recipe.key) } : recipe));
+}
+
 /** Recipes not to suggest again (`exclude` of POST /planner/suggestions, max. 100 each: the latest). */
 export function suggestionExclude(suggestions) {
     return {

@@ -3,9 +3,9 @@ import {
     legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, OPTION_DEFAULTS, plannerOptions, plannerSelection, recipePayload,
     rejectSuggestion, REJECTED_LIMIT, remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, suggestionExclude, WISHES, withPersons,
     sheetBlocked, sheetHasDay, sheetSaveDisabled, SHEET_BOOKMARK, SETTINGS_POPUP, settingsInPopup, settingsSummary,
-    changedOptions, nextOffersPage, OFFERS_PAGE_RESET_OPTIONS, offersPage, offersPageAfter, suggestionRequest, SYNCED_KEYS, syncedState, wishesText, withoutPlanned,
+    changedOptions, nextOffersPage, OFFERS_PAGE_RESET_OPTIONS, offersPage, offersPageAfter, suggestionRequest, SYNCED_KEYS, syncedState, wishesText, withoutPlanned, foundRows,
 } from '../../resources/js/planner-state.js';
-import { addDays } from '../../resources/js/meal-plan.js';
+import { addDays, plannedOfPlan } from '../../resources/js/meal-plan.js';
 
 describe('syncedState', () => {
     it('keeps only the suggestions, the rejected ones and the name search, as plain values', () => {
@@ -291,6 +291,35 @@ describe('remoteIsNewer', () => {
         expect(remoteIsNewer({ updated_at: 30 }, { state: {}, updated_at: 20 })).toBe(false);
         expect(remoteIsNewer({ updated_at: 0 }, { state: null, updated_at: 0 })).toBe(false);
         expect(remoteIsNewer(null, { state: { offers: [] }, updated_at: 1 })).toBe(true);
+    });
+});
+
+describe('foundRows', () => {
+    // Benjamin 2026-12-27: «Lasagne» was bookmarked in the Menüplan, the planner's name search then said
+    // «Kein Rezept in Ammanns Best gefunden.» because the hit was dropped like a planned suggestion.
+    const found = [{ key: 'recipe-7', recipe_id: 7, name: 'Lasagne' }, { key: 'recipe-9', recipe_id: 9, name: 'Lasagne verde' }];
+
+    it('keeps a found recipe that is bookmarked or scheduled already and marks it', () => {
+        const planned = [{ key: 'recipe-7', state: 'saved', planned: true }, { key: 'recipe-9', state: 'scheduled', planned: true }];
+
+        expect(foundRows(found, planned)).toEqual([
+            { key: 'recipe-7', recipe_id: 7, name: 'Lasagne', plannedState: 'saved' },
+            { key: 'recipe-9', recipe_id: 9, name: 'Lasagne verde', plannedState: 'scheduled' },
+        ]);
+    });
+
+    it('keeps a recipe bookmarked in the Menüplan add dialog (suggestion_key recipe-<id>)', () => {
+        const entry = { id: 'e1', meal_plan_id: 'p1', kind: 'recipe', title: 'Lasagne', state: 'saved', position: 1, recipe: { key: null, suggestion_key: 'recipe-7', source: 'recipes' } };
+        const planned = plannedOfPlan([entry], 'p1', []);
+
+        expect(withoutPlanned(found, planned).map((recipe) => recipe.name)).toEqual(['Lasagne verde']);
+        expect(foundRows(found, planned).map((recipe) => [recipe.name, recipe.plannedState ?? null])).toEqual([['Lasagne', 'saved'], ['Lasagne verde', null]]);
+    });
+
+    it('leaves the other hits unchanged, in the order of the recipe app', () => {
+        expect(foundRows(found, [{ key: 'idea-1', state: 'saved' }, { key: null, state: 'saved' }])).toEqual(found);
+        expect(foundRows(found, undefined)).toEqual(found);
+        expect(foundRows(undefined, [])).toEqual([]);
     });
 });
 
