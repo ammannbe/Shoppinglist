@@ -5,26 +5,21 @@
 {{--
     «Alle Listen» (#/, kind lists) and «Alle Orte» (#/pantry, kind pantry): the items of every shopping list resp. place,
     one section per list like the Menüplan's groups (resources/js/list-sections-area.js: `sections`, `sectionEntries`
-    and the state of `listSectionsState`). Search on top, then per section: the name as `.section-title` with the open
+    and the state of `listSectionsState`). Per section: the name as `.section-title` with the open
     count (selects the list/place in the switcher) and a «+» (44 px) that opens the quick add composer for this list
     (window event `quick-add`, <x-quick-add>; no inline entry per section any more), «Geteilt …» line, the default slot
     (e.g. the photo progress of a place), the open items
     (shared item row: check, swipe/long press actions, shop badges and recipe links), «Nichts auf der Liste», and the
     done (used up) items collapsed with «Erledigte entfernen» (undo). No dragging here (order in «Listen verwalten»
-    and in the list's own view). `all` (JS expression, pantry only): false = one place (#/pantry/<id>) with category
-    headings and dragging (the sort is the icon in the switcher row), no header and no search field (its search is the
-    magnifier bar of the app shell, item-search.js).
+    and in the list's own view). No search field: the magnifier left of the «+» opens the search bar of the app shell
+    (item-search.js), in «Alle …» it filters across all sections. `all` (JS expression, pantry only): false = one place
+    (#/pantry/<id>) with category headings and dragging (the sort is the icon in the switcher row), no header.
 --}}
 <div {{ $attributes->merge(['class' => 'space-y-5']) }}>
-    <div x-show="({{ $all }}) && sectionEntries" class="space-y-2">
-        @if ($pantry)
-            <p class="text-sm text-stone-500" x-text="$t('What you have at home, by place. Tick an item when it is used up.')"></p>
-        @endif
-        {{-- The label as a variable: a component tag's attribute must not contain double quotes --}}
-        @php($searchLabel = $pantry ? "\$t('Search the pantry')" : "\$t('Search the lists')")
-        <x-search-field model="sectionSearch" class="h-11" autocomplete="off" enterkeyhint="search"
-            x-bind:placeholder="{{ $searchLabel }}" x-bind:aria-label="{{ $searchLabel }}" />
-    </div>
+    @if ($pantry)
+        {{-- No search field on top: the search is the magnifier left of the «+» (item-search.js, the bar of the app shell) --}}
+        <p x-show="({{ $all }}) && sectionEntries" class="text-sm text-stone-500" x-text="$t('What you have at home, by place. Tick an item when it is used up.')"></p>
+    @endif
 
     {{-- Empty states: nothing yet (with the create popup), no match, a place of the route unknown on this device --}}
     <div x-show="sectionEmpty({{ $all }}) === 'none'" class="space-y-3 py-6 text-center">

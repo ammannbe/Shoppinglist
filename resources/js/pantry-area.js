@@ -85,9 +85,9 @@ export function pantryArea({
     let placeResolve = null;
 
     return {
-        // Sections, used up items and the search (only in «Alle Orte»), shared with «Alle Listen».
-        // One place: the search of the magnifier bar (item-search.js, `search`) instead of the field of «Alle Orte».
-        ...listSectionsState({ itemsOf, removeItems, searchable: () => !view(), query: (inline) => (view() ? search() : inline) }),
+        // Sections, used up items and the search, shared with «Alle Listen»: the magnifier bar's (item-search.js,
+        // `search`), in «Alle Orte» and in one place.
+        ...listSectionsState({ itemsOf, removeItems, query: search }),
         // Scan button and keyboard-wedge scans of the Vorrat («Einlagern», «Aufbrauchen», «+ Nachkaufen»).
         ...pantryScanArea({ lists, itemsOf, addItem, updateItem, removeItems, view, ...scan }),
         // Inventur («Inventur starten» in the «…» of a place and of «Alle Orte»): inventory-area.js + scanner/inventory.js.

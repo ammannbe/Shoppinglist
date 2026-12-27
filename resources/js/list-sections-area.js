@@ -5,7 +5,8 @@ import { isPantry } from './pantry.js';
 // «Alle Listen» (#/, `allLists`) and «Alle Orte» (#/pantry, pantry-area.js) share one markup (`<x-list-sections>`)
 // and this state: one section per list/place with its open items (adding: the «+» of the section opens the quick add
 // composer for that list, <x-quick-add>), the done (used up) items collapsed per section with «Erledigte entfernen»
-// (undo), and a search over all sections. Reads and writes the local database only (works offline).
+// (undo), and a search over all sections (the magnifier left of the «+» opens the search bar of the app shell,
+// item-search.js; no field on top). Reads and writes the local database only (works offline).
 
 /**
  * State and actions of the sections. Spread into a component (`...listSectionsState(…)`): methods only, no getters
@@ -14,14 +15,10 @@ import { isPantry } from './pantry.js';
  * @param {object} options
  * @param {(listId: string) => object[]} options.itemsOf items of a list (sorted, without hidden ones)
  * @param {(ids: string[]) => Promise<void>} options.removeItems
- * @param {() => boolean} [options.searchable] whether the search field on top applies (only in «Alle …»)
- * @param {(inline: string) => string} [options.query] the search to apply, given the field's (one place: the
- *        magnifier bar's search, item-search.js); default the field's
+ * @param {() => string} [options.query] the search to apply: the magnifier bar's (item-search.js), '' without one
  */
-export function listSectionsState({ itemsOf, removeItems, searchable = () => true, query = (inline) => inline }) {
+export function listSectionsState({ itemsOf, removeItems, query = () => '' }) {
     return {
-        // Search over all sections (device only, not kept).
-        sectionSearch: '',
         // Done (used up) items shown per list: { listId: true }.
         sectionDoneShown: {},
 
@@ -29,9 +26,9 @@ export function listSectionsState({ itemsOf, removeItems, searchable = () => tru
         sectionsOf(lists) {
             return listSections(lists, itemsOf, this.sectionQuery());
         },
-        /** The search applied: the field's in «Alle …», the magnifier bar's in one place (`query`). */
+        /** The search applied: the magnifier bar's, in «Alle …» and in one place (`query`). */
         sectionQuery() {
-            return query(searchable() ? this.sectionSearch : '') ?? '';
+            return String(query() ?? '');
         },
         sectionSearching() {
             return this.sectionQuery().trim() !== '';

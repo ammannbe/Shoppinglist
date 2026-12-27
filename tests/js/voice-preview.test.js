@@ -28,6 +28,7 @@ describe('voice session', () => {
     });
 
     it('is removed with the scan keys of the device', () => {
+        // `shoppinglist.voice-hold`: the setting of the removed hold-to-talk mode, still wiped on older devices.
         const data = new Map([[VOICE_KEY, '{}'], ['shoppinglist.voice-hold', '1'], ['shoppinglist.lists', 'x']]);
         const storage = { get length() { return data.size; }, key: (index) => [...data.keys()][index], removeItem: (key) => data.delete(key) };
         forgetScanState(storage);

@@ -6,8 +6,6 @@
 // it with the scan keys (scanner/scan-state.js, prefix `shoppinglist.voice`). Pure, tests tests/js/voice-session.test.js.
 
 export const VOICE_KEY = 'shoppinglist.voice';
-/** Hold-to-talk switched on (device only). */
-export const VOICE_HOLD_KEY = 'shoppinglist.voice-hold';
 
 const VERSION = 1;
 const MAX_SENTENCES = 200;

@@ -7,7 +7,7 @@
     actions (rename, share (owner), delete or leave; listActions); both end with «Inventur starten» (or «Inventur
     fortsetzen» and «Inventur verwerfen» with an open session; inventory-area.js: the scan dialog in the Inventur mode).
     «Alle Orte» and one place are <x-list-sections kind="pantry"> (the same markup and state as «Alle Listen»): the hint
-    and the search over all places, then every place as a section with its open items (check = used up), a «+» that
+    (the search over all places is the magnifier left of the «+»), then every place as a section with its open items (check = used up), a «+» that
     opens the quick add composer for it, the used up items (collapsed, "Restock" in the row actions). The name
     (`.section-title`) opens the place in this view. One place: sorting and dragging (like a list), open items (category
     headings when sorted by category) and used up items; its search is the magnifier left of the «+» (item-search.js,
@@ -51,7 +51,7 @@
          `shoppinglist.quick-add-place`, else the place of the newest item). «Aus Foto erfassen» (camera, AI assistant
          only, needs a connection) reads photos into the composer's place; progress and errors show at its section. --}}
     <x-quick-add kind="pantry" shown="route.view === 'pantry' && $store.data.loaded" targets="places"
-        fixed="shownPlace ? shownPlace.id : null" add="insertItemInto(listId, parsed)" search="shownPlace && itemsOf(shownPlace.id).length > 0">
+        fixed="shownPlace ? shownPlace.id : null" add="insertItemInto(listId, parsed)" search="allPlaces ? places.some((place) => itemsOf(place.id).length > 0) : Boolean(shownPlace) && itemsOf(shownPlace.id).length > 0">
         <x-slot:actions>
             <span x-show="$store.sync.user?.assistant && target" class="relative inline-flex shrink-0" data-offline-anchor>
                 <x-offline-tip key-expr="`photo-${target?.id}`" align="end" />
