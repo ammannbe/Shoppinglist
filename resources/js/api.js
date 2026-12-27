@@ -29,7 +29,7 @@ export function onResponseData(listener) {
 }
 
 export function createApi({ baseUrl = '', fetch: fetchImpl = globalThis.fetch.bind(globalThis), xsrfToken = cookieXsrfToken } = {}) {
-    async function request(method, path, body) {
+    async function request(method, path, body, { signal } = {}) {
         const headers = { Accept: 'application/json' };
         const token = xsrfToken();
         if (token) headers['X-XSRF-TOKEN'] = token;
@@ -41,6 +41,7 @@ export function createApi({ baseUrl = '', fetch: fetchImpl = globalThis.fetch.bi
             headers,
             credentials: 'same-origin',
             body: body === undefined || form ? body : JSON.stringify(body),
+            signal,
         });
 
         const data = response.status === 204 ? null : await response.json().catch(() => null);
@@ -61,7 +62,8 @@ export function createApi({ baseUrl = '', fetch: fetchImpl = globalThis.fetch.bi
     return {
         get: (path) => request('GET', path),
         // A FormData body is sent as multipart (file uploads).
-        post: (path, body) => request('POST', path, body ?? {}),
+        // `options.signal` aborts the request (e.g. a search replaced by a newer one).
+        post: (path, body, options) => request('POST', path, body ?? {}, options),
         put: (path, body) => request('PUT', path, body ?? {}),
         patch: (path, body) => request('PATCH', path, body ?? {}),
         delete: (path, body) => request('DELETE', path, body),

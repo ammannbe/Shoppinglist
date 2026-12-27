@@ -141,3 +141,104 @@ export function addCandidates({ saved = [], history = [] }, query = '', { histor
         empty: searching && any && !rows.saved.length && !rows.history.length,
     };
 }
+
+// ---- «Rezept aus …»: the recipe app searched with «Gericht oder Text» (POST /planner/recipe-search, online)
+
+/** Shortest search sent to the recipe app (the endpoint needs 2–100 characters). */
+export const RECIPE_SEARCH_MIN = 2;
+/** Pause after the last keystroke before the recipe app is asked. */
+export const RECIPE_SEARCH_DELAY = 400;
+
+/** The search sent to the recipe app (trimmed, spaces collapsed, max. 100 characters), or null when too short. */
+export function recipeSearchQuery(text) {
+    const query = String(text ?? '').trim().replace(/\s+/gu, ' ').slice(0, 100).trim();
+
+    return query.length >= RECIPE_SEARCH_MIN ? query : null;
+}
+
+/**
+ * Rows of «Rezept aus …»: each found recipe once (by key), in the recipe app's order, the words of the search marked
+ * (the recipe app matches the name as a whole, so a hit without a word match stays unmarked). Rows are
+ * `{ recipe, parts }`.
+ */
+export function recipeRows(recipes, query) {
+    const words = searchWords(query);
+    const seen = new Set();
+
+    return (recipes ?? []).flatMap((recipe) => {
+        const key = recipe.key ?? `recipe-${recipe.recipe_id}`;
+        if (seen.has(key)) return [];
+        seen.add(key);
+
+        return [{ recipe, parts: highlightParts(recipe.name, dishMatch(recipe.name, words) ?? []) }];
+    });
+}
+
+/**
+ * Debounced search of the recipe app: `run(text, enabled)` on every change of the field (and of online/connected);
+ * after `delay` ms without a change it calls `request(query, signal)`. A newer search aborts the older request and
+ * its late answer is dropped, so only the results of the current text are shown. `onChange` gets the state
+ * `{ query, results, searching, error }` (`error` = `message(error)`); `cancel()` stops everything (dialog closed).
+ *
+ * @param {{ request: (query: string, signal: AbortSignal) => Promise<object[]>, onChange: (state: object) => void,
+ *   message?: (error: unknown) => string, delay?: number }} options
+ */
+export function recipeSearcher({ request, onChange, message = () => '', delay = RECIPE_SEARCH_DELAY }) {
+    const idle = () => ({ query: null, results: [], searching: false, error: null });
+    let state = idle();
+    let timer = null;
+    let controller = null;
+    let run = 0;
+
+    const set = (changes) => {
+        state = { ...state, ...changes };
+        onChange(state);
+    };
+    const stop = () => {
+        clearTimeout(timer);
+        timer = null;
+        controller?.abort();
+        controller = null;
+        run++;
+    };
+
+    return {
+        run(text, enabled = true) {
+            const query = enabled ? recipeSearchQuery(text) : null;
+            if (query === state.query && (state.searching || !state.error)) return;
+            stop();
+            if (!query) {
+                set(idle());
+
+                return;
+            }
+            // The former results stay until the new ones arrive (no flicker while typing).
+            set({ query, searching: true, error: null });
+            const current = run;
+            timer = setTimeout(async () => {
+                timer = null;
+                controller = new AbortController();
+                const { signal } = controller;
+                try {
+                    const results = await request(query, signal);
+                    if (current === run) set({ results: Array.isArray(results) ? results : [], searching: false });
+                } catch (error) {
+                    if (current !== run || signal.aborted) return;
+                    set({ results: [], searching: false, error: message(error) || null });
+                } finally {
+                    if (current === run) controller = null;
+                }
+            }, delay);
+        },
+
+        /** Stops a pending search and forgets the last one (the next `run` starts afresh). */
+        cancel() {
+            stop();
+            state = idle();
+        },
+
+        get state() {
+            return state;
+        },
+    };
+}

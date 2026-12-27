@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { addCandidates, dishMatch, highlightParts, searchWords, titleKey } from '../../resources/js/meal-plan-search.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+    addCandidates, dishMatch, highlightParts, RECIPE_SEARCH_DELAY, recipeRows, recipeSearcher, recipeSearchQuery, searchWords, titleKey,
+} from '../../resources/js/meal-plan-search.js';
 
 const entry = (id, title) => ({ id, title });
 const marked = (row) => row.parts.filter((part) => part.match).map((part) => part.text);
@@ -79,5 +81,124 @@ describe('Menüplan add dialog search', () => {
         expect(addCandidates({ saved }, '')).toMatchObject({ empty: false });
         // Nothing to filter at all: no empty state (the dialog shows no lists, as before).
         expect(addCandidates({ saved: [], history: [] }, 'zzz')).toMatchObject({ searching: true, empty: false });
+    });
+});
+
+describe('Menüplan add dialog: «Rezept aus …»', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const recipe = (id, name) => ({ key: `recipe-${id}`, recipe_id: id, name });
+    const flush = async () => {
+        await vi.advanceTimersByTimeAsync(RECIPE_SEARCH_DELAY);
+    };
+
+    it('sends 2–100 characters, trimmed and with spaces collapsed', () => {
+        expect(recipeSearchQuery('  Lasagne  ')).toBe('Lasagne');
+        expect(recipeSearchQuery('Lasagne   al  forno')).toBe('Lasagne al forno');
+        expect(recipeSearchQuery(' L ')).toBeNull();
+        expect(recipeSearchQuery('')).toBeNull();
+        expect(recipeSearchQuery(null)).toBeNull();
+        expect(recipeSearchQuery('x'.repeat(150))).toHaveLength(100);
+    });
+
+    it('lists each recipe once with the search marked', () => {
+        const rows = recipeRows([recipe(1, 'Lasagne Bolognese'), recipe(1, 'Lasagne Bolognese'), recipe(2, 'Gemüselasagne')], 'lasagne');
+        expect(rows.map((row) => row.recipe.recipe_id)).toEqual([1, 2]);
+        expect(marked(rows[0])).toEqual(['Lasagne']);
+        expect(marked(rows[1])).toEqual(['lasagne']);
+        // The recipe app matched it as a whole: shown unmarked.
+        expect(recipeRows([recipe(3, 'Pasta')], 'lasagne')[0].parts).toEqual([{ text: 'Pasta', match: false }]);
+        expect(recipeRows(null, 'x')).toEqual([]);
+    });
+
+    it('asks the recipe app once after the pause and shows its recipes', async () => {
+        vi.useFakeTimers();
+        const request = vi.fn(async () => [recipe(1, 'Lasagne')]);
+        const states = [];
+        const search = recipeSearcher({ request, onChange: (state) => states.push(state) });
+
+        search.run('La');
+        search.run('Lasa');
+        search.run('Lasagne');
+        expect(request).not.toHaveBeenCalled();
+        expect(states.at(-1)).toMatchObject({ query: 'Lasagne', searching: true });
+        await flush();
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(request.mock.calls[0][0]).toBe('Lasagne');
+        expect(states.at(-1)).toEqual({ query: 'Lasagne', results: [recipe(1, 'Lasagne')], searching: false, error: null });
+
+        // The same text again (e.g. only the connection changed): no new request.
+        search.run('Lasagne ');
+        await flush();
+        expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it('aborts an older request and drops its late answer', async () => {
+        vi.useFakeTimers();
+        const pending = [];
+        const request = vi.fn((query, signal) => new Promise((resolve) => pending.push({ query, signal, resolve })));
+        const states = [];
+        const search = recipeSearcher({ request, onChange: (state) => states.push(state) });
+
+        search.run('Lasagne');
+        await flush();
+        search.run('Lasagne verde');
+        expect(pending[0].signal.aborted).toBe(true);
+        await flush();
+        pending[1].resolve([recipe(2, 'Lasagne verde')]);
+        await vi.runAllTimersAsync();
+        pending[0].resolve([recipe(1, 'Lasagne')]);
+        await vi.runAllTimersAsync();
+        expect(states.at(-1)).toMatchObject({ query: 'Lasagne verde', results: [recipe(2, 'Lasagne verde')], searching: false });
+    });
+
+    it('does not search offline, without the recipe app or with too short a text', async () => {
+        vi.useFakeTimers();
+        const request = vi.fn(async () => []);
+        const states = [];
+        const search = recipeSearcher({ request, onChange: (state) => states.push(state) });
+
+        search.run('Lasagne', false);
+        search.run('L', true);
+        await flush();
+        expect(request).not.toHaveBeenCalled();
+        expect(states).toEqual([]);
+
+        // Going offline while a search waits stops it and clears the rows.
+        search.run('Lasagne', true);
+        search.run('Lasagne', false);
+        await flush();
+        expect(request).not.toHaveBeenCalled();
+        expect(states.at(-1)).toEqual({ query: null, results: [], searching: false, error: null });
+    });
+
+    it('shows the error message and searches again for the same text', async () => {
+        vi.useFakeTimers();
+        const request = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce([recipe(1, 'Lasagne')]);
+        const states = [];
+        const search = recipeSearcher({ request, onChange: (state) => states.push(state), message: () => 'Nicht geladen.' });
+
+        search.run('Lasagne');
+        await flush();
+        expect(states.at(-1)).toEqual({ query: 'Lasagne', results: [], searching: false, error: 'Nicht geladen.' });
+        search.run('Lasagne');
+        await flush();
+        expect(states.at(-1)).toMatchObject({ results: [recipe(1, 'Lasagne')], error: null });
+    });
+
+    it('starts afresh after cancel (dialog closed and opened again)', async () => {
+        vi.useFakeTimers();
+        const request = vi.fn(async () => [recipe(1, 'Lasagne')]);
+        const states = [];
+        const search = recipeSearcher({ request, onChange: (state) => states.push(state) });
+
+        search.run('Lasagne');
+        search.cancel();
+        await flush();
+        expect(request).not.toHaveBeenCalled();
+        search.run('Lasagne');
+        await flush();
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(states.at(-1).results).toHaveLength(1);
     });
 });
