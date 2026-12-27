@@ -44,5 +44,8 @@ describe('«Alle Listen» / «Alle Orte» sections', () => {
         // One place shown alone: unknown on this device until the sync settles.
         expect(sectionsEmptyState({ entries: 2, sections: 0, searching: false, all: false })).toBe('missing');
         expect(sectionsEmptyState({ entries: 2, sections: 1, searching: false, all: false })).toBeNull();
+        // One place searched with the magnifier bar: no match is «nothing found», an unknown place stays «missing».
+        expect(sectionsEmptyState({ entries: 2, sections: 0, searching: true, all: false })).toBe('nothing-found');
+        expect(sectionsEmptyState({ entries: 2, sections: 0, searching: true, all: false, exists: false })).toBe('missing');
     });
 });

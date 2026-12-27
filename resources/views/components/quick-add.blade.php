@@ -1,4 +1,4 @@
-@props(['kind' => 'lists', 'shown', 'targets', 'fixed', 'add'])
+@props(['kind' => 'lists', 'shown', 'targets', 'fixed', 'add', 'search' => 'false'])
 @php($pantry = $kind === 'pantry')
 
 {{--
@@ -18,12 +18,20 @@
     preview (`batch`): one row per item with a checkbox, «→ 4 Pck.» for an open item of the name, «Abbrechen» and
     «n hinzufügen». The microphone (voice input, `/me` `voice`) closes the composer and opens <x-voice-sheet> for its
     target (window event `voice-open`).
+    `search` (JS expression): the magnifier left of the «+» (one list or place with items) opens the search bar of the
+    app shell (<x-item-search>, item-search.js); both buttons hide while it is open.
 --}}
 <div x-data="quickAdd({ kind: '{{ $kind }}', shown: () => {{ $shown }}, targets: () => {{ $targets }}, fixed: () => {{ $fixed }},
         itemsOf: (id) => itemsOf(id), units: () => unitNames, products: () => $store.data.products.map((product) => product.name), add: (listId, parsed) => {{ $add }}, update: (id, patch) => patchItem(id, patch) })"
     @quick-add.window="$event.detail.kind === kind && start($event.detail.listId ?? null)">
 
-    <button type="button" x-show="fabVisible && !keyboardOpen" x-transition.opacity data-quick-add-fab class="fab"
+    {{-- Search inside the shown list/place: left of the «+», same row; opens the bar within the tap (keyboard on iOS) --}}
+    <button type="button" x-show="fabVisible && !keyboardOpen && !itemSearchOpen && ({{ $search }})" x-transition.opacity data-item-search-fab class="fab-search"
+        :class="($store.undo.toast || $store.notice.text || $store.update.visible) && 'fab-raised'" @click="openItemSearch()"
+        :aria-label="{{ $pantry ? "\$t('Search this place')" : "\$t('Search this list')" }}" :title="{{ $pantry ? "\$t('Search this place')" : "\$t('Search this list')" }}">
+        <svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+    </button>
+    <button type="button" x-show="fabVisible && !keyboardOpen && !itemSearchOpen" x-transition.opacity data-quick-add-fab class="fab"
         :class="($store.undo.toast || $store.notice.text || $store.update.visible) && 'fab-raised'" @click="start()"
         :aria-label="{{ $pantry ? "\$t('Add to the pantry')" : "\$t('Add item')" }}" :title="{{ $pantry ? "\$t('Add to the pantry')" : "\$t('Add item')" }}">
         <svg viewBox="0 0 24 24" class="size-7" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>

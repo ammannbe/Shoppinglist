@@ -48,6 +48,10 @@ body.has-tab-bar {
 body.has-fab {
     --fab-space: 4.5rem;
 }
+/* The search bar of one list or place (<x-item-search>) is docked where the toasts are: they move above it. */
+body.has-item-search {
+    --item-search-space: 4.25rem;
+}
 
 /* Number fields without the browser's up/down arrows (Firefox shows them always, WebKit on hover); the keyboard
    (`inputmode`) and the arrow keys stay. */
@@ -227,6 +231,14 @@ input[type='search']::-webkit-search-decoration {
     }
     .fab-raised {
         bottom: calc(5rem + var(--tab-bar-space) + env(safe-area-inset-bottom));
+    }
+    /* Magnifier of one list or place (<x-quick-add search>, item-search.js): left of the «+» (56 px + 8 px gap), a
+       secondary 48 px button on the «+»'s centre line; `.fab-raised` moves both. */
+    .fab-search {
+        @apply fixed right-[calc(max(1rem,env(safe-area-inset-right),calc((100vw-36rem)/2+0.75rem))+4rem)] bottom-[calc(1.25rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-20 grid size-12 place-items-center rounded-full border border-stone-200 bg-white text-emerald-800 shadow-lg shadow-stone-900/15 transition-[bottom] hover:bg-stone-50;
+    }
+    .fab-search.fab-raised {
+        bottom: calc(5.25rem + var(--tab-bar-space) + env(safe-area-inset-bottom));
     }
 
     /* Quick add composer (<x-quick-add>, a non-modal <dialog>): docked at the bottom, above the tab bar while the

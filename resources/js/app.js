@@ -11,6 +11,7 @@ import { byPosition, compareBy, csvFirstColumn, csvValue, formatAmount, mergedAm
 import { hasPendingLocale, htmlLang, initialLocale, LOCALES, storeLocale, translate } from './i18n.js';
 import { registerServiceWorker } from './pwa.js';
 import { isTextEntry, keyboardOpen, keyboardShown, viewportShrunk } from './tab-bar.js';
+import { itemSearchArea } from './item-search.js';
 import { searchFieldArea } from './search-field.js';
 import { serverReachable, updateNoticeVisible } from './update-notice.js';
 import { currentSubscription, pushPermission, pushSupported, subscribePush, unsubscribePush } from './push.js';
@@ -259,6 +260,8 @@ Alpine.data('shoppinglist', () => ({
     ...shoppingScanArea(),
     // The ✕ of the search fields (<x-search-field>, search-field.js; `keyboardShown` set by watchKeyboard).
     ...searchFieldArea(),
+    // Search inside one list or place: the magnifier left of the «+» opens a bar docked at the bottom (item-search.js).
+    ...itemSearchArea(),
     // Shop (tag) for new items, chosen before typing; kept until changed.
     newItemStore: '',
     newProductName: '',
@@ -309,6 +312,8 @@ Alpine.data('shoppinglist', () => ({
         window.addEventListener('code-scanned', (event) => this.handleScan(event.detail.raw));
         const layers = closeLayersOnBack({ menuOpen: () => this.menu !== null, closeMenu: () => { this.menu = null; } });
         this.$watch('menu', (menu) => (menu ? layers.opened() : layers.closed()));
+        // Another view (list, place, tab): the search of the previous one is gone.
+        this.$watch(() => `${this.route.view}:${this.route.id}`, () => this.closeItemSearch());
         const parse = (event) => {
             this.trackNavigation(Boolean(event));
             if (this.navAfter) {
@@ -1265,9 +1270,14 @@ Alpine.data('shoppinglist', () => ({
     /** Open items shown: with a filter only those of the chosen shops and those without a shop. */
     get shownOpenItems() {
         const filter = this.storeFilter;
-        if (!filter.length) return this.openItems;
+        const open = this.searchedItems(this.openItems);
+        if (!filter.length) return open;
 
-        return this.openItems.filter((item) => !item.stores?.length || item.stores.some((tag) => filter.includes(tag)));
+        return open.filter((item) => !item.stores?.length || item.stores.some((tag) => filter.includes(tag)));
+    },
+    /** Done items shown: all of them, or the matches of the search (item-search.js). */
+    get shownDoneItems() {
+        return this.searchedItems(this.doneItems);
     },
     /** Shown open items under category headings when sorted by category, otherwise one group without heading. */
     get shownOpenGroups() {
