@@ -17,7 +17,8 @@
 import { mergedAmount, metricUnit, normalizeName } from '../helpers.js';
 import { ALL_PLACES, scopePlaceIds } from '../scanner/inventory.js';
 import { inversePatch as inverse } from '../scanner/pantry-scan.js';
-import { canonicalName, matchItem } from './match.js';
+import { splitDescriptors, unitStatus } from './classify.js';
+import { canonicalName, matchItem, matchReason, nameRelation } from './match.js';
 import { editedEntry, rowCorrection, withNote } from './preview.js';
 import { ACCEPT, REVERT } from './repair.js';
 
@@ -110,6 +111,24 @@ function change(entry, item, { placeId, known }) {
     return { change: 'new', fields: fieldsOf(entry, known), placeId };
 }
 
+/** «Als neue Einheit anlegen» in the session's unit decisions. */
+export const CREATE_UNIT = '__create';
+
+/** Key of a unit decision (case and a trailing dot ignored). */
+export function unitChoiceKey(unit) {
+    return normalizeName(unit).replace(/\.$/, '');
+}
+
+/** Units to create before the writes: the new units the user confirmed in ticked rows. */
+export function unitsToCreate(rows) {
+    const names = [];
+    for (const row of rows ?? []) {
+        if (row.selected && row.unitStatus?.decision === CREATE_UNIT && !names.some((each) => unitChoiceKey(each) === unitChoiceKey(row.unitStatus.unit))) names.push(row.unitStatus.unit);
+    }
+
+    return names;
+}
+
 /**
  * Rows of the preview and the block of not mentioned items.
  *
@@ -127,10 +146,12 @@ function change(entry, item, { placeId, known }) {
  * @param {object} [options.edits] { key: { name, amount, unit, note } }
  * @param {string[]} [options.known] product names (synonyms keep the user's own name)
  * @param {object} [options.repairs] decisions on corrections { id: 'accept' | 'revert' | name } (session `repairs`)
+ * @param {string[]|null} [options.units] the app's and the user's units: rows get `unitStatus` (null: not checked)
+ * @param {object} [options.unitChoices] decisions on new units { folded unit: 'create' | a known unit } (session `units`)
  */
 export function pantryRows({
     entries, items, places, scope, target = null, mode = 'add', removal = false, category = null, categoryOf = () => null,
-    choices = {}, edits = {}, known = [], repairs = {},
+    choices = {}, edits = {}, known = [], repairs = {}, units = null, unitChoices = {},
 }) {
     const pool = scopeItems({ items, places, scope });
     const placeId = newItemPlace({ places, scope, target });
@@ -142,13 +163,25 @@ export function pantryRows({
         const original = decision === REVERT ? { ...given, name: given.correction.heard, itemId: null }
             : decision && decision !== ACCEPT ? { ...given, name: decision, itemId: null } : given;
         const edit = edits[original.key];
-        const entry = editedEntry(original, edit);
+        const said = editedEntry(original, edit);
         const correction = edit ? null : rowCorrection(given.correction ?? null, { decision, uncertain: Boolean(given.uncertain), applied: original.name });
         const byId = original.itemId ? pool.find((item) => item.id === original.itemId) ?? null : null;
-        const found = byId ? { item: byId } : matchItem({ name: entry.name, items: [...pool].sort((a, b) => Number(a.done) - Number(b.done)), chosen: choices[original.key]?.item ?? null });
+        let found = byId ? { item: byId, reason: original.match ?? nameRelation(said.name, byId.name) ?? 'model' }
+            : matchItem({ name: said.name, items: [...pool].sort((a, b) => Number(a.done) - Number(b.done)), chosen: choices[original.key]?.item ?? null });
+        // A second amount in a unit that does not convert: a new item, never a second change of the same one.
+        if (original.separate && found.item && matched.has(found.item.id)) found = { item: null };
+        // The unit: known (the app's, the user's, or the one the matched item uses already) or new; a new unit mapped
+        // to a known one by the user («Säckli» → «Pck.») is read with that unit.
+        const unitList = units && found.item?.unit ? [...units, found.item.unit] : units;
+        const status = unitList && said.amount !== null && said.amount !== undefined ? unitStatus(said.unit, unitList) : null;
+        const decided = status?.status === 'new' ? unitChoices[unitChoiceKey(status.unit)] ?? null : null;
+        const entry = decided && decided !== CREATE_UNIT ? { ...said, unit: decided } : status?.status === 'known' ? { ...said, unit: status.unit } : said;
         const base = {
             key: original.key, name: found.item && !edit ? found.item.name : entry.name, amount: entry.amount ?? null, unit: entry.unit ?? null, note: entry.note ?? null,
             op: entry.op, edited: Boolean(edit), from: original.from ?? [], correction, review: Boolean(correction?.review),
+            // What was said for it and why it matched (exact, synonym, related, model), the amounts added up.
+            said: original.name, match: found.item ? found.reason ?? null : null, parts: !edit && original.parts?.length > 1 ? original.parts : null,
+            unitStatus: decided ? { ...status, decision: decided } : status,
         };
         if (found.ambiguous) {
             return { ...base, change: 'choose', options: found.ambiguous, item: null, selected: false };
@@ -156,8 +189,15 @@ export function pantryRows({
         if (found.item) matched.add(found.item.id);
         const result = change(entry, found.item, { placeId, known });
         const row = { ...base, item: found.item && result.change !== 'new' ? found.item : null, ...result };
+        // A new item gets the synonym's main name («Pasta» → «Teigwaren»): shown so, with what was said.
+        if (row.change === 'new') {
+            row.name = row.fields?.name ?? row.name;
+            row.match = null;
+        }
         if (row.patch && row.item) row.before = inverse(row.item, row.patch);
         if (row.change === 'new' && !row.placeId) row.needsPlace = true;
+        // A unit the app does not know: unticked («bitte prüfen») until mapped or confirmed as a new unit.
+        if (row.unitStatus?.status === 'new' && !row.unitStatus.decision && row.change !== 'same') row.review = true;
         row.selected = row.change === 'same' ? false : (choices[original.key]?.selected ?? !row.review);
 
         return row;
@@ -210,18 +250,50 @@ export function pantryWrites(rows, missing = [], { confirmed = false } = {}) {
 }
 
 /** Local fallback (no AI, offline or failed): parsed items → operations of the mode («keine …» = used up). */
-export function localOperations(parsed, mode) {
+export function localOperations(parsed, mode, { known = [] } = {}) {
     const op = mode === 'inventory' ? 'set' : mode === 'use' ? 'consume' : 'add';
 
-    return (parsed ?? []).map((item) => ({
-        op: item.none ? 'consume' : op,
-        ref: null,
-        name: item.name,
-        amount: item.none ? null : item.amount ?? null,
-        unit: item.none ? null : item.unit ?? null,
-        note: item.note ?? null,
-        used_up: Boolean(item.none) || (op === 'consume' && (item.amount === null || item.amount === undefined)),
-    }));
+    return (parsed ?? []).map((item) => {
+        // «Bio Eier aus dem Tessin»: Eier, Notiz «Bio, aus dem Tessin» (classify.js; known names stay).
+        const { name, note } = splitDescriptors(item.name, { known, note: item.note ?? null });
+
+        return {
+            op: item.none ? 'consume' : op,
+            ref: null,
+            name,
+            amount: item.none ? null : item.amount ?? null,
+            unit: item.none ? null : item.unit ?? null,
+            note,
+            used_up: Boolean(item.none) || (op === 'consume' && (item.amount === null || item.amount === undefined)),
+            ...(item.more ? { more: true } : {}),
+            ...(item.fix ? { fix: true } : {}),
+        };
+    });
+}
+
+/**
+ * The scope's item of every operation and why (match.js): with the model's ref (`itemId`) the reason from the
+ * sentences (`matchReason`: said, synonym, general name or only the model), without one the item the name means
+ * (exact, synonym, general name; several fitting items stay unresolved, the row asks). So mentions of one product
+ * under different names add up in `addOperations` («Pasta» + «Teigwaren»).
+ *
+ * @param {object[]} operations
+ * @param {{ items: object[], text?: string }} options the scope's items, the sentences of the operations
+ */
+export function resolveOperations(operations, { items, text = '' }) {
+    const ordered = [...(items ?? [])].sort((a, b) => Number(a.done) - Number(b.done));
+
+    return (operations ?? []).map((op) => {
+        if (op.itemId) {
+            const item = ordered.find((each) => each.id === op.itemId);
+
+            return item && !op.match ? { ...op, match: matchReason(item.name, text) } : op;
+        }
+        if (!op.name) return op;
+        const found = matchItem({ name: op.name, items: ordered });
+
+        return found.item ? { ...op, itemId: found.item.id, match: found.reason } : op;
+    });
 }
 
 /** Short form of the accumulated operations for the AI's context («earlier»): refs instead of ids. */

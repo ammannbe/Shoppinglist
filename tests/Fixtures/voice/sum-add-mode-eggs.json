@@ -1,0 +1,56 @@
+{
+  "name": "sum-add-mode-eggs",
+  "mode": "add",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 4,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Drei Eier und noch zwei Eier."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 3,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "add",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 2,
+      "unit": null,
+      "note": null,
+      "used_up": false,
+      "more": true
+    }
+  ],
+  "changes": [
+    [
+      "Eier",
+      "more",
+      9,
+      null
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Eier",
+      "parts": [
+        3,
+        2
+      ],
+      "match": "exact"
+    }
+  ]
+}

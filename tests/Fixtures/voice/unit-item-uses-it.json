@@ -1,0 +1,43 @@
+{
+  "name": "unit-item-uses-it",
+  "mode": "add",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Senf",
+      "amount": 1,
+      "unit": "Tube"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Noch eine Tube Senf."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": "i1",
+      "name": "Senf",
+      "amount": 1,
+      "unit": "Tube",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Senf",
+      "more",
+      2,
+      "Tube"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Senf",
+      "unit_status": "known"
+    }
+  ],
+  "_comment": "«Tube» is not in the app units of the test, but the item uses it already: known."
+}

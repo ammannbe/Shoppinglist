@@ -1,0 +1,54 @@
+{
+  "name": "correction-eggs-local",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 6,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Vier Eier, nein, fünf Eier."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 4,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "retract",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": null,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 5,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Eier",
+      "set",
+      5,
+      null
+    ]
+  ]
+}

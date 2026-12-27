@@ -1,0 +1,86 @@
+{
+  "name": "sum-swiss-packig",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Zwiebeln",
+      "amount": 3,
+      "unit": null
+    },
+    {
+      "ref": "i3",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "E Packig Teigwaren, zwöi Zwiebele und no e Packig Pasta."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i2",
+      "name": "Zwiebeln",
+      "amount": 2,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false,
+      "more": true
+    }
+  ],
+  "changes": [
+    [
+      "Teigwaren",
+      "set",
+      2,
+      "Pck."
+    ],
+    [
+      "Zwiebeln",
+      "set",
+      2,
+      null
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Teigwaren",
+      "parts": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "Zwiebeln",
+      "match": "exact"
+    }
+  ]
+}

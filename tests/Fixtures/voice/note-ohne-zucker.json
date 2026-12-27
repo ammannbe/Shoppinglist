@@ -1,0 +1,42 @@
+{
+  "name": "note-ohne-zucker",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Joghurt",
+      "amount": 3,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Joghurt ohne Zucker."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Joghurt",
+      "amount": 2,
+      "unit": null,
+      "note": "ohne Zucker",
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Joghurt",
+      "set",
+      2,
+      null
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Joghurt",
+      "note": "ohne Zucker"
+    }
+  ]
+}

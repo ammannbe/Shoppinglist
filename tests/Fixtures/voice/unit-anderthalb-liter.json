@@ -1,0 +1,42 @@
+{
+  "name": "unit-anderthalb-liter",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 2,
+      "unit": "l"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Anderthalb Liter Milch."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 1.5,
+      "unit": "l",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Milch",
+      "set",
+      1.5,
+      "l"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Milch",
+      "unit_status": "known"
+    }
+  ]
+}

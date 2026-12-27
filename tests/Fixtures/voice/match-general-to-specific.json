@@ -1,0 +1,48 @@
+{
+  "name": "match-general-to-specific",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Spaghetti",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Reis",
+      "amount": 1,
+      "unit": "kg"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Noch drei Packungen Teigwaren."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Spaghetti",
+      "amount": 3,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Spaghetti",
+      "set",
+      3,
+      "Pck."
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Spaghetti",
+      "match": "related"
+    }
+  ]
+}

@@ -324,9 +324,9 @@ describe('voice sheet', () => {
         component.typed = 'zwei Packungen Pasta';
         component.submitTyped();
         await vi.runAllTimersAsync();
-        expect(component.rows[0]).toMatchObject({ name: 'Pasta', change: 'new', placeId: 'p2' });
+        expect(component.rows[0]).toMatchObject({ name: 'Teigwaren', change: 'new', placeId: 'p2' });
         await component.apply();
-        expect(items.at(-1)).toMatchObject({ shopping_list_id: 'p2', name: 'Pasta', amount: 2, unit: 'Pck.' });
+        expect(items.at(-1)).toMatchObject({ shopping_list_id: 'p2', name: 'Teigwaren', amount: 2, unit: 'Pck.' });
         expect(stores.undo.schedule.mock.calls[0][1]).toBe('1 changes in the pantry');
     });
 });

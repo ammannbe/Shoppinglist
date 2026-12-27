@@ -11,7 +11,7 @@ import { ALL_PLACES } from '../scanner/inventory.js';
 import { voicePrivacyText } from './privacy.js';
 import { itemRefs, similarName } from './match.js';
 import {
-    entryKey, localOperations, pantryRows, pantrySummary, pantryWrites, previewContext, scopeItems,
+    CREATE_UNIT, entryKey, localOperations, pantryRows, pantrySummary, pantryWrites, previewContext, resolveOperations, scopeItems, unitChoiceKey, unitsToCreate,
 } from './pantry-diff.js';
 import { contextNames, previewRows, previewSummary, previewWrites, voiceEntries } from './preview.js';
 import {
@@ -19,7 +19,7 @@ import {
 } from './repair.js';
 import { createRecognizer, extensionOf, micTexts, micUnavailable, segmentAdapter } from './recognizer.js';
 import {
-    addOperations, addSentence, newVoiceSession, parseVoiceSession, removeSentence, sessionHasContent, setRepair, setRowChoice, setRowEdit, uninterpreted,
+    addOperations, addSentence, newVoiceSession, parseVoiceSession, removeSentence, sessionHasContent, setRepair, setRowChoice, setRowEdit, setUnitChoice, uninterpreted,
     VOICE_HOLD_KEY, VOICE_KEY,
 } from './session.js';
 
@@ -64,7 +64,7 @@ function scopePlaces(places, scope) {
 }
 
 export function voiceSheet({
-    itemsOf, units, lists, products = () => [], insert, patch, getItem, remove, categoryOf = () => null, categoryLabel = (key) => key,
+    itemsOf, units, lists, products = () => [], insert, patch, getItem, remove, categoryOf = () => null, categoryLabel = (key) => key, addUnit = async () => {},
     api = defaultApi, adapter = () => segmentAdapter(), storage = globalThis.localStorage, nav = globalThis.navigator, doc = globalThis.document,
 }) {
     // Not reactive: the recognizer holds the MediaStream, the wake lock is a sentinel.
@@ -142,7 +142,7 @@ export function voiceSheet({
                 entries: this.session.entries, items: this.places.flatMap((place) => itemsOf(place.id)), places: this.places,
                 scope: this.session.scope, target: this.session.target, mode: this.session.mode, removal: this.session.removal,
                 category: this.session.category, categoryOf, choices: this.session.choices, edits: this.session.edits, known: products(),
-                repairs: this.session.repairs ?? {},
+                repairs: this.session.repairs ?? {}, units: units(), unitChoices: this.session.units ?? {},
             });
         },
         get missing() {
@@ -556,11 +556,14 @@ export function voiceSheet({
                         : this.$t('The AI could not read this, the simple reading was used. Please check the preview.');
                 }
             }
-            operations ??= local.flatMap((each) => localOperations(parseItems(each.text, units(), { known: products(), capitalize: true }), session.mode).map((op) => {
+            const known = [...items.map((item) => item.name), ...products()];
+            operations ??= local.flatMap((each) => localOperations(parseItems(each.text, units(), { known: products(), capitalize: true }), session.mode, { known }).map((op) => {
                 const correction = correctionOf({ name: op.name, from: [each.id] }, each.corrections.map((guess) => ({ ...guess, sentence: each.id })));
 
                 return correction ? { ...op, correction } : op;
             }));
+            // The item and why: the model's ref (reason from the sentences), else the item the name means.
+            operations = resolveOperations(operations, { items, text: batch.map((sentence) => sentence.text).join(' ') });
             // The session may have changed meanwhile (mode, scope, discard): then these operations are stale.
             if (this.session !== session && (this.session?.mode !== session.mode || this.session?.scope !== session.scope)) return;
             this.save(addOperations(this.session, operations, ids, {
@@ -621,6 +624,30 @@ export function voiceSheet({
             const row = [...this.rows, ...this.missing].find((each) => each.key === key);
             if (row && !['same', 'choose'].includes(row.change)) this.save(setRowChoice(this.session, key, !row.selected));
         },
+        /** «Nicht zusammenzählen»: the row keeps only the amount said last (an edit, undone by editing again). */
+        splitRow(key) {
+            const row = this.rows.find((each) => each.key === key);
+            const last = row?.parts?.at(-1);
+            if (!last) return;
+            this.save(setRowEdit(this.session, key, { name: row.name, amount: last.amount, unit: last.unit, note: row.note ?? '' }));
+        },
+        /** A unit the app does not know: «Als neue Einheit anlegen» or the nearest known unit (never created silently). */
+        chooseUnit(row, decision) {
+            if (!row?.unitStatus) return;
+            this.save(setRowChoice(setUnitChoice(this.session, unitChoiceKey(row.unitStatus.unit), decision), row.key, true));
+        },
+        createUnit(row) {
+            this.chooseUnit(row, CREATE_UNIT);
+        },
+        /** Label of the match of a row: «Bestehend · Synonym», «Pasta» → bestehend · Synonym». */
+        matchLabel(row) {
+            if (!row?.match || !row.item) return '';
+            const said = row.said && row.said.toLowerCase() !== row.item.name.toLowerCase() ? row.said : null;
+            const labels = { exact: 'same name', synonym: 'synonym', related: 'general name', model: 'AI', chosen: 'chosen' };
+            const reason = this.$t(labels[row.match] ?? 'AI');
+
+            return said ? this.$t('“:said” → existing · :reason', { said, reason }) : this.$t('Existing · :reason', { reason });
+        },
         editRow(key) {
             const row = this.rows.find((each) => each.key === key);
             if (row) this.editing = { key, name: row.name, amount: row.amount ?? '', unit: row.unit ?? '', note: row.note ?? '' };
@@ -652,6 +679,8 @@ export function voiceSheet({
             this.error = '';
             let applied;
             try {
+                // New units the user confirmed («Als neue Einheit anlegen») are stored first (own units, kept on undo).
+                if (this.pantry) for (const unit of unitsToCreate(this.rows)) await addUnit(unit);
                 applied = await applyInventory(writes, null, {
                     getItem, updateItem: patch, addItem: (listId, fields) => insert(listId, { ...fields }), removeItems: remove,
                     createList: async () => null, restockCopy: async () => ({ listId: null, list: '', copyId: null }), removeList: async () => {},

@@ -1,0 +1,42 @@
+{
+  "name": "unit-new-becher",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Joghurt",
+      "amount": 3,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Becher Joghurt."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Joghurt",
+      "amount": 2,
+      "unit": "Becher",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Joghurt",
+      "set",
+      2,
+      "Becher"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Joghurt",
+      "unit_status": "new"
+    }
+  ]
+}

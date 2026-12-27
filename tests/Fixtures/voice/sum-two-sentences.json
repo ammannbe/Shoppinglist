@@ -1,0 +1,68 @@
+{
+  "name": "sum-two-sentences",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Zwiebeln",
+      "amount": 3,
+      "unit": null
+    },
+    {
+      "ref": "i3",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Packungen Pasta.",
+    "Noch eine Packung Teigwaren."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 2,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false,
+      "more": true
+    }
+  ],
+  "changes": [
+    [
+      "Teigwaren",
+      "set",
+      3,
+      "Pck."
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Teigwaren",
+      "parts": [
+        2,
+        1
+      ]
+    }
+  ]
+}

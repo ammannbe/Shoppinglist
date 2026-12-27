@@ -84,7 +84,7 @@ class VoiceInterpretTest extends TestCase
         $invented = ['op' => 'add', 'ref' => 'i99', 'name' => 'Erfundenes', 'amount' => 1, 'unit' => null, 'note' => null, 'used_up' => false];
         $this->fakeModel([...$fixture['expected'], $invented]);
 
-        $plain = fn (array $op) => [...$op, 'uncertain' => false, 'correction' => null];
+        $plain = fn (array $op) => [...$op, 'uncertain' => false, 'correction' => null, 'more' => (bool) ($op['more'] ?? false), 'is_new' => ($op['ref'] ?? null) === null];
         $this->interpret($this->user(), $fixture)
             ->assertOk()
             ->assertExactJson([
@@ -106,6 +106,43 @@ class VoiceInterpretTest extends TestCase
                 && str_contains($request['instructions'], 'Swiss German');
         });
         $this->assertSame('voice.interpret', AiUsage::sole()->feature);
+    }
+
+    public function test_mentions_that_add_up_and_new_products_are_marked(): void
+    {
+        $this->fakeModel([
+            ['op' => 'set', 'ref' => 'i1', 'name' => 'Teigwaren', 'amount' => 2, 'unit' => 'Pck.', 'note' => null, 'used_up' => false, 'uncertain' => false, 'more' => false, 'is_new' => true],
+            ['op' => 'set', 'ref' => 'i1', 'name' => 'Teigwaren', 'amount' => 1, 'unit' => 'Pck.', 'note' => 'Bio', 'used_up' => false, 'uncertain' => false, 'more' => true, 'is_new' => false],
+            // A retract never adds up; an invented ref is a new product whatever the model says.
+            ['op' => 'retract', 'ref' => 'i1', 'name' => 'Teigwaren', 'amount' => null, 'unit' => null, 'note' => null, 'used_up' => false, 'uncertain' => false, 'more' => true, 'is_new' => false],
+            ['op' => 'set', 'ref' => 'i7', 'name' => 'Linsen', 'amount' => 1, 'unit' => 'Säckli', 'note' => null, 'used_up' => false, 'uncertain' => false, 'more' => false, 'is_new' => false],
+        ]);
+
+        $this->actingAs($this->user())->postJson('/voice/interpret', [
+            'mode' => 'inventory',
+            'sentences' => ['2 Packungen Pasta, noch eine Packung Bio-Teigwaren, es Säckli Linsen.'],
+            'items' => [['ref' => 'i1', 'name' => 'Teigwaren', 'amount' => 1, 'unit' => 'Pck.']],
+            'preview' => [],
+            'units' => ['Stk.', 'Pck.'],
+        ])->assertOk()
+            ->assertJsonPath('operations.0.is_new', false)
+            ->assertJsonPath('operations.0.more', false)
+            ->assertJsonPath('operations.1.more', true)
+            ->assertJsonPath('operations.1.note', 'Bio')
+            ->assertJsonPath('operations.2.more', false)
+            ->assertJsonPath('operations.3.ref', null)
+            ->assertJsonPath('operations.3.is_new', true)
+            ->assertJsonPath('operations.3.unit', 'Säckli');
+
+        Http::assertSent(function (ClientRequest $request) {
+            $required = $request['text']['format']['schema']['properties']['operations']['items']['required'];
+
+            return in_array('more', $required, true) && in_array('is_new', $required, true)
+                && str_contains($request['instructions'], 'One operation per MENTION')
+                && str_contains($request['instructions'], '"Teigwaren":["Spaghetti"')
+                && str_contains($request['instructions'], '"Pasta":"Teigwaren"')
+                && str_contains($request['instructions'], 'never the product or the unit');
+        });
     }
 
     public function test_only_the_minimal_context_is_sent(): void

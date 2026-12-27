@@ -1,0 +1,43 @@
+{
+  "name": "note-origin-new",
+  "mode": "add",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 1,
+      "unit": "l"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Ein Kilo Äpfel aus dem Tessin."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": null,
+      "name": "Äpfel",
+      "amount": 1,
+      "unit": "kg",
+      "note": "aus dem Tessin",
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Äpfel",
+      "new",
+      1,
+      "kg"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Äpfel",
+      "note": "aus dem Tessin",
+      "match": null
+    }
+  ]
+}

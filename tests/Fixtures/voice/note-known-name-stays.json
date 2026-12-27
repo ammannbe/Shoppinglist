@@ -1,0 +1,44 @@
+{
+  "name": "note-known-name-stays",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Bio Eier",
+      "amount": 6,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Vier Bio Eier."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Bio Eier",
+      "amount": 4,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Bio Eier",
+      "set",
+      4,
+      null
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Bio Eier",
+      "note": null,
+      "match": "exact"
+    }
+  ],
+  "_comment": "An item called «Bio Eier» keeps «Bio» in the name."
+}

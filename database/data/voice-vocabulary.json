@@ -1,5 +1,5 @@
 {
-    "_comment": "Voice input vocabulary (AGENTS.md «Voice input», «Transcript repair»). One source for the server (App\\Support\\VoiceVocabulary: the synonyms in the interpretation prompt) and the device (resources/js/voice/match.js SYNONYMS, resources/js/voice/repair.js). `synonyms`: names of one product, the first is the name a new item gets (Standard German or the Swiss name the standard products use), the others are Swiss German, colloquial or singular forms and plausible speech recognition spellings. `spellings`: forms that are only a recognition or spelling variant of a product (always repaired to it, also kept in `synonyms` for the matching). `terms`: pantry words that are no standard product but may be said. `function_words`: words of a sentence that are never a product (folded: lower case, ß as ss); with the numbers and units of item-phrase.js they are what the repair never marks. Keep it short: no dictionary.",
+    "_comment": "Voice input vocabulary (AGENTS.md «Voice input», «Transcript repair»). One source for the server (App\\Support\\VoiceVocabulary: the synonyms in the interpretation prompt) and the device (resources/js/voice/match.js SYNONYMS, resources/js/voice/repair.js). `synonyms`: names of one product, the first is the name a new item gets (Standard German or the Swiss name the standard products use), the others are Swiss German, colloquial or singular forms and plausible speech recognition spellings. `spellings`: forms that are only a recognition or spelling variant of a product (always repaired to it, also kept in `synonyms` for the matching). `terms`: pantry words that are no standard product but may be said. `function_words`: words of a sentence that are never a product (folded: lower case, ß as ss); with the numbers and units of item-phrase.js they are what the repair never marks. Keep it short: no dictionary. `hypernyms`: a general name and the specific products it covers (Teigwaren ← Spaghetti, Penne …): a specific name said matches an item of the general name (and the other way round) when nothing closer exists; easy to extend. `descriptors`: what a sentence says about an item that is no part of its name and goes into its Notiz (`words`: «Bio», «laktosefrei» …; `phrases`: the start of a trailing phrase, «ohne Zucker», «aus dem Tessin», «vom Metzger», «im Tiefkühler»); a known name containing one (an item «Bio Eier») stays as it is.",
     "synonyms": [
         ["Butter", "Anke", "Anken"],
         ["Karotten", "Rüebli", "Rübli", "Rüebeli", "Möhren", "Karotte", "Möhre"],
@@ -42,7 +42,10 @@
         ["Cervelat", "Cervelas", "Servela"],
         ["Rüeblitorte", "Rübli-Torte"],
         ["Bouillon", "Buljong"],
-        ["Zitronen", "Zitrone", "Zitrönli"]
+        ["Zitronen", "Zitrone", "Zitrönli"],
+        ["Teigwaren", "Pasta", "Nudeln", "Teigware"],
+        ["Joghurt", "Jogurt", "Yoghurt", "Jogi"],
+        ["Orangen", "Orange", "Apfelsinen"]
     ],
     "spellings": {
         "Meel": "Mehl",
@@ -66,6 +69,27 @@
         "Rucola Salat": "Rucola",
         "Anker": "Anke",
         "Senft": "Senf"
+    },
+    "hypernyms": {
+        "Teigwaren": ["Spaghetti", "Penne", "Fusilli", "Hörnli", "Magronen", "Makkaroni", "Tagliatelle", "Farfalle", "Rigatoni", "Lasagneblätter", "Spiralen", "Nüdeli"],
+        "Reis": ["Risottoreis", "Basmatireis", "Jasminreis", "Langkornreis", "Milchreis", "Parboiled-Reis"],
+        "Käse": ["Gruyère", "Emmentaler", "Appenzeller", "Tilsiter", "Mozzarella", "Parmesan", "Sbrinz", "Raclettekäse", "Hüttenkäse", "Feta"],
+        "Brot": ["Ruchbrot", "Zopf", "Vollkornbrot", "Toastbrot", "Baguette", "Pfünderli"],
+        "Wurst": ["Bratwurst", "Schüblig", "Landjäger", "Wienerli", "Salami"],
+        "Mehl": ["Weissmehl", "Ruchmehl", "Halbweissmehl", "Vollkornmehl", "Dinkelmehl", "Zopfmehl"],
+        "Salat": ["Eisbergsalat", "Rucola", "Lollo", "Chicorée"]
+    },
+    "descriptors": {
+        "words": [
+            "bio", "laktosefrei", "glutenfrei", "vegan", "vegi", "vegetarisch", "fettarm", "light", "zuckerfrei",
+            "ungesalzen", "gesalzen", "geräuchert", "frisch", "frische", "frischer", "frisches", "regional",
+            "saisonal", "demeter", "fairtrade", "offen", "angebrochen", "angefangen", "abgelaufen", "selbstgemacht",
+            "hausgemacht"
+        ],
+        "phrases": [
+            "ohne", "aus", "vom", "von der", "von", "mit", "für", "fürs", "im", "in der", "auf dem", "hinten",
+            "vorne", "oben", "unten", "links", "rechts", "zum", "zur", "haltbar bis", "läuft ab"
+        ]
     },
     "terms": [
         "Zmorge", "Zmorge-Sachen", "Znüni", "Zvieri", "Znacht", "Müesli", "Birchermüesli", "Zopf", "Ruchbrot",

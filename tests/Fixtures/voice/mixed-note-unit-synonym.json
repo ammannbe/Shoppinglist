@@ -1,0 +1,94 @@
+{
+  "name": "mixed-note-unit-synonym",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Karotten",
+      "amount": 5,
+      "unit": null
+    },
+    {
+      "ref": "i3",
+      "name": "Joghurt",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Packungen Bio Pasta, es Kilo Rüebli aus dem Seeland und drei Becher Jogurt."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 2,
+      "unit": "Pck.",
+      "note": "Bio",
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i2",
+      "name": "Karotten",
+      "amount": 1,
+      "unit": "kg",
+      "note": "aus dem Seeland",
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i3",
+      "name": "Joghurt",
+      "amount": 3,
+      "unit": "Becher",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Teigwaren",
+      "set",
+      2,
+      "Pck."
+    ],
+    [
+      "Karotten",
+      "set",
+      1,
+      "kg"
+    ],
+    [
+      "Joghurt",
+      "set",
+      3,
+      "Becher"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Teigwaren",
+      "note": "Bio",
+      "match": "synonym"
+    },
+    {
+      "name": "Karotten",
+      "note": "aus dem Seeland",
+      "match": "synonym"
+    },
+    {
+      "name": "Joghurt",
+      "unit_status": "new"
+    }
+  ]
+}

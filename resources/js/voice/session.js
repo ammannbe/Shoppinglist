@@ -39,6 +39,8 @@ export function newVoiceSession({ owner = null, kind = 'lists', target = null, m
         edits: {},
         // Decisions on the transcript repair (repair.js): { correction id: 'accept' | 'revert' | the name picked }.
         repairs: {},
+        // Decisions on units the app does not know (pantry-diff.js): { folded unit: '__create' | a known unit }.
+        units: {},
         started_at: now,
     };
 }
@@ -81,6 +83,11 @@ export function parseVoiceSession(json, owner = null) {
         if (text(key, 300) && text(decision, 120)) repairs[text(key, 300)] = text(decision, 120);
     }
 
+    const units = {};
+    for (const [key, decision] of Object.entries(value.units && typeof value.units === 'object' ? value.units : {})) {
+        if (text(key, 30) && text(decision, 30)) units[text(key, 30)] = text(decision, 30);
+    }
+
     const ids = new Set(sentences.map((entry) => entry.id));
     const entries = (Array.isArray(value.entries) ? value.entries : [])
         .map(cleanEntry)
@@ -98,6 +105,7 @@ export function parseVoiceSession(json, owner = null) {
         choices,
         edits,
         repairs,
+        units,
     };
 }
 
@@ -135,7 +143,21 @@ function cleanEntry(entry) {
         from: (Array.isArray(entry.from) ? entry.from : []).filter((id) => typeof id === 'string'),
         ...cleanCorrection(entry.correction),
         ...(entry.uncertain === true ? { uncertain: true } : {}),
+        // How the product was matched (match.js reason) and the amounts that were added up («2 + 1 zusammengezählt»).
+        ...(REASONS.includes(entry.match) ? { match: entry.match } : {}),
+        ...(cleanParts(entry.parts).length > 1 ? { parts: cleanParts(entry.parts) } : {}),
+        ...(entry.separate === true ? { separate: true } : {}),
     };
+}
+
+const REASONS = ['exact', 'synonym', 'related', 'model', 'chosen'];
+
+function cleanParts(parts) {
+    return (Array.isArray(parts) ? parts : []).slice(0, 20).map((part) => {
+        const amount = Number(part?.amount);
+
+        return { amount: part?.amount === null || part?.amount === undefined || !(amount >= 0) ? null : amount, unit: text(part?.unit, 30) || null };
+    });
 }
 
 /** A correction of the transcript repair kept with an entry (repair.js or the AI's `corrections`). */
@@ -155,6 +177,16 @@ function cleanCorrection(correction) {
     };
 }
 
+/** Two notes as one («Bio» + «Bio, offen» → «Bio, offen»). */
+function joinNotes(a, b) {
+    const parts = [];
+    for (const part of `${a ?? ''},${b ?? ''}`.split(',').map((each) => each.trim()).filter(Boolean)) {
+        if (!parts.some((each) => each.toLowerCase() === part.toLowerCase())) parts.push(part);
+    }
+
+    return parts.length ? parts.join(', ').slice(0, 255) : null;
+}
+
 /** Sentences not interpreted yet (the next request of the batch). */
 export function uninterpreted(session) {
     const done = new Set(session?.interpreted ?? []);
@@ -164,9 +196,13 @@ export function uninterpreted(session) {
 
 /**
  * The session with the operations of some sentences (`ids`), accumulated per product: an item (`itemId`, resolved by
- * the caller from the AI's ref or the local match) or a name. `retract` withdraws the product's entry («nein, vier
- * Eier» = retract + set 4). The same operation twice adds up (`add`, `consume` in a convertible unit), `set` and a
- * different operation replace. The sentences count as interpreted.
+ * the caller from the AI's ref or the local match) or a name (synonyms count as one, `same`). `retract` withdraws the
+ * product's entry («nein, vier Eier» = retract + set 4). Adding up (Benjamin 2026-12-27: «2 Packungen Pasta … noch eine
+ * Packung Teigwaren» = 3 Packungen Teigwaren): the same `add`/`consume` twice; a `set` and an `add`, a mention marked
+ * `more` («noch …», «… dazu») or a second `set` of the same sentences add to it (one inventory sentence naming a
+ * product twice); the amounts are kept as `parts` for «2 + 1 zusammengezählt». Units that do not convert stay a
+ * separate entry (`separate`: a new item, never a second change of the same item). Another `set` later, or another
+ * operation, replaces. The sentences count as interpreted.
  *
  * @param {object} session
  * @param {object[]} operations { op, name, amount, unit, note, used_up, itemId }
@@ -191,9 +227,22 @@ export function addOperations(session, operations, ids, { same = (a, b) => a ===
         }
         const entry = entries[index];
         const from = [...new Set([...entry.from, ...ids])];
-        if (entry.op === next.op && ['add', 'consume'].includes(next.op) && !next.used_up && !entry.used_up && next.amount !== null && entry.amount !== null) {
+        const sameSentences = entry.from.some((id) => ids.includes(id));
+        const amounts = !next.used_up && !entry.used_up && next.amount !== null && entry.amount !== null;
+        // A spoken correction («nein, drei …», `fix`) replaces, never adds up.
+        const sums = amounts && op.fix !== true && ((entry.op === next.op && ['add', 'consume'].includes(next.op))
+            || (entry.op === 'set' && (next.op === 'add' || op.more === true || (next.op === 'set' && sameSentences)))
+            || (entry.op === 'add' && op.more === true && next.op === 'set'));
+        if (sums) {
             const sum = merge(entry, next);
-            entries[index] = sum !== null ? { ...entry, amount: sum, from } : { ...next, key: entry.key, from };
+            if (sum !== null) {
+                const parts = [...(entry.parts ?? [{ amount: entry.amount, unit: entry.unit }]), { amount: next.amount, unit: next.unit }];
+                entries[index] = { ...entry, amount: sum, from, parts, note: joinNotes(entry.note, next.note), itemId: entry.itemId ?? next.itemId ?? null };
+            } else if (entries.length < MAX_ENTRIES) {
+                // «500 g Teigwaren und zwei Packungen Pasta»: no conversion, a second (new) item.
+                entries.splice(index + 1, 0, { ...next, key: `${entry.key}#${next.unit ?? ''}`, itemId: null, separate: true });
+                continue;
+            }
         } else {
             entries[index] = { ...next, key: entry.key, itemId: next.itemId ?? entry.itemId, from };
         }
@@ -212,6 +261,15 @@ export function setRepair(session, id, decision) {
     else delete repairs[id];
 
     return { ...session, repairs };
+}
+
+/** A decision on a new unit (`key` = pantry-diff.js unitChoiceKey): '__create' or a known unit; null forgets it. */
+export function setUnitChoice(session, key, decision) {
+    const units = { ...(session.units ?? {}) };
+    if (decision) units[text(key, 30)] = text(decision, 30);
+    else delete units[text(key, 30)];
+
+    return { ...session, units };
 }
 
 export function setRowChoice(session, key, selected) {

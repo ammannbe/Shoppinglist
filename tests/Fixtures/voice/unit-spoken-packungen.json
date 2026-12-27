@@ -1,0 +1,42 @@
+{
+  "name": "unit-spoken-packungen",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Reis",
+      "amount": 1,
+      "unit": "kg"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Drei Packungen Reis."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Reis",
+      "amount": 3,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Reis",
+      "set",
+      3,
+      "Pck."
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Reis",
+      "unit_status": "known"
+    }
+  ]
+}
