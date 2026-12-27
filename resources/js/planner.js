@@ -5,7 +5,7 @@ import { formatAmount, shortDate, uuid7 } from './helpers.js';
 import {
     legacyOptions, linkImportedSuggestions, migrateState, needsDishDetails, newSuggestions, plannerOptions, plannerSelection, recipePayload,
     remoteIsNewer, scaledIngredients, sheetDays, sheetItems, sheetListItems, sheetOutcome, sheetTarget, offersPageAfter, changedOptions, suggestionRequest, SYNCED_KEYS, syncedState, WISHES,
-    wishesText, withoutPlanned, withPersons, sheetBlocked, sheetHasDay, sheetSaveDisabled, SHEET_BOOKMARK, settingsInPopup, settingsSummary,
+    wishesText, withoutPlanned, foundRows, withPersons, sheetBlocked, sheetHasDay, sheetSaveDisabled, SHEET_BOOKMARK, settingsInPopup, settingsSummary,
 } from './planner-state.js';
 import { addWishes, presetsLeft, removeLastWish, removeWish, splitWishInput, wishTags } from './wish-tags.js';
 import { addDays, localDate, MEAL_LABELS, MEALS, normalizePersons, plannedOfPlan, recipeSnapshot } from './meal-plan.js';
@@ -622,9 +622,9 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             if (this.searched === text) this.revealResult('found');
         },
 
-        /** Found recipes that are not planned yet. */
+        /** Found recipes, the ones planned already marked (never hidden, see foundRows). */
         get ownFound() {
-            return withoutPlanned(this.found, this.planned);
+            return foundRows(this.found, this.planned);
         },
 
         /** The typed name as own dish (the AI writes its ingredients when it goes onto the sheet). */
@@ -939,7 +939,10 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             });
         },
 
-        /** Closes the sheet; the recipe leaves the suggestions and the found ones (it is in the week plan now). */
+        /**
+         * Closes the sheet; the recipe leaves the suggestions (it is in the week plan now). A found one stays in the
+         * name search, marked as planned (foundRows).
+         */
         closeSheet(sheet = this.sheet) {
             const key = sheet?.recipe?.key;
             const dialog = this.$refs.planSheet;
@@ -947,7 +950,6 @@ export function planner({ addItems, merges, lists, navigate, pantryItems = curre
             this.sheet = null;
             if (!key) return;
             this.suggestions = this.suggestions.filter((each) => each.key !== key);
-            this.found = this.found.filter((each) => each.key !== key);
             if (sheet.recipe.source === 'custom') this.clearQuery();
         },
     };

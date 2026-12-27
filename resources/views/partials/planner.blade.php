@@ -69,13 +69,14 @@
                 <li class="flex items-center gap-2 py-1.5 pl-3 pr-1.5">
                     <button type="button" class="min-h-11 min-w-0 flex-1 text-left" @click="openDetail(recipe)" :aria-label="$t('Show “:name”', { name: recipe.name })">
                         <span class="block truncate text-sm font-medium" x-text="recipe.name"></span>
-                        <span class="block text-xs text-stone-500" x-text="recipes?.name"></span>
+                        <span class="block truncate text-xs text-stone-500" data-found-state
+                            x-text="recipe.plannedState ? $t(recipe.plannedState === 'saved' ? 'Already bookmarked' : 'Already planned') : recipes?.name"></span>
                     </button>
                     <button type="button" class="button-secondary shrink-0 px-3 py-1.5 text-sm" @click="openSheet(recipe)"
                         :aria-label="$t('Plan “:name”', { name: recipe.name })" x-text="$t('Plan')"></button>
                 </li>
             </template>
-            <li x-show="recipes?.connected && busyKey !== 'search' && !ownFound.length" class="px-3 py-2 text-sm text-stone-500"
+            <li x-show="recipes?.connected && busyKey !== 'search' && !found.length" class="px-3 py-2 text-sm text-stone-500"
                 x-text="$t('No recipe in :name matches.', { name: recipes?.name })"></li>
             <li class="flex items-center gap-2 py-1.5 pl-3 pr-1.5">
                 <span class="min-w-0 flex-1">
