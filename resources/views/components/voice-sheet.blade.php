@@ -2,7 +2,7 @@
     Voice input sheet (resources/js/voice/voice-sheet-area.js, recognizer.js, preview.js, session.js), once in the app
     shell like <x-scan-dialog>. Opened by the microphone of the quick add composer (window event `voice-open`
     { kind, listId }). On top: the target (list or place). Then the opt-in with the privacy text (first use), the
-    microphone (aria-pressed; hold-to-talk as a chip; «Fertig» only stops), the live transcript (pending sentences grey,
+    microphone (aria-pressed; «Antippen | Gedrückt halten» as two chips; «Fertig» only stops), the live transcript (pending sentences grey,
     final ones black, each removable), the preview (neu / mehr / wieder da / entfällt / unverändert, a checkbox per row,
     «Ändern» edits name, amount and unit), «Tippen statt sprechen» (same parsing, offline too) and the footer
     «Verwerfen» / «Übernehmen (n neu · m geändert · k entfallen)». Errors of the microphone like the camera's
@@ -93,30 +93,40 @@
             </div>
         </template>
 
-        {{-- Microphone: a tap starts/stops; hold-to-talk records while pressed --}}
+        {{-- Microphone: a tap starts/stops («Antippen»); «Gedrückt halten» records while pressed and sends on release. The
+             press captures the pointer and blocks the touch gestures of the browser (touch-action none, no callout or text
+             selection, no context menu on a long press), so a long press or a small move does not cancel it. --}}
         <template x-if="phase === 'ready' || phase === 'listening'">
             <div class="flex flex-col items-center gap-2 py-2" data-voice-controls>
                 <div class="relative" data-offline-anchor>
                     <x-offline-tip key="voice-mic" />
                     <span class="pointer-events-none absolute inset-0 rounded-full bg-emerald-200 transition-transform duration-100 motion-reduce:transition-none" aria-hidden="true"
-                        :style="phase === 'listening' ? `transform: scale(${1 + Math.min(0.25, level * 4)})` : 'transform: scale(1)'"></span>
-                    <button type="button" class="relative flex size-18 items-center justify-center rounded-full text-white shadow-md"
-                        :class="[phase === 'listening' ? 'bg-red-600' : 'bg-emerald-700', !$store.sync.online && 'opacity-50']"
-                        :aria-pressed="phase === 'listening' || holding" :aria-disabled="$store.sync.online && !busy ? null : 'true'"
-                        :aria-label="holdMode ? $t('Hold to talk') : (phase === 'listening' ? $t('Stop recording') : $t('Start recording'))"
-                        data-voice-mic @click="!holdMode && toggleListening()"
-                        @pointerdown="holdMode && ($event.preventDefault(), press())" @pointerup="release()" @pointerleave="release()" @pointercancel="release()"
-                        @keydown.space.prevent="holdMode && !holding && press()" @keyup.space.prevent="holdMode && release()">
+                        :class="holdMode && holding && 'bg-red-200'"
+                        :style="(holdMode ? holding : phase === 'listening') ? `transform: scale(${1.08 + Math.min(0.25, level * 4)})` : 'transform: scale(1)'"></span>
+                    <button type="button" class="relative flex size-18 touch-none items-center justify-center rounded-full text-white shadow-md select-none [-webkit-touch-callout:none] [-webkit-user-select:none]"
+                        :class="[(holdMode ? holding : phase === 'listening') ? 'bg-red-600' : 'bg-emerald-700', !$store.sync.online && 'opacity-50']"
+                        :aria-pressed="holdMode ? holding : phase === 'listening'" :aria-disabled="$store.sync.online && !busy ? null : 'true'"
+                        :aria-label="holdMode ? (holding ? $t('Release to send') : $t('Hold to talk')) : (phase === 'listening' ? $t('Stop recording') : $t('Start recording'))"
+                        data-voice-mic :data-holding="holding" @click="!holdMode && toggleListening()"
+                        @pointerdown="holdStart($event)" @pointerup="release()" @pointercancel="release()" @lostpointercapture="release()"
+                        @touchstart="holdMode && $event.preventDefault()" @contextmenu="holdMode && $event.preventDefault()"
+                        @keydown.space.prevent="holdMode && press()" @keyup.space.prevent="holdMode && release()">
                         <x-spinner x-show="busy" />
-                        <svg x-show="!busy" viewBox="0 0 24 24" class="size-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg x-show="!busy" viewBox="0 0 24 24" class="pointer-events-none size-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
                         </svg>
                     </button>
                 </div>
-                <p class="min-h-5 text-sm text-stone-600" data-voice-status
-                    x-text="phase === 'listening' ? (speaking ? $t('Listening …') : $t('Speak, sentence by sentence.')) : (holdMode ? $t('Hold the microphone while you speak.') : $t('Tap the microphone and speak.'))"></p>
+                <p class="min-h-5 text-center text-sm text-stone-600" data-voice-status aria-live="polite"
+                    x-text="holdMode
+                        ? (holding ? $t('Recording … release to send.') : (holdHint || $t('Hold the microphone while you speak. Releasing sends it.')))
+                        : (phase === 'listening' ? (speaking ? $t('Listening …') : $t('Speak, sentence by sentence.')) : $t('Tap the microphone and speak.'))"></p>
+                {{-- How the microphone works: tap (start/stop, pauses split the sentences) or hold (device only) --}}
                 <div class="flex flex-wrap items-center justify-center gap-2">
-                    <button type="button" class="chip" :aria-pressed="holdMode" @click="setHoldMode(!holdMode)" data-voice-hold x-text="$t('Hold to talk')"></button>
+                    <div class="flex gap-2" role="group" :aria-label="$t('Recording mode')" data-voice-hold-mode>
+                        <button type="button" class="chip" :aria-pressed="!holdMode" @click="setHoldMode(false)" data-voice-tap x-text="$t('Tap to talk')"></button>
+                        <button type="button" class="chip" :aria-pressed="holdMode" @click="setHoldMode(true)" data-voice-hold x-text="$t('Hold to talk')"></button>
+                    </div>
                     <button x-show="phase === 'listening'" type="button" class="button-secondary" @click="stopListening('user')" data-voice-done x-text="$t('Finished')"></button>
                 </div>
             </div>

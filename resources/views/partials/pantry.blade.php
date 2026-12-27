@@ -5,7 +5,7 @@
     (<x-name-dialog>, the new place is selected). The «…» right of the switcher: in «Alle Orte» only «Orte verwalten»
     (#/pantry/manage, partials/manage-lists.blade.php: order, rename, share, delete, new place), for a shown place its
     actions (rename, share (owner), delete or leave; listActions); both end with «Inventur starten» (or «Inventur
-    fortsetzen» with an open session; inventory-area.js: the scan dialog in the Inventur mode).
+    fortsetzen» and «Inventur verwerfen» with an open session; inventory-area.js: the scan dialog in the Inventur mode).
     «Alle Orte» and one place are <x-list-sections kind="pantry"> (the same markup and state as «Alle Listen»): the hint
     and the search over all places, then every place as a section with its open items (check = used up), a «+» that
     opens the quick add composer for it, the used up items (collapsed, "Restock" in the row actions). The name
@@ -31,7 +31,7 @@
     <x-view-switcher x-show="route.view === 'pantry' && $store.data.loaded" class="mb-5" label="$t('Place')"
         value="viewOf('pantry')" views="placeViewOptions" choose="chooseView('pantry', view)"
         actions="[{ id: 'new', label: $t('New place …'), run: () => startNewPlace() }]"
-        menu="allPlaces ? [...allMenu('pantry'), ...(places.length ? [inventoryMenuAction(null), ...voiceActions(null)] : [])] : shownPlace ? [...listActions(shownPlace), inventoryMenuAction(shownPlace.id), ...voiceActions(shownPlace.id)] : []"
+        menu="allPlaces ? [...allMenu('pantry'), ...(places.length ? [...inventoryMenuActions(null), ...voiceActions(null)] : [])] : shownPlace ? [...listActions(shownPlace), ...inventoryMenuActions(shownPlace.id), ...voiceActions(shownPlace.id)] : []"
         menu-label="shownPlace ? $t('Actions for :name', { name: shownPlace.name }) : $t('More')"
         shared="sharedLine(shownPlace)">
         {{-- One place: «Sortieren» as an icon with a dropdown (<x-item-sort-popover>, like a list; no shop filter in the Vorrat) --}}
