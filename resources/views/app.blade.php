@@ -159,7 +159,7 @@
         <section x-show="route.view === 'lists' && $store.data.loaded"
             x-data="allLists({
                 lists: () => shownLists, itemsOf: (id) => itemsOf(id), shown: () => route.view === 'lists',
-                removeItems: (ids) => removeItems(ids) })">
+                removeItems: (ids) => removeItems(ids), query: () => (itemSearchActive() ? itemQuery : '') })">
             <x-list-sections kind="lists" />
         </section>
 
@@ -228,7 +228,7 @@
              alone is the target, «Alle Listen» offers a chip (last used, else the list of the newest item). The shop
              picker (native select on top of the badge) sets the shop of new items until changed (`newItemStore`). --}}
         <x-quick-add kind="lists" shown="['lists', 'list'].includes(route.view) && $store.data.loaded" targets="shownLists"
-            fixed="route.view === 'list' && list ? list.id : null" search="route.view === 'list' && list && itemsOf(list.id).length > 0"
+            fixed="route.view === 'list' && list ? list.id : null" search="route.view === 'list' ? Boolean(list) && itemsOf(list.id).length > 0 : shownLists.some((entry) => itemsOf(entry.id).length > 0)"
             add="insertItemInto(listId, { ...parsed, stores: newItemStore ? [newItemStore] : [] })">
             <x-slot:store>
                 <label class="field relative flex shrink-0 cursor-pointer items-center px-2" :title="newItemStore ? storeLabel(newItemStore) : $t('Shop')">
@@ -246,7 +246,7 @@
             </x-slot:store>
         </x-quick-add>
 
-        {{-- Search inside one list or place: the magnifier left of the «+» opens this bar (item-search.js) --}}
+        {{-- Search of «Alle Listen», one list, «Alle Orte» and one place: the magnifier left of the «+» opens this bar (item-search.js) --}}
         <x-item-search />
 
         @include('partials.pantry')

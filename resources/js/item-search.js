@@ -1,16 +1,17 @@
 import { nameMatches } from './list-sections.js';
 import { revealAndFocus, watchViewport } from './quick-add.js';
 
-// Search inside one list (#/list/<id>) or one place (#/pantry/<id>): the magnifier left of the «+» of the quick add
-// opens a compact search bar docked at the bottom (on top of the on-screen keyboard, like the composer); typing
-// filters the items of the shown view live (every word, case and accents ignored, like the search of «Alle Listen» /
-// «Alle Orte»; done (used up) matches are shown). ✕, Escape and back close it and clear the search; leaving the view
-// too. «Alle Listen» / «Alle Orte» keep their search field on top of the sections (no magnifier there). Pure helpers
-// are tested in tests/js/item-search.test.js; the mixin is spread into the root component (methods and plain state).
+// Search of the lists tab and the Vorrat: «Alle Listen» (#/), one list (#/list/<id>), «Alle Orte» (#/pantry) and one
+// place (#/pantry/<id>). The magnifier left of the «+» of the quick add opens a compact search bar docked at the
+// bottom (on top of the on-screen keyboard, like the composer); typing filters the items of the shown view live
+// (every word, case and accents ignored; done (used up) matches are shown; «Alle …» across all lists/places). ✕,
+// Escape and back close it and clear the search; leaving the view too. There is no fixed search field on top any
+// more. Pure helpers are tested in tests/js/item-search.test.js; the mixin is spread into the root component
+// (methods and plain state).
 
-/** Route views with the magnifier: one list or one place (not «Alle …», which have their own field). */
+/** Route views with the magnifier: «Alle Listen», one list, «Alle Orte» and one place. */
 export function itemSearchable(route) {
-    return Boolean(route?.id) && ['list', 'pantry'].includes(route?.view);
+    return ['lists', 'list', 'pantry'].includes(route?.view);
 }
 
 /** Items matching the search (all of them without one). */

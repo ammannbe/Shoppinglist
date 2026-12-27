@@ -43,13 +43,14 @@ function component(route = { view: 'list', id: 'l1' }) {
 
 afterEach(() => vi.useRealTimers());
 
-describe('search inside one list or place', () => {
-    it('is offered for one list and one place, not for «Alle …» (they keep their own field)', () => {
+describe('search of the lists tab and the Vorrat (magnifier)', () => {
+    it('is offered for one list, one place and «Alle Listen» / «Alle Orte» (no fixed field there any more)', () => {
         expect(itemSearchable({ view: 'list', id: 'l1' })).toBe(true);
         expect(itemSearchable({ view: 'pantry', id: 'p1' })).toBe(true);
-        expect(itemSearchable({ view: 'pantry', id: null })).toBe(false);
-        expect(itemSearchable({ view: 'lists', id: null })).toBe(false);
+        expect(itemSearchable({ view: 'pantry', id: null })).toBe(true);
+        expect(itemSearchable({ view: 'lists', id: null })).toBe(true);
         expect(itemSearchable({ view: 'recipes', id: null })).toBe(false);
+        expect(itemSearchable({ view: 'lists/manage', id: null })).toBe(false);
         expect(itemSearchable(null)).toBe(false);
     });
 
@@ -66,7 +67,7 @@ describe('search inside one list or place', () => {
         expect(itemSearching('   ')).toBe(false);
     });
 
-    it('opens within the tap (the field focused, iOS keyboard) and filters only while open in one list or place', () => {
+    it('opens within the tap (the field focused, iOS keyboard) and filters only while open in the searchable views', () => {
         const { state, bar } = component();
         expect(state.searchedItems(items)).toBe(items);
         state.openItemSearch();
@@ -76,8 +77,10 @@ describe('search inside one list or place', () => {
         state.itemQuery = 'milch';
         expect(state.itemSearchActive()).toBe(true);
         expect(state.searchedItems(items).map((item) => item.id)).toEqual(['2', '3']);
-        // «Alle Listen» is not filtered by the bar (its own field applies there).
+        // «Alle Listen» is searched by the bar too; other pages are not.
         state.route = { view: 'lists', id: null };
+        expect(state.searchedItems(items).map((item) => item.id)).toEqual(['2', '3']);
+        state.route = { view: 'recipes', id: null };
         expect(state.searchedItems(items)).toBe(items);
     });
 
@@ -131,27 +134,26 @@ describe('search inside one list or place', () => {
         expect(win.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function));
     });
 
-    it('filters the section of one place with the bar\'s search, «Alle Orte» with its own field', () => {
+    it('filters the sections of «Alle Orte» / «Alle Listen» and of one place with the bar\'s search', () => {
         const itemsOf = () => items;
-        let place = 'p1';
         let bar = '';
-        const sections = listSectionsState({
-            itemsOf, removeItems: async () => {}, searchable: () => !place, query: (inline) => (place ? bar : inline),
-        });
-        const lists = [{ id: 'p1', name: 'Kühlschrank' }];
-        // One place: the field of «Alle Orte» does not apply, the bar does.
-        sections.sectionSearch = 'brot';
+        const sections = listSectionsState({ itemsOf, removeItems: async () => {}, query: () => bar });
+        const lists = [{ id: 'p1', name: 'Kühlschrank' }, { id: 'p2', name: 'Keller' }];
+        // No search: every item.
+        expect(sections.sectionSearching()).toBe(false);
         expect(sections.sectionsOf(lists)[0].open).toHaveLength(3);
+        // A search: matches across all sections, done ones shown, sections without match hidden.
         bar = 'milch';
         expect(sections.sectionSearching()).toBe(true);
-        expect(sections.sectionsOf(lists)[0].open.map((item) => item.id)).toEqual(['2']);
-        expect(sections.sectionsOf(lists)[0].done.map((item) => item.id)).toEqual(['3']);
-        // «Alle Orte»: the field.
-        place = null;
-        expect(sections.sectionsOf(lists)[0].open.map((item) => item.id)).toEqual(['4']);
-        // Without a query option the field applies as before.
+        expect(sections.sectionDoneVisible('p1')).toBe(true);
+        expect(sections.sectionsOf([lists[0]])[0].open.map((item) => item.id)).toEqual(['2']);
+        expect(sections.sectionsOf([lists[0]])[0].done.map((item) => item.id)).toEqual(['3']);
+        bar = 'käse';
+        expect(sections.sectionsOf(lists)).toEqual([]);
+        // Without a query option nothing is filtered (there is no field of its own any more).
         const plain = listSectionsState({ itemsOf, removeItems: async () => {} });
-        plain.sectionSearch = 'creme';
-        expect(plain.sectionsOf(lists)[0].open).toEqual([items[0]]);
+        expect(plain.sectionSearching()).toBe(false);
+        expect(plain.sectionsOf([lists[0]])[0].open).toHaveLength(3);
+        expect('sectionSearch' in plain).toBe(false);
     });
 });
