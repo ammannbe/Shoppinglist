@@ -19,7 +19,8 @@
 <dialog x-data="voiceSheet({ itemsOf: (id) => itemsOf(id), units: () => unitNames, lists: () => lists,
         products: () => $store.data.products.map((product) => product.name),
         insert: (listId, fields) => insertItemInto(listId, fields), patch: (id, patch) => patchItem(id, patch),
-        getItem: (id) => findItem(id), remove: (ids) => removeItems(ids), categoryOf: (name) => categoryOf(name), categoryLabel: (key) => categoryLabel(key) })"
+        getItem: (id) => findItem(id), remove: (ids) => removeItems(ids), categoryOf: (name) => categoryOf(name), categoryLabel: (key) => categoryLabel(key),
+        addUnit: (name) => rememberUnit(name) })"
     x-ref="dialog" class="dialog w-[min(32rem,calc(100vw-1rem))]" @close="closed()" @voice-open.window="openSheet($event.detail)"
     data-voice-sheet :data-phase="phase" aria-labelledby="voice-sheet-title">
     <div class="space-y-4">
@@ -181,9 +182,15 @@
                                             </span>
                                             {{-- Notiz (`note`, like the item rows): what goes with the item, e.g. «laktosefrei» --}}
                                             <span x-show="row.note" class="block truncate text-xs text-stone-500" data-voice-note x-text="row.note"></span>
+                                            {{-- Which existing entry and why (same name, synonym, general name, AI); a new one: what was said --}}
+                                            <span x-show="matchLabel(row)" class="block text-xs break-words text-stone-500" data-voice-match :data-reason="row.match ?? ''" x-text="matchLabel(row)"></span>
+                                            <span x-show="row.change === 'new' && row.said && row.said !== row.name" class="block truncate text-xs text-stone-500" data-voice-said
+                                                x-text="row.said ? $t('Said: “:said”', { said: row.said }) : ''"></span>
+                                            <span x-show="row.parts" class="block text-xs text-sky-800" data-voice-parts
+                                                x-text="row.parts ? $t(':parts added up', { parts: row.parts.map((part) => amount(part) || '1').join(' + ') }) : ''"></span>
                                             <span x-show="row.result && amount(row.result) !== amount(row)" class="block text-xs text-stone-500" x-text="row.result ? $t('→ :amount', { amount: amount(row.result) || '1' }) : ''"></span>
                                         </span>
-                                        <span x-show="row.review && !row.correction?.heard" class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-voice-review x-text="$t('please check')"></span>
+                                        <span x-show="row.review && !row.correction?.heard && row.unitStatus?.status !== 'new'" class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-voice-review x-text="$t('please check')"></span>
                                         <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
                                             :class="{ 'bg-emerald-100 text-emerald-800': row.change === 'new', 'bg-sky-100 text-sky-800': ['more', 'reopen', 'set'].includes(row.change), 'bg-amber-100 text-amber-800': ['gone', 'less'].includes(row.change), 'bg-stone-100 text-stone-600': row.change === 'same' }"
                                             x-text="changeLabel(row)"></span>
@@ -192,6 +199,28 @@
                                         <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg>
                                     </button>
                                 </div>
+                                {{-- Added up («2 + 1 zusammengezählt»): back to the amount said last. A unit the app does not know: never
+                                     created silently, «Als neue Einheit anlegen» or the nearest known unit (the row stays unticked until then). --}}
+                                <template x-if="row.parts || row.unitStatus?.status === 'new'">
+                                    <div class="flex flex-wrap items-center gap-2 pb-2 pl-8 text-sm" data-voice-row-actions>
+                                        <button x-show="row.parts" type="button" class="touch-target text-xs font-medium text-emerald-800 underline" @click="splitRow(row.key)" data-voice-split
+                                            x-text="$t('Do not add up')"></button>
+                                        <template x-if="row.unitStatus?.status === 'new' && !row.unitStatus.decision">
+                                            <div class="flex flex-wrap items-center gap-2" data-voice-unit-new>
+                                                <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" x-text="$t('New unit “:unit”', { unit: row.unitStatus.unit })"></span>
+                                                <button type="button" class="chip" @click="createUnit(row)" data-voice-unit-create x-text="$t('Create as new unit')"></button>
+                                                <button x-show="row.unitStatus.suggestion" type="button" class="chip" @click="chooseUnit(row, row.unitStatus.suggestion)" data-voice-unit-map
+                                                    x-text="row.unitStatus.suggestion ? $t('Change to “:unit”', { unit: row.unitStatus.suggestion }) : ''"></button>
+                                            </div>
+                                        </template>
+                                        <template x-if="row.unitStatus?.decision">
+                                            <p class="flex flex-wrap items-center gap-x-2 text-xs text-stone-500" data-voice-unit-decided>
+                                                <span x-text="row.unitStatus.decision === '__create' ? $t('New unit “:unit” will be created', { unit: row.unitStatus.unit }) : $t('Unit “:unit” instead of “:said”', { unit: row.unitStatus.decision, said: row.unitStatus.unit })"></span>
+                                                <button type="button" class="touch-target font-medium text-emerald-800 underline" @click="chooseUnit(row, null)" x-text="$t('Change')"></button>
+                                            </p>
+                                        </template>
+                                    </div>
+                                </template>
                                 {{-- «Meintest du …?»: a row from a repaired word (repair.js, or the AI's correction). Unsure: the chip
                                      «Sanft → Senf?» with ✓/✕, several candidates as a question; sure or decided: «statt «Sanft»» with
                                      the way back. The pencil edits as usual; nothing is applied before «Übernehmen». --}}

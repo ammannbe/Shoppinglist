@@ -1336,5 +1336,20 @@
     "Kept as heard (suggestion “:name”)": "Wie gehört behalten (Vorschlag «:name»)",
     "Instead of “:heard”": "statt «:heard»",
     "No, as heard": "Nein",
-    "e.g. lactose-free": "z. B. laktosefrei"
+    "e.g. lactose-free": "z. B. laktosefrei",
+    "same name": "gleicher Name",
+    "synonym": "Synonym",
+    "general name": "Oberbegriff",
+    "AI": "KI",
+    "chosen": "gewählt",
+    "Said: “:said”": "Gesagt: «:said»",
+    ":parts added up": ":parts zusammengezählt",
+    "Do not add up": "Nicht zusammenzählen",
+    "New unit “:unit”": "Neue Einheit «:unit»",
+    "Create as new unit": "Als neue Einheit anlegen",
+    "Change to “:unit”": "Zu «:unit» ändern",
+    "New unit “:unit” will be created": "Neue Einheit «:unit» wird angelegt",
+    "Unit “:unit” instead of “:said”": "Einheit «:unit» statt «:said»",
+    "“:said” → existing · :reason": "«:said» → bestehend · :reason",
+    "Existing · :reason": "Bestehend · :reason"
 }

@@ -67,6 +67,21 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('data-voice-note x-text="row.note"', $html);
     }
 
+    public function test_the_voice_preview_shows_the_match_the_sum_and_new_units(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // Per row: the existing entry and why, what was said for a new one, the amounts added up with the way back,
+        // a new unit with «Als neue Einheit anlegen» / the nearest known unit (never created silently).
+        $this->assertStringContainsString('data-voice-match :data-reason="row.match ?? \'\'" x-text="matchLabel(row)"', $html);
+        $this->assertStringContainsString('data-voice-said', $html);
+        $this->assertStringContainsString('data-voice-parts', $html);
+        $this->assertStringContainsString('@click="splitRow(row.key)" data-voice-split', $html);
+        $this->assertStringContainsString('@click="createUnit(row)" data-voice-unit-create', $html);
+        $this->assertStringContainsString('@click="chooseUnit(row, row.unitStatus.suggestion)" data-voice-unit-map', $html);
+        $this->assertStringContainsString('addUnit: (name) => rememberUnit(name)', $html);
+    }
+
     public function test_filter_and_sort_are_icons_with_a_dropdown_in_the_switcher_row(): void
     {
         $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
