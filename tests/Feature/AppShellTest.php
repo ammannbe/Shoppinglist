@@ -40,6 +40,9 @@ class AppShellTest extends TestCase
         $this->assertStringContainsString('enterkeyhint="send"', $html);
         $this->assertStringContainsString('<x-suggestions', file_get_contents(resource_path('views/components/quick-add.blade.php')));
         $this->assertStringContainsString('bottom-full mb-1', $html);
+        // Every suggestion list spans the surrounding box (dialog, composer card, form), measured when it opens.
+        $this->assertSame(substr_count($html, 'role="listbox" x-show="visible"'), substr_count($html, 'x-effect="visible && fit($el)" @resize.window="visible && fit($el)"'));
+        $this->assertGreaterThanOrEqual(8, substr_count($html, 'x-effect="visible && fit($el)"'));
         // The shop picker of new items is in the composer, the former quick entry of a list is gone.
         $this->assertStringContainsString(':aria-label="$t(\'Shop for new items\')"', $html);
         $this->assertStringNotContainsString('x-model="newItemText"', $html);
