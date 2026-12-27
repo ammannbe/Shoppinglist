@@ -178,8 +178,9 @@
                                             <span class="block truncate">
                                                 <span x-show="amount(row)" class="text-stone-500" x-text="amount(row)"></span>
                                                 <span x-text="row.name"></span>
-                                                <span x-show="row.note" class="text-stone-500" x-text="row.note ? `(${row.note})` : ''"></span>
                                             </span>
+                                            {{-- Notiz (`note`, like the item rows): what goes with the item, e.g. «laktosefrei» --}}
+                                            <span x-show="row.note" class="block truncate text-xs text-stone-500" data-voice-note x-text="row.note"></span>
                                             <span x-show="row.result && amount(row.result) !== amount(row)" class="block text-xs text-stone-500" x-text="row.result ? $t('→ :amount', { amount: amount(row.result) || '1' }) : ''"></span>
                                         </span>
                                         <span x-show="row.review && !row.correction?.heard" class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-voice-review x-text="$t('please check')"></span>
@@ -231,13 +232,32 @@
                                 </div>
                             </template>
                             <template x-if="editing?.key === row.key">
+                                {{-- Name and unit with the shared suggestions (suggest.js: products, the app's and the user's units), the Notiz --}}
                                 <form class="flex flex-wrap items-end gap-2 py-2" @submit.prevent="saveEdit()" data-voice-edit>
                                     <label class="min-w-0 flex-[2_1_8rem] text-xs text-stone-600"><span x-text="$t('Name')"></span>
-                                        <input class="field w-full" x-model="editing.name" required></label>
+                                        <span class="relative block" @click.outside="close()" x-data="suggestField({ source: 'product', get: () => editing.name, set: (value) => editing.name = value })">
+                                            <input class="field w-full" x-model="editing.name" required autocomplete="off" autocorrect="off"
+                                                role="combobox" aria-autocomplete="list" aria-controls="voice-edit-name-suggestions" :aria-expanded="visible"
+                                                :aria-activedescendant="active >= 0 ? `voice-edit-name-suggestions-${active}` : null"
+                                                @input="input()" @blur="blur()" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
+                                                @keydown.enter="enter($event)" @keydown.escape="if (visible) { $event.preventDefault(); $event.stopPropagation(); close() }">
+                                            <x-suggestions id="voice-edit-name-suggestions" />
+                                        </span></label>
                                     <label class="w-20 text-xs text-stone-600"><span x-text="$t('Amount')"></span>
                                         <input class="field w-full" x-model="editing.amount" inputmode="decimal"></label>
                                     <label class="w-24 text-xs text-stone-600"><span x-text="$t('Unit')"></span>
-                                        <input class="field w-full" x-model="editing.unit"></label>
+                                        <span class="relative block" @click.outside="close()"
+                                            x-data="suggestField({ source: 'unit', get: () => editing.unit ?? '', set: (value) => editing.unit = value, units: () => unitNames })">
+                                            <input class="field w-full" x-model="editing.unit" autocomplete="off" autocorrect="off" autocapitalize="off"
+                                                role="combobox" aria-autocomplete="list" aria-controls="voice-edit-unit-suggestions" :aria-expanded="visible"
+                                                :aria-activedescendant="active >= 0 ? `voice-edit-unit-suggestions-${active}` : null"
+                                                @input="input()" @focus="input()" @blur="blur()" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
+                                                @keydown.enter="enter($event)" @keydown.escape="if (visible) { $event.preventDefault(); $event.stopPropagation(); close() }">
+                                            <x-suggestions id="voice-edit-unit-suggestions" />
+                                        </span></label>
+                                    <label class="w-full text-xs text-stone-600"><span x-text="$t('Note')"></span>
+                                        <input class="field w-full" x-model="editing.note" maxlength="255" autocomplete="off" data-voice-edit-note
+                                            :placeholder="$t('e.g. lactose-free')"></label>
                                     <div class="flex w-full gap-2">
                                         <button type="button" class="button-secondary flex-1" @click="editing = null" x-text="$t('Cancel')"></button>
                                         <button class="button flex-1" x-text="$t('Save')"></button>

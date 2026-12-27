@@ -50,6 +50,23 @@ class AppShellTest extends TestCase
         $this->assertStringNotContainsString('sectionTexts', $html);
     }
 
+    public function test_product_and_unit_fields_suggest_and_items_take_a_note(): void
+    {
+        $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
+
+        // Every product name and unit field has the shared suggestions: quick add, edit dialog, «Code zuweisen», the
+        // scan product fields (Vorrat, Inventur, shopping scan), the Vorrat scan's unit and the voice preview's edit.
+        foreach (['edit-suggestions', 'unit-suggestions', 'voice-edit-name-suggestions', 'voice-edit-unit-suggestions'] as $id) {
+            $this->assertStringContainsString('aria-controls="'.$id.'"', $html);
+        }
+        $this->assertStringContainsString("suggestField({ source: 'unit', get: () => editing.unit ?? '', set: (value) => editing.unit = value, units: () => unitNames })", $html);
+        $this->assertSame(2, substr_count($html, "suggestField({ source: 'product', get: () => editing.name, set: (value) => editing.name = value })"));
+        // The Notiz: edit dialog, item rows and the voice preview (shown and edited).
+        $this->assertStringContainsString('x-model="editing.note" rows="1"', $html);
+        $this->assertStringContainsString('x-model="editing.note" maxlength="255" autocomplete="off" data-voice-edit-note', $html);
+        $this->assertStringContainsString('data-voice-note x-text="row.note"', $html);
+    }
+
     public function test_filter_and_sort_are_icons_with_a_dropdown_in_the_switcher_row(): void
     {
         $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
