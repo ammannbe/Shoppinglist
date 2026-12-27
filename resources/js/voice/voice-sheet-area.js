@@ -17,10 +17,10 @@ import { contextNames, previewRows, previewSummary, previewWrites, voiceEntries 
 import {
     ACCEPT, aiCorrection, buildVocabulary, correctionOf, hintWords, relatedNames, repairText, REVERT, transcriptSegments, vocabularyNames,
 } from './repair.js';
-import { createRecognizer, extensionOf, MIN_SPEECH_MS, micTexts, micUnavailable, segmentAdapter } from './recognizer.js';
+import { createRecognizer, extensionOf, micTexts, micUnavailable, segmentAdapter } from './recognizer.js';
 import {
     addOperations, addSentence, newVoiceSession, parseVoiceSession, removeSentence, sessionHasContent, setRepair, setRowChoice, setRowEdit, setUnitChoice, uninterpreted,
-    VOICE_HOLD_KEY, VOICE_KEY,
+    VOICE_KEY,
 } from './session.js';
 
 // Voice input sheet (<x-voice-sheet>, once in app.blade.php, the pattern of <x-scan-dialog>): opened by the microphone
@@ -66,7 +66,6 @@ function scopePlaces(places, scope) {
 export function voiceSheet({
     itemsOf, units, lists, products = () => [], insert, patch, getItem, remove, categoryOf = () => null, categoryLabel = (key) => key, addUnit = async () => {},
     api = defaultApi, adapter = () => segmentAdapter(), storage = globalThis.localStorage, nav = globalThis.navigator, doc = globalThis.document,
-    now = () => Date.now(),
 }) {
     // Not reactive: the recognizer holds the MediaStream, the wake lock is a sentinel.
     let recognizer = null;
@@ -75,8 +74,6 @@ export function voiceSheet({
     let interpreting = null;
     // The repair's vocabulary, rebuilt when its names change (buildVocabulary folds every name once).
     let vocabularyCache = { key: null, value: null };
-    // Hold-to-talk: when the current press started recording (null: no recording press).
-    let pressedAt = null;
     const owner = () => storage?.getItem(OWNER_KEY) || null;
 
     return {
@@ -90,10 +87,6 @@ export function voiceSheet({
         pending: [],
         level: 0,
         speaking: false,
-        holdMode: false,
-        holding: false,
-        // Hold-to-talk: a short hint below the microphone («Zu kurz …», «Mikrofon bereit …»), '' without.
-        holdHint: '',
         typed: '',
         error: '',
         busy: false,
@@ -107,7 +100,6 @@ export function voiceSheet({
 
         init() {
             this.watchOfflineTip?.();
-            this.holdMode = storage?.getItem(VOICE_HOLD_KEY) === '1';
             doc?.addEventListener?.('visibilitychange', () => {
                 if (doc.visibilityState === 'hidden' && this.phase === 'listening') this.stopListening('hidden');
                 else if (doc.visibilityState === 'visible' && this.phase === 'listening') this.keepAwake();
@@ -359,8 +351,6 @@ export function voiceSheet({
                 onSpeech: (active) => { this.speaking = active; },
                 onState: (state, reason) => this.recognizerState(state, reason),
             });
-            // Before the start: in the hold mode nothing records until the microphone is pressed.
-            recognizer.setHoldMode(this.holdMode);
             await recognizer.start();
             this.busy = false;
         },
@@ -386,8 +376,6 @@ export function voiceSheet({
         stopListening(reason = 'user') {
             recognizer?.stop(reason);
             recognizer = null;
-            this.holding = false;
-            pressedAt = null;
             if (this.phase === 'listening') this.phase = 'ready';
             this.releaseLock();
         },
@@ -395,58 +383,6 @@ export function voiceSheet({
             this.reason = null;
             this.phase = 'ready';
             this.startListening();
-        },
-        /** «Antippen» | «Gedrückt halten» (device only); an open microphone switches at once. */
-        setHoldMode(on) {
-            this.holdMode = Boolean(on);
-            this.holding = false;
-            this.holdHint = '';
-            pressedAt = null;
-            storage?.setItem(VOICE_HOLD_KEY, this.holdMode ? '1' : '0');
-            recognizer?.setHoldMode(this.holdMode);
-        },
-        /**
-         * Pointer down on the microphone in the hold mode (mouse: main button only): the pointer is captured, so a finger
-         * sliding off the button or a scroll attempt does not end the recording (pointerleave), then `press()`.
-         */
-        holdStart(event) {
-            if (!this.holdMode || (event?.pointerType === 'mouse' && event.button !== 0)) return Promise.resolve();
-            event?.preventDefault?.();
-            try {
-                event?.currentTarget?.setPointerCapture?.(event.pointerId);
-            } catch {
-                // An unknown pointer (synthetic events): the button still gets pointerup.
-            }
-
-            return this.press();
-        },
-        /** Hold-to-talk: pressing records (the first press also opens the microphone), releasing sends the clip. */
-        async press() {
-            if (!this.holdMode || this.holding) return;
-            this.holding = true;
-            this.holdHint = '';
-            if (this.phase !== 'listening') await this.startListening();
-            if (!recognizer?.running || this.phase !== 'listening') {
-                this.holding = false;
-                return;
-            }
-            // Released while the microphone was starting (first use: the permission prompt took the press).
-            if (!this.holding) {
-                this.holdHint = this.$t('Microphone ready: hold it while you speak.');
-                return;
-            }
-            pressedAt = now();
-            recognizer.hold(true);
-        },
-        release() {
-            if (!this.holdMode || !this.holding) return;
-            this.holding = false;
-            const held = pressedAt === null ? null : now() - pressedAt;
-            pressedAt = null;
-            if (held === null) return;
-            recognizer?.hold(false);
-            // The recognizer drops clips shorter than this (no speech): say why nothing happens.
-            this.holdHint = held < MIN_SPEECH_MS ? this.$t('Too short: hold the microphone while you speak.') : '';
         },
         async keepAwake() {
             if (lock || !nav?.wakeLock?.request) return;

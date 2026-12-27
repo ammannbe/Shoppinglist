@@ -202,18 +202,6 @@ describe('segmentAdapter', () => {
         expect(clips.length).toBe(1);
     });
 
-    it('hold-to-talk records from press to release', async () => {
-        const { adapter, tick } = setup(Array(100).fill(0.002));
-        const clips = [];
-        await adapter.start({ onClip: (blob, ms) => clips.push(ms), onLevel() {}, onSpeech() {} });
-        adapter.setHoldMode(true);
-        adapter.hold(true);
-        await tick(1500);
-        adapter.hold(false);
-        expect(clips).toEqual([1500]);
-        adapter.stop();
-    });
-
     it('reports a denied microphone', async () => {
         const errors = [];
         const adapter = segmentAdapter({ media: () => ({ getUserMedia: async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); } }), Recorder: class {}, AudioContext: class {} });

@@ -6,8 +6,6 @@
 //
 //   adapter.start({ onClip(blob, durationMs), onText(text, { final }), onLevel(level), onSpeech(active), onStop(reason), onError(reason) })
 //   adapter.stop()          → flushes the current clip (if it holds speech) and releases the microphone
-//   adapter.hold(pressed)   → hold-to-talk: pressed starts a clip, released ends it (no pause detection meanwhile)
-//   adapter.setHoldMode(on) → hold-to-talk mode: no pause detection and no clip between the presses (also before start)
 //
 // `fake` (tests, e2e) emits scripted clips or texts. Pure parts (segmenter, error reasons, recording type) are tested in
 // tests/js/voice-recognizer.test.js; the real microphone only in the browser (tests/e2e/voice-sheet.mjs).
@@ -208,10 +206,6 @@ export function segmentAdapter({
     let timer = null;
     let recorder = null;
     let handlers = null;
-    let holding = false;
-    // Hold-to-talk mode: only a press records. Without it the pause detection kept running between the presses and
-    // recorded (and sent) clips on its own, then stopped after 20 s of silence, so holding seemed to do nothing.
-    let holdMode = false;
     let segments = null;
     const type = recordingType(Recorder);
 
@@ -250,7 +244,6 @@ export function segmentAdapter({
         if (!analyser || !segments) return;
         const level = rmsOf(analyser, buffer);
         handlers?.onLevel?.(level);
-        if (holding || holdMode) return;
         const event = segments.feed(now(), level);
         if (event === 'speech') handlers?.onSpeech?.(true);
         else if (event === 'cut') {
@@ -291,37 +284,14 @@ export function segmentAdapter({
                 buffer = new Float32Array(analyser.fftSize);
                 context.createMediaStreamSource(stream).connect(analyser);
             } catch {
-                // No level meter: hold-to-talk still works, pauses are not detected.
+                // No level meter: pauses are not detected, «Fertig» sends the clip.
                 analyser = null;
             }
-            if (!holding && !holdMode) startClip();
+            startClip();
             timer = setInterval(sample, LEVEL_INTERVAL);
         },
-        /** Hold-to-talk: a press starts a clip, the release sends it (speech or not, the server says). */
-        hold(pressed) {
-            if (!stream) return;
-            if (pressed) {
-                holding = true;
-                endClip({ send: false, restart: false });
-                startClip();
-            } else if (holding) {
-                holding = false;
-                const long = recorder && now() - recorder.started >= MIN_SPEECH_MS;
-                // In the hold mode the microphone waits for the next press (no clip in between).
-                endClip({ send: Boolean(long), restart: !holdMode });
-            }
-        },
-        setHoldMode(on) {
-            holdMode = Boolean(on);
-            holding = false;
-            if (!stream) return;
-            // Back to the pause detection: a fresh one (the silence while holding must not stop it at once).
-            if (!holdMode) segments = segmenter();
-            endClip({ send: false, restart: !holdMode });
-        },
         stop() {
-            const send = holding || Boolean(segments?.hasSpeech);
-            holding = false;
+            const send = Boolean(segments?.hasSpeech);
             endClip({ send, restart: false });
             release();
         },
@@ -355,8 +325,6 @@ export function fakeAdapter({ script = [], error = null } = {}) {
                 }, at));
             }
         },
-        hold() {},
-        setHoldMode() {},
         stop() {
             for (const timer of timers) clearTimeout(timer);
             timers = [];
@@ -435,12 +403,6 @@ export function createRecognizer({ adapter, transcribe, onSentence, onState = ()
             onState('listening');
         },
         stop,
-        hold(pressed) {
-            if (running) adapter.hold(pressed);
-        },
-        setHoldMode(on) {
-            adapter.setHoldMode?.(on);
-        },
     };
 }
 
