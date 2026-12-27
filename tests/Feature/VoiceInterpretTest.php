@@ -81,7 +81,7 @@ class VoiceInterpretTest extends TestCase
     public function test_a_fixture_round_trips_through_the_model(array $fixture): void
     {
         // The model also invents a target that was never sent: it comes back without a ref.
-        $invented = ['op' => 'add', 'ref' => 'i99', 'name' => 'Erfundenes', 'amount' => 1, 'unit' => null, 'note' => null, 'used_up' => false];
+        $invented = ['op' => $fixture['mode'] === 'inventory' ? 'set' : 'add', 'ref' => 'i99', 'name' => 'Erfundenes', 'amount' => 1, 'unit' => null, 'note' => null, 'used_up' => false];
         $this->fakeModel([...$fixture['expected'], $invented]);
 
         $plain = fn (array $op) => [...$op, 'uncertain' => false, 'correction' => null, 'more' => (bool) ($op['more'] ?? false), 'is_new' => ($op['ref'] ?? null) === null];
@@ -99,7 +99,8 @@ class VoiceInterpretTest extends TestCase
 
             return $request['text']['format']['strict'] === true
                 && $schema['ref']['enum'] === [...array_column($fixture['items'], 'ref'), null]
-                && $schema['op']['enum'] === ['set', 'add', 'consume', 'retract']
+                && $schema['op']['enum'] === ($fixture['mode'] === 'inventory' ? ['set', 'consume', 'retract'] : ['add', 'consume', 'retract'])
+                && array_search('is_new', array_keys($schema), true) < array_search('ref', array_keys($schema), true)
                 && $input['new_sentences'] === $fixture['sentences']
                 && $input['mode'] === $fixture['mode']
                 && $input['items'] === $fixture['items']
@@ -143,6 +144,81 @@ class VoiceInterpretTest extends TestCase
                 && str_contains($request['instructions'], '"Pasta":"Teigwaren"')
                 && str_contains($request['instructions'], 'never the product or the unit');
         });
+    }
+
+    public function test_the_answer_is_made_consistent_with_the_mode_and_the_items(): void
+    {
+        $this->fakeModel([
+            // A provider without the per-mode enum answers «add» in the mode Inventur: a further mention (set, more).
+            ['op' => 'add', 'ref' => 'i1', 'name' => 'Teigwaren', 'amount' => 2, 'unit' => 'Pck.', 'note' => null, 'used_up' => false, 'more' => false],
+            // Another product pointed at an item: the ref is dropped (the device matches by name).
+            ['op' => 'set', 'ref' => 'i2', 'name' => 'Hackfleisch', 'amount' => 500, 'unit' => 'g', 'note' => 'vom Metzger', 'used_up' => false, 'more' => false],
+            // Synonyms and the general name keep their ref.
+            ['op' => 'set', 'ref' => 'i1', 'name' => 'Spaghetti', 'amount' => 1, 'unit' => 'Pck.', 'note' => null, 'used_up' => false, 'more' => true],
+            ['op' => 'set', 'ref' => 'i3', 'name' => 'Anke', 'amount' => 1, 'unit' => 'Pck.', 'note' => null, 'used_up' => false, 'more' => false],
+            // Used up carries no amount or unit.
+            ['op' => 'consume', 'ref' => 'i2', 'name' => 'Milch', 'amount' => 2, 'unit' => 'l', 'note' => null, 'used_up' => true, 'more' => false],
+            // The name of exactly one item without a ref: that item.
+            ['op' => 'set', 'ref' => null, 'name' => 'teigwaren', 'amount' => 3, 'unit' => 'Pck.', 'note' => null, 'used_up' => false, 'more' => false],
+        ]);
+
+        $this->actingAs($this->user())->postJson('/voice/interpret', [
+            'mode' => 'inventory',
+            'sentences' => ['Zwei Packungen Pasta, 500 g Hackfleisch vom Metzger, noch Spaghetti, es Päckli Anke und keine Milch mehr.'],
+            'items' => [
+                ['ref' => 'i1', 'name' => 'Teigwaren', 'amount' => 1, 'unit' => 'Pck.'],
+                ['ref' => 'i2', 'name' => 'Milch', 'amount' => 2, 'unit' => 'l'],
+                ['ref' => 'i3', 'name' => 'Butter', 'amount' => 1, 'unit' => null],
+            ],
+            'preview' => [],
+        ])->assertOk()
+            ->assertJsonPath('operations.0.op', 'set')
+            ->assertJsonPath('operations.0.more', true)
+            ->assertJsonPath('operations.0.ref', 'i1')
+            ->assertJsonPath('operations.1.ref', null)
+            ->assertJsonPath('operations.1.is_new', true)
+            ->assertJsonPath('operations.1.note', 'vom Metzger')
+            ->assertJsonPath('operations.2.ref', 'i1')
+            ->assertJsonPath('operations.3.ref', 'i3')
+            ->assertJsonPath('operations.3.unit', 'Pck.')
+            ->assertJsonPath('operations.4.ref', 'i2')
+            ->assertJsonPath('operations.4.used_up', true)
+            ->assertJsonPath('operations.4.amount', null)
+            ->assertJsonPath('operations.4.unit', null)
+            ->assertJsonPath('operations.5.ref', 'i1')
+            ->assertJsonPath('operations.5.is_new', false);
+
+        Http::assertSent(function (ClientRequest $request) {
+            $schema = $request['text']['format']['schema']['properties']['operations']['items']['properties'];
+
+            return $schema['op']['enum'] === ['set', 'consume', 'retract']
+                && str_starts_with($request['instructions'], 'MODE inventory')
+                && str_contains($request['instructions'], 'another product is never the ref');
+        });
+    }
+
+    public function test_the_other_modes_have_no_set(): void
+    {
+        $this->fakeModel([
+            ['op' => 'add', 'ref' => 'i1', 'name' => 'Eier', 'amount' => 6, 'unit' => null, 'note' => 'Bio', 'used_up' => false, 'more' => false],
+            // A provider without the per-mode enum answers «set» while putting groceries away: an «add».
+            ['op' => 'set', 'ref' => null, 'name' => 'Äpfel', 'amount' => 1, 'unit' => 'kg', 'note' => 'aus dem Tessin', 'used_up' => false, 'more' => false],
+        ]);
+
+        $this->actingAs($this->user())->postJson('/voice/interpret', [
+            'mode' => 'add',
+            'sentences' => ['Sechs Bio Eier gekauft.'],
+            'items' => [['ref' => 'i1', 'name' => 'Eier', 'amount' => 2, 'unit' => null]],
+            'preview' => [],
+        ])->assertOk()
+            ->assertJsonPath('operations.0.op', 'add')
+            ->assertJsonPath('operations.0.more', false)
+            ->assertJsonPath('operations.0.ref', 'i1')
+            ->assertJsonPath('operations.1.op', 'add')
+            ->assertJsonPath('operations.1.is_new', true);
+
+        Http::assertSent(fn (ClientRequest $request) => $request['text']['format']['schema']['properties']['operations']['items']['properties']['op']['enum'] === ['add', 'consume', 'retract']
+            && str_starts_with($request['instructions'], 'MODE add'));
     }
 
     public function test_only_the_minimal_context_is_sent(): void

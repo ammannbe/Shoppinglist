@@ -104,10 +104,14 @@ class VoiceEval extends Command
     {
         $problems = [];
         $left = $actual;
-        foreach ($expected as $want) {
+        foreach ($expected as $position => $want) {
             $index = collect($left)->search(fn (array $got) => self::matches($want, $got, $items, $units));
             if ($index === false) {
-                $problems[] = 'missing '.self::short([$want]);
+                // A mention a later retract withdraws («Vier Eier, nein, fünf Eier»: set 4, retract, set 5) may be left
+                // out: the device ends with the same entry (the retract removes it, the new operation follows).
+                if (! self::withdrawn($expected, $position)) {
+                    $problems[] = 'missing '.self::short([$want]);
+                }
 
                 continue;
             }
@@ -118,6 +122,18 @@ class VoiceEval extends Command
         }
 
         return $problems;
+    }
+
+    /** Whether an expected operation is withdrawn by a later expected retract of the same target. */
+    private static function withdrawn(array $expected, int $position): bool
+    {
+        $want = $expected[$position];
+        if ($want['op'] === 'retract') {
+            return false;
+        }
+
+        return collect(array_slice($expected, $position + 1))->contains(fn (array $later) => $later['op'] === 'retract'
+            && ($want['ref'] !== null ? $later['ref'] === $want['ref'] : $later['ref'] === null && self::sameProduct((string) $want['name'], (string) $later['name'])));
     }
 
     /**

@@ -4,7 +4,7 @@ import { addsUp, parseItems } from '../../resources/js/item-phrase.js';
 import { splitDescriptors, unitStatus } from '../../resources/js/voice/classify.js';
 import { matchItem, matchReason, nameRelation, relatedName, similarName } from '../../resources/js/voice/match.js';
 import {
-    CREATE_UNIT, entryKey, localOperations, pantryRows, pantryWrites, resolveOperations, unitChoiceKey, unitsToCreate,
+    CREATE_UNIT, entryKey, localOperations, modeOperations, pantryRows, pantryWrites, resolveOperations, unitChoiceKey, unitsToCreate,
 } from '../../resources/js/voice/pantry-diff.js';
 import { addOperations, newVoiceSession, parseVoiceSession, setUnitChoice } from '../../resources/js/voice/session.js';
 
@@ -155,5 +155,33 @@ describe('mentions of one product add up', () => {
         ], ['s1'], options);
         expect(grams.entries).toHaveLength(1);
         expect(grams.entries[0]).toMatchObject({ amount: 1500, unit: 'g', parts: [{ amount: 500, unit: 'g' }, { amount: 1, unit: 'kg' }] });
+    });
+});
+
+describe('the model\'s operations against the mode (real run 2026-12-27: «add» in the mode Inventur)', () => {
+    const items = [{ id: 't', shopping_list_id: 'p1', name: 'Teigwaren', amount: 1, unit: 'Pck.', done: false }, { id: 'm', shopping_list_id: 'p1', name: 'Milch', amount: 2, unit: 'l', done: false }];
+
+    it('reads an «add» in the mode Inventur as a further mention that sets the summed stock', () => {
+        const model = [
+            { op: 'add', ref: 'i1', name: 'Teigwaren', amount: 2, unit: 'Pck.', itemId: 't' },
+            { op: 'add', ref: 'i1', name: 'Pasta', amount: 1, unit: 'Pck.', itemId: 't' },
+        ];
+        const ops = modeOperations(model, 'inventory');
+        expect(ops.map((op) => [op.op, op.more])).toEqual([['set', true], ['set', true]]);
+        const session = addOperations(empty(), resolveOperations(ops, { items }), ['s1'], options);
+        expect(session.entries).toHaveLength(1);
+        expect(session.entries[0]).toMatchObject({ op: 'set', itemId: 't', amount: 3, unit: 'Pck.' });
+        const { rows } = pantryRows({ entries: session.entries, items, places: PLACES, scope: 'p1', mode: 'inventory', units: UNITS });
+        expect(rows[0]).toMatchObject({ change: 'set' });
+        expect(rows[0].result).toMatchObject({ amount: 3, unit: 'Pck.' });
+    });
+
+    it('keeps «add» outside the mode Inventur and drops the amount of a used up item', () => {
+        expect(modeOperations([{ op: 'add', name: 'Eier', amount: 6, unit: null }], 'add')[0]).toMatchObject({ op: 'add' });
+        expect(modeOperations([{ op: 'add', name: 'Eier', amount: 6, unit: null }], 'use')[0]).toMatchObject({ op: 'add' });
+        expect(modeOperations([{ op: 'set', name: 'Äpfel', amount: 1, unit: 'kg' }], 'add')[0]).toMatchObject({ op: 'add', amount: 1 });
+        expect(modeOperations([{ op: 'consume', name: 'Milch', amount: 2, unit: 'l', used_up: true }], 'use')[0]).toMatchObject({ op: 'consume', amount: null, unit: null, used_up: true });
+        expect(modeOperations([{ op: 'consume', name: 'Eier', amount: 2, unit: null, used_up: false }], 'use')[0]).toMatchObject({ amount: 2 });
+        expect(modeOperations(undefined, 'inventory')).toEqual([]);
     });
 });

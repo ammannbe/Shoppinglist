@@ -165,11 +165,15 @@ class Assistant
     public function voicePantry(array $sentences, array $items, array $preview, array $places, array $units, string $mode, string $language, array $vocabulary = [], array $hints = []): array
     {
         $refs = array_values(array_unique(array_map(fn (array $item) => $item['ref'], $items)));
+        $itemNames = array_column($items, 'name', 'ref');
         $modes = [
-            'add' => 'ADD MODE (putting groceries away): a plain amount ("drei Eier", "noch 2 Packungen Pasta") is "add".',
-            'use' => 'USE MODE (using things up): a plain amount ("zwei Eier") is "consume" of that amount; a product named without amount is used up.',
-            'inventory' => 'INVENTORY MODE (counting the stock): a plain amount is "set" (the absolute stock), also with "noch" '
-                .'("drei Eier", "noch 2 Packungen Pasta", "noch drei Deziliter Milch" = this much is left → set); only "dazu", "zusätzlich", "gekauft" add.',
+            'add' => 'MODE add (putting groceries away): a plain amount ("drei Eier", "noch 2 Packungen Pasta") is "add".',
+            'use' => 'MODE use (using things up): a plain amount ("zwei Eier") is "consume" of that amount; a product named without amount is used up.',
+            'inventory' => 'MODE inventory (counting what is there): EVERY mention with an amount is "set" (the stock now), never "add", '
+                .'also with "noch", "mir händ no", "es hat" ("noch drei Deziliter Milch" = set 3 dl). A further mention of the same product '
+                .'("und noch eine Packung …", "… dazu") is "set" with more true (the app sums the mentions up). "consume" only when none is left '
+                .'("isch fertig", "keine … mehr"). Each mention keeps its own spoken amount: never sum mentions yourself, never add the item\'s stock. '
+                .'Example: "Drei Packungen Hörnli, vier Rüebli und no es Päckli Magronen" → set Teigwaren 3 Pck.; set Karotten 4; set Teigwaren 1 Pck. more.',
         ];
         $vocabulary = array_values(array_slice($vocabulary, 0, self::VOICE_VOCABULARY));
         $hints = array_values(array_slice($hints, 0, self::VOICE_HINTS));
@@ -185,24 +189,28 @@ class Assistant
         ], fn ($value) => $value !== null);
 
         $result = $this->structured('voice.interpret',
-            'You turn spoken sentences about a household pantry into operations for an app. The sentences come from speech recognition '
-            .'and may be phonetic or Swiss German dialect ("es halbs Kilo Mähl" = ein halbes Kilo Mehl). '.$modes[$mode].' '
-            .'Operations: "set" = the stock is now this amount; "add" = this amount more; "consume" = this amount less, '
-            .'or used up when the amount is null or the sentence says none is left ("keine Milch mehr", "d Milch isch fertig" → consume, used_up true); '
+            $modes[$mode].' '
+            .'You turn spoken sentences about a household pantry into operations for an app. The sentences come from speech recognition '
+            .'and may be phonetic or Swiss German dialect ("es halbs Kilo Mähl" = ein halbes Kilo Mehl). '
+            .'Operations: '.($mode === 'inventory' ? '"set" = the stock is now this amount; ' : '"add" = this amount more; ').'"consume" = this amount less, '
+            .'or used up when the amount is null or the sentence says none is left ("keine Milch mehr", "d Milch isch fertig" → consume, used_up true, amount and unit null); '
             .'"retract" = an earlier statement (listed in "earlier") was wrong and is withdrawn ("nein, vier Eier" → retract Eier, then the corrected operation). '
-            .'Explicit words win over the mode: "gekauft", "dazu", "noch dazu" = add; "gebraucht", "verbraucht", "gegessen" = consume; "noch", "wir haben noch", "es hat noch" = set in inventory mode, add otherwise. '
-            .'One operation per MENTION, in the order said: a product named twice gives two operations, the app adds them up by product '
-            .'(synonyms count as one product: "2 Packungen Pasta ... noch eine Packung Teigwaren" = two operations on Teigwaren). '
+            .'Explicit words win over the mode: '.($mode === 'inventory' ? '' : '"gekauft", "dazu" = add; ').'"gebraucht", "verbraucht", "gegessen" = consume. '
+            .'One operation per MENTION, in the order said: a product named twice gives two operations, the app adds them up by product (synonyms count as one product). '
             .'"more" is true for a mention that adds to an earlier mention of the same product in these sentences or in "earlier" '
             .'("noch eine Packung …", "und noch …", "… dazu", "zusätzlich"), else false; a correction ("nein, vier") is retract + the new operation, never "more". '
-            .'Only products that are mentioned (never invent products, never list items that were not mentioned). '
-            .'"ref" is the ref of the item the product refers to ONLY when it clearly is that item (same product, plural/singular, dialect, synonym, '
-            .'or a specific name of a general item and the other way round when no closer item exists: '.json_encode(VoiceVocabulary::hypernyms(), JSON_UNESCAPED_UNICODE).'), otherwise null. '
-            .'"is_new" is true when no item fits (ref null), false when ref is set. '
+            .'Only products named in "new_sentences" (never invent products, never repeat items that were not named: the app handles them). '
+            .'A question ("Wo isch d Milch?", "Hend mir no Reis?") gives no operation; the other sentences still do. '
+            .'"is_new" first: true when no item is the SAME product. "ref" is the ref of the item ONLY when it is the same product (plural/singular, dialect, synonym, '
+            .'or a specific name of a general item and the other way round when no closer item exists: '.json_encode(VoiceVocabulary::hypernyms(), JSON_UNESCAPED_UNICODE).'), otherwise null; '
+            .'another product is never the ref, even when it is the only item ("200 g Speck vom Bauernhof" with only the item Milch → is_new true, ref null). '
+            .'Origin, shop, butcher, brand and storage place are notes, not part of the product. '
             .'"name": the item\'s name when ref is set, else a short generic product name in '.$language.' (Standard spelling, dialect words translated: '
             .json_encode(VoiceVocabulary::synonyms(), JSON_UNESCAPED_UNICODE).'). '
-            .'"amount" as a number ("ein halbes" = 0.5, "anderthalb" = 1.5, "ein Dutzend" = 12, "es paar"/"ein paar" = null), "unit" as spoken in short form '
-            .'(kg, g, l, dl, ml, Pck., Stk., Dose, Fl., Bund, Glas, Becher, Tube) or null for pieces. Copy amount and unit exactly as spoken, '
+            .'"amount" as a number ("ein halbes" = 0.5, "anderthalb" = 1.5, "ein Dutzend" = 12, "es paar"/"ein paar" = null; said without amount = null, '
+            .'never the item\'s amount or unit), "unit" as spoken in short form '
+            .'(kg, g, l, dl, ml, Pck. for Packung/Päckli/Packig, Stk., Dose, Fl., Bund, Glas, Becher, Tube) or null for pieces. Copy amount and unit exactly as spoken, '
+            .'a unit only when one is spoken ("zwei Joghurt" → 2, unit null; "zwöi Päckli Hefe" → 2, "Pck." also when the item has no unit), '
             .'even when the item uses another unit ("drei Deziliter Milch" for an item in l → amount 3, unit "dl"; "ein halbes Kilo" → 0.5, "kg"): the app converts. '
             .'"unit": prefer one of "units" (the app\'s and the user\'s units); a unit word that is none of them is copied as said (the app asks the user whether to create it); a unit never goes into the name or the note. '
             .'"note": what is said about the item that is not part of its product name, joined with ", ": quality and diet ("Bio", "laktosefrei", "ohne Zucker"), '
@@ -221,7 +229,9 @@ class Assistant
             'voice_pantry',
             $this->object([
                 'operations' => $this->list($this->object([
-                    'op' => ['type' => 'string', 'enum' => self::VOICE_OPS],
+                    'op' => ['type' => 'string', 'enum' => self::voiceOps($mode)],
+                    // Decided before the ref: an unrelated item is not picked just because it is the only one.
+                    'is_new' => ['type' => 'boolean'],
                     'ref' => ['type' => ['string', 'null'], 'enum' => [...$refs, null]],
                     'name' => ['type' => 'string'],
                     'amount' => $this->nullable('number'),
@@ -230,7 +240,6 @@ class Assistant
                     'used_up' => ['type' => 'boolean'],
                     'uncertain' => ['type' => 'boolean'],
                     'more' => ['type' => 'boolean'],
-                    'is_new' => ['type' => 'boolean'],
                 ])),
                 'corrections' => $this->list($this->object([
                     'heard' => ['type' => 'string'],
@@ -272,26 +281,49 @@ class Assistant
 
         $operations = collect($result['operations'] ?? [])
             ->filter(fn ($op) => is_array($op) && in_array($op['op'] ?? null, self::VOICE_OPS, true) && filled($op['name'] ?? null))
-            ->map(function (array $op) use ($refs, $corrections, $unclear, $fold) {
+            ->map(function (array $op) use ($refs, $itemNames, $mode, $corrections, $unclear, $fold) {
                 $amount = is_numeric($op['amount'] ?? null) && $op['amount'] > 0 && $op['amount'] <= 100000 ? round((float) $op['amount'], 3) : null;
                 $name = mb_substr(trim((string) $op['name']), 0, 120);
                 $correction = $corrections->first(fn (array $each) => $fold($each['meant']) === $fold($name) || str_contains($fold($name), $fold($each['meant'])));
 
-                // Only a ref the device sent: the model cannot point at anything else.
+                // Only a ref the device sent, and only for the same product: the real run of 2026-12-27 pointed
+                // «Hackfleisch vom Metzger» at the only item «Milch» (the device then matches by name).
                 $ref = in_array($op['ref'] ?? null, $refs, true) ? $op['ref'] : null;
+                if ($ref !== null && ! self::sameVoiceProduct((string) $itemNames[$ref], $name, $correction['heard'] ?? null)) {
+                    $ref = null;
+                }
+                // The name of exactly one item without a ref (the real run answered «Mayonnaise» as new): that item.
+                if ($ref === null) {
+                    $same = array_keys(array_filter($itemNames, fn ($each) => $fold((string) $each) === $fold($name)));
+                    $ref = count($same) === 1 ? (string) $same[0] : null;
+                }
+                // Inventory counts the stock: an «add» (a provider without the per-mode enum) is a further mention.
+                $more = (bool) ($op['more'] ?? false) && $op['op'] !== 'retract';
+                $kind = $op['op'];
+                if ($mode === 'inventory' && $kind === 'add') {
+                    [$kind, $more] = ['set', true];
+                } elseif ($mode === 'add' && $kind === 'set') {
+                    $kind = 'add';
+                }
+                // Used up has no amount (the real run read «Keine Milch mehr» as the item's 2 l).
+                $usedUp = (bool) ($op['used_up'] ?? false);
+                $empty = $usedUp && $kind === 'consume';
+                if ($empty) {
+                    $amount = null;
+                }
 
                 return [
-                    'op' => $op['op'],
+                    'op' => $kind,
                     'ref' => $ref,
                     'name' => $name,
                     'amount' => $amount !== null && floor($amount) == $amount ? (int) $amount : $amount,
-                    'unit' => filled($op['unit'] ?? null) ? mb_substr(trim((string) $op['unit']), 0, 30) : null,
+                    'unit' => ! $empty && filled($op['unit'] ?? null) ? mb_substr(trim((string) $op['unit']), 0, 30) : null,
                     'note' => filled($op['note'] ?? null) ? mb_substr(trim((string) $op['note']), 0, 255) : null,
-                    'used_up' => (bool) ($op['used_up'] ?? false),
+                    'used_up' => $usedUp,
                     'uncertain' => (bool) ($op['uncertain'] ?? false) || $unclear->contains(fn (string $word) => $fold($word) === $fold($name)),
                     'correction' => $correction ? ['heard' => $correction['heard'], 'meant' => $correction['meant'], 'confidence' => $correction['confidence']] : null,
                     // Adds to an earlier mention of the product («noch eine Packung …»): the device sums it up.
-                    'more' => (bool) ($op['more'] ?? false) && $op['op'] !== 'retract',
+                    'more' => $more,
                     // An existing item or not follows the validated ref (the model's flag may contradict it).
                     'is_new' => $ref === null,
                 ];
@@ -300,6 +332,61 @@ class Assistant
             ->all();
 
         return ['operations' => $operations, 'corrections' => $corrections->all(), 'unclear' => $unclear->all()];
+    }
+
+    /**
+     * The operations the model may answer with in a mode (the strict schema's enum): inventory counts the stock, so
+     * no «add» (the real run of 2026-12-27 answered «add» for 17 of 45 inventory sentences despite the prompt);
+     * «set» is inventory only (the prompt reads «noch …» as add in the other modes; a later run answered «set»
+     * for «Ein Kilo Äpfel aus dem Tessin» while putting groceries away).
+     *
+     * @return list<string>
+     */
+    public static function voiceOps(string $mode): array
+    {
+        return $mode === 'inventory' ? ['set', 'consume', 'retract'] : ['add', 'consume', 'retract'];
+    }
+
+    /**
+     * Whether the model's name for a mention can be the item it points at (its ref): the same name, singular/plural or
+     * another ending («Eierspätzle», «Eierspätzli»), a word of it («Bio Eier», «Eier»), one synonym group, a general
+     * and a specific name (hypernyms, compound heads: «Ruchmehl», «Mehl»), or a repair of the model (`heard`). Lenient on
+     * purpose: a dropped ref is matched by name on the device again; it only stops refs to another product.
+     */
+    public static function sameVoiceProduct(string $itemName, string $name, ?string $heard = null): bool
+    {
+        if ($heard !== null) {
+            return true;
+        }
+        $stem = fn (string $word) => mb_strlen($cut = (string) preg_replace('/(en|er|n|e|s|li|i)$/u', '', $word)) >= 2 ? $cut : $word;
+        $words = fn (string $text) => array_values(array_filter(array_map($stem, preg_split('/[\s,\-]+/u', VoiceVocabulary::fold($text)) ?: []), fn ($w) => mb_strlen($w) >= 2));
+        [$a, $b] = [implode(' ', $words($itemName)), implode(' ', $words($name))];
+        if ($a === '' || $b === '') {
+            return false;
+        }
+        $close = fn (string $x, string $y) => $x === $y
+            || (min(mb_strlen($x), mb_strlen($y)) >= 4 && (str_ends_with($x, $y) || str_ends_with($y, $x) || str_starts_with($x, $y) || str_starts_with($y, $x)))
+            || (min(mb_strlen($x), mb_strlen($y)) >= 5 && levenshtein($x, $y) <= max(1, intdiv(strlen($x), 5)));
+        if ($close($a, $b) || array_intersect($words($itemName), $words($name)) !== []) {
+            return true;
+        }
+        $related = [];
+        foreach (VoiceVocabulary::groups() as $group) {
+            $related[] = $group;
+        }
+        foreach (VoiceVocabulary::hypernyms() as $general => $specific) {
+            $related[] = [$general, ...$specific];
+        }
+        foreach ($related as $group) {
+            $stems = array_map(fn (string $each) => implode(' ', $words($each)), $group);
+            $hasA = collect($stems)->contains(fn (string $each) => $each !== '' && $close($each, $a));
+            $hasB = collect($stems)->contains(fn (string $each) => $each !== '' && $close($each, $b));
+            if ($hasA && $hasB) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
