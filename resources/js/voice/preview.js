@@ -18,6 +18,27 @@ import { ACCEPT, correctionOf, repairSentences, REVERT, SURE_AT } from './repair
 
 export const rowKey = (name) => `n:${normalizeName(name)}`;
 
+/** An entry with the user's edit of its row: name, amount, unit and the note (older edits without one: as said). */
+export function editedEntry(original, edit) {
+    if (!edit) return original;
+    const note = edit.note !== undefined ? edit.note : (edit.amount !== null ? null : original.note);
+
+    return { ...original, name: edit.name || original.name, amount: edit.amount, unit: edit.unit, note: note ?? null };
+}
+
+/**
+ * The note of a change to an existing item (Notiz): a said note the item does not have yet is added to its note,
+ * nothing changes without one. Returns the patch with `note` when it changes.
+ */
+export function withNote(patch, note, item) {
+    const said = String(note ?? '').trim();
+    if (!said || !item) return patch;
+    const current = String(item.note ?? '').trim();
+    if (current.split(',').map((part) => normalizeName(part)).includes(normalizeName(said))) return patch;
+
+    return { ...patch, note: (current ? `${current}, ${said}` : said).slice(0, 255) };
+}
+
 /**
  * The products said in the sentences, merged by name: { key, name, amount, unit, note, none, from: [sentence ids] }.
  * The same name twice adds up when the units fit (else the later amount wins); «keine X» after «X» cancels it.
@@ -92,14 +113,14 @@ export function rowCorrection(correction, { decision = null, uncertain = false, 
  * @param {string} options.listId the target list/place
  * @param {boolean} [options.pantry] the target is a place (used up items, «entfällt»)
  * @param {object} [options.choices] session choices { key: { selected } }
- * @param {object} [options.edits] session edits { key: { name, amount, unit } }
+ * @param {object} [options.edits] session edits { key: { name, amount, unit, note } }
  */
 export function previewRows({ entries, items, listId, pantry = false, choices = {}, edits = {} }) {
     const own = (items ?? []).filter((item) => item.shopping_list_id === listId);
 
     return (entries ?? []).map((original) => {
         const edit = edits[original.key];
-        const entry = edit ? { ...original, name: edit.name || original.name, amount: edit.amount, unit: edit.unit, note: edit.amount !== null ? null : original.note } : original;
+        const entry = editedEntry(original, edit);
         const open = own.find((item) => !item.done && sameName(item.name, entry.name)) ?? null;
         const used = pantry ? own.find((item) => item.done && sameName(item.name, entry.name)) ?? null : null;
         const correction = edit ? null : rowCorrection(original.correction, { decision: original.correction?.decision ?? null, applied: original.correction?.applied ?? null });
@@ -112,10 +133,10 @@ export function previewRows({ entries, items, listId, pantry = false, choices = 
         } else if (open) {
             const merged = mergedAmount(open, entry);
             row = merged !== null
-                ? { ...base, change: 'more', item: open, patch: { amount: merged, unit: open.unit ?? entry.unit ?? null }, result: { amount: merged, unit: open.unit ?? entry.unit ?? null } }
+                ? { ...base, change: 'more', item: open, patch: withNote({ amount: merged, unit: open.unit ?? entry.unit ?? null }, entry.note, open), result: { amount: merged, unit: open.unit ?? entry.unit ?? null } }
                 : { ...base, change: 'new', item: null, fields: fieldsOf(entry), mismatch: open };
         } else if (used) {
-            const patch = entry.amount !== null ? { done: false, amount: entry.amount, unit: entry.unit ?? null } : { done: false };
+            const patch = withNote(entry.amount !== null ? { done: false, amount: entry.amount, unit: entry.unit ?? null } : { done: false }, entry.note, used);
             row = { ...base, change: 'reopen', item: used, patch, result: { amount: patch.amount ?? used.amount, unit: 'unit' in patch ? patch.unit : used.unit } };
         } else {
             row = { ...base, change: 'new', item: null, fields: fieldsOf(entry) };

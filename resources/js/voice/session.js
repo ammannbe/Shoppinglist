@@ -69,7 +69,11 @@ export function parseVoiceSession(json, owner = null) {
     for (const [key, edit] of Object.entries(value.edits && typeof value.edits === 'object' ? value.edits : {})) {
         if (!edit || typeof edit !== 'object' || !text(edit.name)) continue;
         const amount = Number(edit.amount);
-        edits[text(key, 300)] = { name: text(edit.name), amount: edit.amount === null || edit.amount === '' || !(amount > 0) ? null : amount, unit: text(edit.unit, 50) || null };
+        edits[text(key, 300)] = {
+            name: text(edit.name), amount: edit.amount === null || edit.amount === '' || !(amount > 0) ? null : amount, unit: text(edit.unit, 50) || null,
+            // Older sessions have no note in their edits (undefined: the row keeps the said one).
+            ...('note' in edit ? { note: text(edit.note) || null } : {}),
+        };
     }
 
     const repairs = {};
@@ -216,7 +220,7 @@ export function setRowChoice(session, key, selected) {
 
 export function setRowEdit(session, key, edit) {
     const edits = { ...session.edits };
-    if (edit) edits[key] = { name: text(edit.name) || '', amount: Number(edit.amount) > 0 ? Number(edit.amount) : null, unit: text(edit.unit, 50) || null };
+    if (edit) edits[key] = { name: text(edit.name) || '', amount: Number(edit.amount) > 0 ? Number(edit.amount) : null, unit: text(edit.unit, 50) || null, note: text(edit.note) || null };
     else delete edits[key];
 
     return { ...session, edits };
