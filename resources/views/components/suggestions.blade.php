@@ -6,8 +6,11 @@
     instead (one field per row of an x-for). $placement `above`: opens upwards (the quick add composer sits on top of
     the keyboard), as high as the visible viewport allows (`--composer-room`, set by the composer).
     pointerdown/mousedown are prevented so the input keeps the focus (and the keyboard stays open).
+    Width: the content box of the surrounding box (`data-suggest-box`, the composer card or the dialog), not only the
+    field, with the usual gap to the window edges (`fit`/`fitSuggestions`, measured when it opens and on resize).
 --}}
 <ul @if ($idExpr) :id="{{ $idExpr }}" @else id="{{ $id }}" @endif role="listbox" x-show="visible" x-cloak
+    x-effect="visible && fit($el)" @resize.window="visible && fit($el)"
     @class([
         'absolute inset-x-0 z-20 overflow-y-auto rounded-lg border border-stone-200 bg-white py-1 shadow-lg',
         'top-full mt-1 max-h-[min(22rem,50dvh)]' => $placement !== 'above',

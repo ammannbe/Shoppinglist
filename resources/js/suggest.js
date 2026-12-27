@@ -2,6 +2,7 @@ import Alpine from 'alpinejs';
 import { normalizeName, seasonalFood, suggestNames, usageOf } from './helpers.js';
 import { splitPhraseInput } from './item-phrase.js';
 import { rankStores, storeIconUrl, storeUsage } from './stores.js';
+import { fitSuggestions } from './suggest-width.js';
 
 /**
  * Suggestions below a text field, searched in the local products, units and shops.
@@ -77,6 +78,11 @@ export function suggestField({ source, get, set, units = () => [], stores = () =
 
         get visible() {
             return this.open && this.options.length > 0;
+        },
+
+        /** The list spans the surrounding box (dialog, composer card, form), not only the field. */
+        fit(list) {
+            fitSuggestions(list);
         },
 
         input() {

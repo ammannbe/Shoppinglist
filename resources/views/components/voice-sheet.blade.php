@@ -259,8 +259,8 @@
                                 </div>
                             </template>
                             <template x-if="editing?.key === row.key">
-                                {{-- Name and unit with the shared suggestions (suggest.js: products, the app's and the user's units), the Notiz --}}
-                                <form class="flex flex-wrap items-end gap-2 py-2" @submit.prevent="saveEdit()" data-voice-edit>
+                                {{-- Name and unit with the shared suggestions (suggest.js: products, the app's and the user's units; as wide as the form), the Notiz --}}
+                                <form class="flex flex-wrap items-end gap-2 py-2" @submit.prevent="saveEdit()" data-voice-edit data-suggest-box>
                                     <label class="min-w-0 flex-[2_1_8rem] text-xs text-stone-600"><span x-text="$t('Name')"></span>
                                         <span class="relative block" @click.outside="close()" x-data="suggestField({ source: 'product', get: () => editing.name, set: (value) => editing.name = value })">
                                             <input class="field w-full" x-model="editing.name" required autocomplete="off" autocorrect="off"
