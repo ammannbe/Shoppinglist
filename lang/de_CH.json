@@ -359,6 +359,7 @@
     "Not Modified": "Nicht modifiziert",
     "Not synced": "Nicht synchronisiert",
     "Note": "Notiz",
+    "e.g. lactose-free": "z. B. laktosefrei",
     "Nothing at home yet.": "Noch nichts im Vorrat.",
     "Nothing to buy.": "Nichts mehr zu kaufen.",
     "Number of recipes": "Anzahl Rezepte",
@@ -1350,6 +1351,5 @@
     "None of these": "Keins davon",
     "Kept as heard (suggestion “:name”)": "Wie gehört behalten (Vorschlag «:name»)",
     "Instead of “:heard”": "statt «:heard»",
-    "No, as heard": "Nein",
-    "e.g. lactose-free": "z. B. laktosefrei"
+    "No, as heard": "Nein"
 }
