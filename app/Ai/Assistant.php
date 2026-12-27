@@ -191,14 +191,24 @@ class Assistant
             .'or used up when the amount is null or the sentence says none is left ("keine Milch mehr", "d Milch isch fertig" → consume, used_up true); '
             .'"retract" = an earlier statement (listed in "earlier") was wrong and is withdrawn ("nein, vier Eier" → retract Eier, then the corrected operation). '
             .'Explicit words win over the mode: "gekauft", "dazu", "noch dazu" = add; "gebraucht", "verbraucht", "gegessen" = consume; "noch", "wir haben noch", "es hat noch" = set in inventory mode, add otherwise. '
-            .'One operation per product and sentence; only products that are mentioned (never invent products, never list items that were not mentioned). '
-            .'"ref" is the ref of the item the product refers to ONLY when it clearly is that item (same product, plural/singular, dialect or synonym), otherwise null. '
+            .'One operation per MENTION, in the order said: a product named twice gives two operations, the app adds them up by product '
+            .'(synonyms count as one product: "2 Packungen Pasta ... noch eine Packung Teigwaren" = two operations on Teigwaren). '
+            .'"more" is true for a mention that adds to an earlier mention of the same product in these sentences or in "earlier" '
+            .'("noch eine Packung …", "und noch …", "… dazu", "zusätzlich"), else false; a correction ("nein, vier") is retract + the new operation, never "more". '
+            .'Only products that are mentioned (never invent products, never list items that were not mentioned). '
+            .'"ref" is the ref of the item the product refers to ONLY when it clearly is that item (same product, plural/singular, dialect, synonym, '
+            .'or a specific name of a general item and the other way round when no closer item exists: '.json_encode(VoiceVocabulary::hypernyms(), JSON_UNESCAPED_UNICODE).'), otherwise null. '
+            .'"is_new" is true when no item fits (ref null), false when ref is set. '
             .'"name": the item\'s name when ref is set, else a short generic product name in '.$language.' (Standard spelling, dialect words translated: '
             .json_encode(VoiceVocabulary::synonyms(), JSON_UNESCAPED_UNICODE).'). '
             .'"amount" as a number ("ein halbes" = 0.5, "anderthalb" = 1.5, "ein Dutzend" = 12, "es paar"/"ein paar" = null), "unit" as spoken in short form '
             .'(kg, g, l, dl, ml, Pck., Stk., Dose, Fl., Bund, Glas, Becher, Tube) or null for pieces. Copy amount and unit exactly as spoken, '
             .'even when the item uses another unit ("drei Deziliter Milch" for an item in l → amount 3, unit "dl"; "ein halbes Kilo" → 0.5, "kg"): the app converts. '
-            .'"note": a vague amount ("ein paar", "wenig", "fast leer") or null. Sentences that are not about the pantry give no operation. '
+            .'"unit": prefer one of "units" (the app\'s and the user\'s units); a unit word that is none of them is copied as said (the app asks the user whether to create it); a unit never goes into the name or the note. '
+            .'"note": what is said about the item that is not part of its product name, joined with ", ": quality and diet ("Bio", "laktosefrei", "ohne Zucker"), '
+            .'origin or source ("aus dem Tessin", "vom Metzger"), where it is stored ("im Tiefkühler", "hinten links"), its state ("offen", "angebrochen") '
+            .'and vague amounts ("ein paar", "wenig", "fast leer"); null without. These words are never the product or the unit ("Bio-Milch" = name "Milch", note "Bio"), '
+            .'unless an item is called like that ("Bio Eier"). Sentences that are not about the pantry give no operation. '
             .'REPAIRS: speech recognition often turns Swiss German words into odd Standard German words that make no sense for groceries '
             .'("Sanft" for "Senf", "Eispock Spätzle" for "Eierspätzle", "Mähl" for "Mehl"; a unit cut off by a comma: "Tube, Senf" = 1 Tube Senf). '
             .'When a product word is implausible, repair it to a name of the items or of "vocabulary" (preferred; "hints" are guesses of a local matcher: heard words → candidates), '
@@ -219,6 +229,8 @@ class Assistant
                     'note' => $this->nullable('string'),
                     'used_up' => ['type' => 'boolean'],
                     'uncertain' => ['type' => 'boolean'],
+                    'more' => ['type' => 'boolean'],
+                    'is_new' => ['type' => 'boolean'],
                 ])),
                 'corrections' => $this->list($this->object([
                     'heard' => ['type' => 'string'],
@@ -265,10 +277,12 @@ class Assistant
                 $name = mb_substr(trim((string) $op['name']), 0, 120);
                 $correction = $corrections->first(fn (array $each) => $fold($each['meant']) === $fold($name) || str_contains($fold($name), $fold($each['meant'])));
 
+                // Only a ref the device sent: the model cannot point at anything else.
+                $ref = in_array($op['ref'] ?? null, $refs, true) ? $op['ref'] : null;
+
                 return [
                     'op' => $op['op'],
-                    // Only a ref the device sent: the model cannot point at anything else.
-                    'ref' => in_array($op['ref'] ?? null, $refs, true) ? $op['ref'] : null,
+                    'ref' => $ref,
                     'name' => $name,
                     'amount' => $amount !== null && floor($amount) == $amount ? (int) $amount : $amount,
                     'unit' => filled($op['unit'] ?? null) ? mb_substr(trim((string) $op['unit']), 0, 30) : null,
@@ -276,6 +290,10 @@ class Assistant
                     'used_up' => (bool) ($op['used_up'] ?? false),
                     'uncertain' => (bool) ($op['uncertain'] ?? false) || $unclear->contains(fn (string $word) => $fold($word) === $fold($name)),
                     'correction' => $correction ? ['heard' => $correction['heard'], 'meant' => $correction['meant'], 'confidence' => $correction['confidence']] : null,
+                    // Adds to an earlier mention of the product («noch eine Packung …»): the device sums it up.
+                    'more' => (bool) ($op['more'] ?? false) && $op['op'] !== 'retract',
+                    // An existing item or not follows the validated ref (the model's flag may contradict it).
+                    'is_new' => $ref === null,
                 ];
             })
             ->values()

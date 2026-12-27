@@ -1,0 +1,98 @@
+{
+  "name": "sum-pasta-teigwaren",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Zwiebeln",
+      "amount": 3,
+      "unit": null
+    },
+    {
+      "ref": "i3",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "2 Packungen Pasta, 2 Zwiebeln, 1 Butter, noch eine Packung Teigwaren"
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 2,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i2",
+      "name": "Zwiebeln",
+      "amount": 2,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i3",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false,
+      "more": true
+    }
+  ],
+  "changes": [
+    [
+      "Teigwaren",
+      "set",
+      3,
+      "Pck."
+    ],
+    [
+      "Zwiebeln",
+      "set",
+      2,
+      null
+    ],
+    [
+      "Butter",
+      "same",
+      null,
+      null
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Teigwaren",
+      "parts": [
+        2,
+        1
+      ]
+    }
+  ],
+  "_comment": "Benjamin 2026-12-27: one row Teigwaren with 3 Packungen («2 + 1 zusammengezählt»)."
+}

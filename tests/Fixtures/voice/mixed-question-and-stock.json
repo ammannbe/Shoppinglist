@@ -1,0 +1,56 @@
+{
+  "name": "mixed-question-and-stock",
+  "mode": "inventory",
+  "local": false,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Zwiebeln",
+      "amount": 3,
+      "unit": null
+    },
+    {
+      "ref": "i3",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Wo isch d Butter?",
+    "Zwei Packungen Teigwaren."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 2,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Teigwaren",
+      "set",
+      2,
+      "Pck."
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Teigwaren",
+      "match": "exact"
+    }
+  ],
+  "_comment": "A question is no stock statement: only the model gets it right (the local parser reads «Butter»)."
+}

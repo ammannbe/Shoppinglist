@@ -1070,6 +1070,12 @@ Alpine.data('shoppinglist', () => ({
         return id;
     },
 
+    /** A unit confirmed as new in the voice preview («Als neue Einheit anlegen»): an own unit, unless it exists. */
+    async rememberUnit(name) {
+        const clean = String(name ?? '').trim().slice(0, 30);
+        if (clean) await remember('units', clean);
+    },
+
     async patchItem(id, patch) {
         await (await db.items.findOne(id).exec())?.incrementalPatch(patch);
     },

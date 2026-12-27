@@ -1,0 +1,42 @@
+{
+  "name": "note-storage",
+  "mode": "add",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 1,
+      "unit": "l"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Packungen Erbsen im Tiefkühler."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": null,
+      "name": "Erbsen",
+      "amount": 2,
+      "unit": "Pck.",
+      "note": "im Tiefkühler",
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Erbsen",
+      "new",
+      2,
+      "Pck."
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Erbsen",
+      "note": "im Tiefkühler"
+    }
+  ]
+}

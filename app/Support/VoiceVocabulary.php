@@ -11,7 +11,7 @@ class VoiceVocabulary
     /** @var array<string, mixed>|null */
     private static ?array $data = null;
 
-    /** @return array{synonyms: list<list<string>>, terms: list<string>, function_words: list<string>} */
+    /** @return array{synonyms: list<list<string>>, hypernyms?: array<string, list<string>>, descriptors?: array<string, list<string>>, terms: list<string>, function_words: list<string>} */
     public static function data(): array
     {
         return self::$data ??= json_decode((string) file_get_contents(database_path('data/voice-vocabulary.json')), true, flags: JSON_THROW_ON_ERROR);
@@ -55,6 +55,16 @@ class VoiceVocabulary
     public static function names(): array
     {
         return array_values(array_unique([...array_merge(...self::groups()), ...self::data()['terms']]));
+    }
+
+    /**
+     * General name => the specific products it covers («Teigwaren» => Spaghetti, Penne …), for the prompt.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function hypernyms(): array
+    {
+        return self::data()['hypernyms'] ?? [];
     }
 
     public static function fold(string $name): string

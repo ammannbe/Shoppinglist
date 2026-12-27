@@ -1,0 +1,43 @@
+{
+  "name": "note-bio-eggs",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 4,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Sechs Bio Eier."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 6,
+      "unit": null,
+      "note": "Bio",
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Eier",
+      "set",
+      6,
+      null
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Eier",
+      "note": "Bio",
+      "match": "exact"
+    }
+  ]
+}

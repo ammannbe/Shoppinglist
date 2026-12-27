@@ -1,0 +1,66 @@
+{
+  "name": "sum-correction-replaces",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Zwiebeln",
+      "amount": 3,
+      "unit": null
+    },
+    {
+      "ref": "i3",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Packungen Pasta, nein, drei Packungen Teigwaren."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 2,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "retract",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": null,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 3,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Teigwaren",
+      "set",
+      3,
+      "Pck."
+    ]
+  ]
+}

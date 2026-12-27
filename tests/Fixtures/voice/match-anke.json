@@ -1,0 +1,42 @@
+{
+  "name": "match-anke",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Anke."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Butter",
+      "amount": 2,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Butter",
+      "set",
+      2,
+      null
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Butter",
+      "match": "synonym"
+    }
+  ]
+}

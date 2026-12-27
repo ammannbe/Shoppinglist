@@ -1,0 +1,68 @@
+{
+  "name": "match-rueebli-haerdoepfel",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Karotten",
+      "amount": 5,
+      "unit": null
+    },
+    {
+      "ref": "i2",
+      "name": "Kartoffeln",
+      "amount": 2,
+      "unit": "kg"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Drei Rüebli und es Kilo Härdöpfel."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Karotten",
+      "amount": 3,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i2",
+      "name": "Kartoffeln",
+      "amount": 1,
+      "unit": "kg",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Karotten",
+      "set",
+      3,
+      null
+    ],
+    [
+      "Kartoffeln",
+      "set",
+      1,
+      "kg"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Karotten",
+      "match": "synonym"
+    },
+    {
+      "name": "Kartoffeln",
+      "match": "synonym",
+      "unit_status": "known"
+    }
+  ]
+}

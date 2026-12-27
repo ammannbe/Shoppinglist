@@ -1,0 +1,93 @@
+{
+  "name": "match-dialect-mixed",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 6,
+      "unit": null
+    },
+    {
+      "ref": "i2",
+      "name": "Milch",
+      "amount": 1,
+      "unit": "l"
+    },
+    {
+      "ref": "i3",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Mir händ no vier Eili, zwöi Liter Milch und es Päckli Anke."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Eier",
+      "amount": 4,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i2",
+      "name": "Milch",
+      "amount": 2,
+      "unit": "l",
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "set",
+      "ref": "i3",
+      "name": "Butter",
+      "amount": 1,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Eier",
+      "set",
+      4,
+      null
+    ],
+    [
+      "Milch",
+      "set",
+      2,
+      "l"
+    ],
+    [
+      "Butter",
+      "set",
+      1,
+      "Pck."
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Eier",
+      "match": "synonym"
+    },
+    {
+      "name": "Milch",
+      "match": "exact",
+      "unit_status": "known"
+    },
+    {
+      "name": "Butter",
+      "unit_status": "known"
+    }
+  ]
+}

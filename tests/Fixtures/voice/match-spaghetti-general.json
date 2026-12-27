@@ -1,0 +1,48 @@
+{
+  "name": "match-spaghetti-general",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 1,
+      "unit": "Pck."
+    },
+    {
+      "ref": "i2",
+      "name": "Reis",
+      "amount": 1,
+      "unit": "kg"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Packungen Spaghetti."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Teigwaren",
+      "amount": 2,
+      "unit": "Pck.",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Teigwaren",
+      "set",
+      2,
+      "Pck."
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Teigwaren",
+      "match": "related"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "name": "note-metzger",
+  "mode": "add",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 1,
+      "unit": "l"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "500 Gramm Hackfleisch vom Metzger."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": null,
+      "name": "Hackfleisch",
+      "amount": 500,
+      "unit": "g",
+      "note": "vom Metzger",
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Hackfleisch",
+      "new",
+      500,
+      "g"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Hackfleisch",
+      "note": "vom Metzger"
+    }
+  ]
+}

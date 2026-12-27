@@ -1,0 +1,63 @@
+{
+  "name": "match-use-synonyms",
+  "mode": "use",
+  "local": false,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Kartoffeln",
+      "amount": 6,
+      "unit": null
+    },
+    {
+      "ref": "i2",
+      "name": "Butter",
+      "amount": 1,
+      "unit": null
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Härdöpfel brucht und d Anke isch fertig."
+  ],
+  "expected": [
+    {
+      "op": "consume",
+      "ref": "i1",
+      "name": "Kartoffeln",
+      "amount": 2,
+      "unit": null,
+      "note": null,
+      "used_up": false
+    },
+    {
+      "op": "consume",
+      "ref": "i2",
+      "name": "Butter",
+      "amount": null,
+      "unit": null,
+      "note": null,
+      "used_up": true
+    }
+  ],
+  "changes": [
+    [
+      "Kartoffeln",
+      "less",
+      4,
+      null
+    ],
+    [
+      "Butter",
+      "gone",
+      null,
+      null
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Kartoffeln",
+      "match": "synonym"
+    }
+  ]
+}

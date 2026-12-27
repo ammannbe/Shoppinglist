@@ -1,0 +1,42 @@
+{
+  "name": "note-milk-lactose-free",
+  "mode": "inventory",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 1,
+      "unit": "l"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Liter Milch laktosefrei."
+  ],
+  "expected": [
+    {
+      "op": "set",
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 2,
+      "unit": "l",
+      "note": "laktosefrei",
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Milch",
+      "set",
+      2,
+      "l"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Milch",
+      "note": "laktosefrei"
+    }
+  ]
+}

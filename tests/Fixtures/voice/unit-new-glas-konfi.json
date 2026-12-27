@@ -1,0 +1,43 @@
+{
+  "name": "unit-new-glas-konfi",
+  "mode": "add",
+  "local": true,
+  "items": [
+    {
+      "ref": "i1",
+      "name": "Milch",
+      "amount": 1,
+      "unit": "l"
+    }
+  ],
+  "preview": [],
+  "sentences": [
+    "Zwei Gläser Konfi."
+  ],
+  "expected": [
+    {
+      "op": "add",
+      "ref": null,
+      "name": "Konfitüre",
+      "amount": 2,
+      "unit": "Glas",
+      "note": null,
+      "used_up": false
+    }
+  ],
+  "changes": [
+    [
+      "Konfitüre",
+      "new",
+      2,
+      "Glas"
+    ]
+  ],
+  "checks": [
+    {
+      "name": "Konfitüre",
+      "unit_status": "new",
+      "match": null
+    }
+  ]
+}

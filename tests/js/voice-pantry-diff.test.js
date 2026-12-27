@@ -6,7 +6,7 @@ import { buildVocabulary, repairText } from '../../resources/js/voice/repair.js'
 import { parseItems } from '../../resources/js/item-phrase.js';
 import { canonicalName, foldName, itemRefs, matchItem, similarName } from '../../resources/js/voice/match.js';
 import {
-    convertAmount, entryKey, localOperations, pantryRows, pantrySummary, pantryWrites, previewContext,
+    convertAmount, entryKey, localOperations, pantryRows, pantrySummary, pantryWrites, previewContext, resolveOperations,
 } from '../../resources/js/voice/pantry-diff.js';
 import { addOperations, newVoiceSession, parseVoiceSession, removeSentence, uninterpreted } from '../../resources/js/voice/session.js';
 
@@ -58,7 +58,10 @@ describe('match', () => {
         expect(refMap.get('i2').id).toBe('b');
         expect(canonicalName('Rüebli')).toBe('Karotten');
         expect(canonicalName('Rüebli', ['Rüebli'])).toBe('Rüebli');
-        expect(canonicalName('Pasta')).toBe('Pasta');
+        // Pasta is a synonym of Teigwaren since 2026-12-27 (Benjamin: «Pasta -> Teigwaren»); a name without a group stays.
+        expect(canonicalName('Pasta')).toBe('Teigwaren');
+        expect(canonicalName('Pasta', ['Pasta'])).toBe('Pasta');
+        expect(canonicalName('Tahini')).toBe('Tahini');
     });
 });
 
@@ -127,7 +130,7 @@ describe('pantryRows', () => {
         expect(view.rows[1]).toMatchObject({ change: 'same', reason: 'absent', selected: false });
         expect(pantrySummary(view.rows).needsPlace).toBe(true);
         const placed = pantryRows({ entries: ops, items, places: PLACES, scope: 'all', target: 'p2', mode: 'add' });
-        expect(pantryWrites(placed.rows).adds).toEqual([{ placeId: 'p2', fields: { name: 'Pasta', amount: 2, unit: 'Pck.' } }]);
+        expect(pantryWrites(placed.rows).adds).toEqual([{ placeId: 'p2', fields: { name: 'Teigwaren', amount: 2, unit: 'Pck.' } }]);
     });
 
     it('asks which item when a name fits several places', () => {
@@ -158,6 +161,30 @@ describe('voice fixtures (tests/Fixtures/voice, also VoiceInterpretTest and voic
 
     it('has fixtures', () => expect(fixtures.length).toBeGreaterThanOrEqual(8));
 
+    // The sheet's steps (voice-sheet-area.js interpretBatch): the model's ref as item, then `resolveOperations`
+    // (reason, or the item the name means), accumulated, rows with the units checked.
+    const read = (fixture, items, operations, session) => {
+        const text = fixture.sentences.join(' ');
+        const resolved = resolveOperations(operations.map((op) => ({ ...op, itemId: op.itemId ?? null })), { items, text });
+
+        return pantryRows({ entries: accumulate(session, resolved, ['s1']).entries, items, places: PLACES, scope: 'p1', mode: fixture.mode, units: fixture.units ?? UNITS }).rows;
+    };
+    // `checks`: per row the match reason, the note, the unit status and the amounts added up.
+    const checked = (rows, checks = []) => checks.map((check) => {
+        const row = rows.find((each) => each.name === check.name);
+        const got = { name: check.name };
+        if ('match' in check) got.match = row?.match ?? null;
+        if ('note' in check) got.note = row?.note ?? null;
+        if ('unit_status' in check) got.unit_status = row?.unitStatus?.status ?? null;
+        if ('parts' in check) got.parts = row?.parts?.map((part) => part.amount) ?? null;
+
+        return got;
+    });
+
+    it('has at least 25 sentences for matching, notes, units and adding up (2026-12-27)', () => {
+        expect(fixtures.filter((fixture) => fixture.checks).length).toBeGreaterThanOrEqual(25);
+    });
+
     for (const fixture of fixtures) {
         const items = fixture.items.map((item) => ({ id: item.ref, shopping_list_id: 'p1', name: item.name, amount: item.amount, unit: item.unit, done: false }));
         const start = () => {
@@ -168,9 +195,9 @@ describe('voice fixtures (tests/Fixtures/voice, also VoiceInterpretTest and voic
         };
 
         it(`${fixture.name}: the expected operations give the expected changes`, () => {
-            const session = accumulate(start(), fixture.expected.map((op) => ({ ...op, itemId: op.ref })), ['s1']);
-            const { rows } = pantryRows({ entries: session.entries, items, places: PLACES, scope: 'p1', mode: fixture.mode });
+            const rows = read(fixture, items, fixture.expected.map((op) => ({ ...op, itemId: op.ref })), start());
             expect(changes(rows)).toEqual(fixture.changes);
+            expect(checked(rows, fixture.checks)).toEqual(fixture.checks ?? []);
         });
 
         if (fixture.local_repair) {
@@ -185,10 +212,11 @@ describe('voice fixtures (tests/Fixtures/voice, also VoiceInterpretTest and voic
 
         if (fixture.local) {
             it(`${fixture.name}: the local reading (no AI) gives the same changes`, () => {
-                const parsed = fixture.sentences.flatMap((sentence) => parseItems(sentence, UNITS, { capitalize: true }));
-                const session = accumulate(start(), localOperations(parsed, fixture.mode), ['s1']);
-                const { rows } = pantryRows({ entries: session.entries, items, places: PLACES, scope: 'p1', mode: fixture.mode });
+                const known = fixture.items.map((item) => item.name);
+                const operations = fixture.sentences.flatMap((sentence) => localOperations(parseItems(sentence, fixture.units ?? UNITS, { capitalize: true }), fixture.mode, { known }));
+                const rows = read(fixture, items, operations, start());
                 expect(changes(rows)).toEqual(fixture.changes);
+                expect(checked(rows, fixture.checks)).toEqual(fixture.checks ?? []);
             });
         }
     }

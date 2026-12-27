@@ -74,7 +74,9 @@ const VAGUE_PHRASES = [
     ['reichlich'], ['handvoll'], ['rest'],
 ];
 // Words in front of the item that add nothing («noch zwei Eier», «und Milch», «wir haben drei Eier»).
-const LEADING_FILLERS = new Set(['noch', 'auch', 'bitte', 'und', 'dann', 'ausserdem', 'zusätzlich', 'plus', 'nochmal', 'nomal', 'no', 'oh', 'äh', 'ähm', 'also', 'jetzt', 'ok', 'okay']);
+const LEADING_FILLERS = new Set(['noch', 'auch', 'bitte', 'und', 'dann', 'ausserdem', 'zusätzlich', 'plus', 'nochmal', 'nomal', 'no', 'oh', 'äh', 'ähm', 'also', 'jetzt', 'ok', 'okay', 'dazu', 'derzue']);
+// A spoken correction («Zwei Eier, nein, drei Eier»): the next mention replaces the earlier one (voice input).
+const CORRECTIONS = new Set(['nein', 'nei', 'nö', 'falsch', 'korrektur', 'sorry', 'quatsch']);
 const LEADING_PHRASES = [
     ['ich', 'habe'], ['ich', 'hab'], ['ich', 'han'], ['i', 'ha'], ['wir', 'haben'], ['mir', 'händ'], ['mir', 'hend'], ['mir', 'hei'],
     ['es', 'hat'], ['es', 'het'], ['es', 'hät'], ['hat', 'es'], ['haben', 'wir'], ['es', 'gibt'], ['da', 'sind'], ['da', 'ist'],
@@ -372,9 +374,39 @@ export function splitItems(input, known = []) {
  * @param {{ known?: string[], capitalize?: boolean }} [options]
  */
 export function parseItems(input, units = [], { known = [], capitalize = false } = {}) {
-    return splitItems(input, known)
-        .map((part) => bracketNote(parseItemPhrase(part, units, { capitalize }), known))
-        .filter((item) => item.name && !LEADING_FILLERS.has(fold(item.name)) && fold(item.name) !== 'sowie');
+    const items = [];
+    let fix = false;
+    for (const whole of splitItems(input, known)) {
+        // «nein», «nein, drei Eier», «nein drei Eier»: a correction, the next mention replaces (flag `fix`).
+        const words = cleanText(whole).split(' ');
+        let start = 0;
+        while (start < words.length && CORRECTIONS.has(fold(words[start]).replace(/[,!]+$/, ''))) start++;
+        if (start) fix = true;
+        const part = words.slice(start).join(' ');
+        if (!part) continue;
+        let item = bracketNote(parseItemPhrase(part, units, { capitalize }), known);
+        if (!item.name || LEADING_FILLERS.has(fold(item.name)) || fold(item.name) === 'sowie') continue;
+        // «noch eine Packung Teigwaren», «… dazu»: adds to an earlier mention (the voice input sums them up).
+        if (addsUp(part) && !fix) item = { ...item, more: true };
+        if (fix) item = { ...item, fix: true };
+        fix = false;
+        items.push(item);
+    }
+
+    return items;
+}
+
+// «noch», «dazu», «zusätzlich» … in front of (or after) a product: this mention adds to an earlier mention of it.
+const MORE_LEAD = new Set(['noch', 'no', 'nochmal', 'nomal', 'nochmals', 'zusätzlich', 'plus', 'dazu', 'derzue', 'ausserdem']);
+const MORE_TRAIL = new Set(['dazu', 'derzue', 'zusätzlich', 'extra']);
+
+/** Whether a spoken part adds to an earlier mention: «noch eine Packung Teigwaren», «und noch …», «… dazu». */
+export function addsUp(text) {
+    const words = cleanText(text).split(' ').map((word) => fold(word).replace(/[.,!?]+$/, '')).filter(Boolean);
+    if (!words.length) return false;
+    const start = words[0] === 'und' ? 1 : 0;
+
+    return MORE_LEAD.has(words[start] ?? '') || MORE_TRAIL.has(words[words.length - 1]);
 }
 
 /**
