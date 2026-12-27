@@ -76,6 +76,20 @@ class VoiceEvalTest extends TestCase
         $this->assertNull(VoiceEval::unitStatus(null, VoiceEval::APP_UNITS));
     }
 
+    public function test_a_mention_withdrawn_by_a_correction_may_be_left_out(): void
+    {
+        $fixture = $this->fixture('correction-eggs-local');
+        $items = array_column($fixture['items'], 'unit', 'ref');
+        [$four, $retract, $five] = $fixture['expected'];
+
+        // «Vier Eier, nein, fünf Eier» as retract + set 5: the device ends with 5 Eier as well.
+        $this->assertSame([], VoiceEval::compare($fixture['expected'], [$retract, $five], $items));
+        $this->assertSame([], VoiceEval::compare($fixture['expected'], [$four, $retract, $five], $items));
+        // The retract and the corrected operation stay required.
+        $this->assertNotSame([], VoiceEval::compare($fixture['expected'], [$five], $items));
+        $this->assertNotSame([], VoiceEval::compare($fixture['expected'], [$four, $retract], $items));
+    }
+
     public function test_the_command_runs_a_fixture_against_the_fake_model(): void
     {
         $fixture = $this->fixture('sum-pasta-teigwaren');
