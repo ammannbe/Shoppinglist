@@ -11,7 +11,7 @@ import {
     createPlan, currentPlan, defaultPersons, ensurePlan, entries, insertEntry, moveEntry, orderSlot, patchEntry, planEntries, plans, removeEntry, removePlan,
     renamePlan, restoreEntries, shiftEntry, updateRecipeEntries,
 } from './meal-plan-store.js';
-import { addCandidates } from './meal-plan-search.js';
+import { addCandidates, recipeRows, recipeSearcher, recipeSearchQuery } from './meal-plan-search.js';
 import { currentSelection, sendUsedRecipes } from './planner.js';
 import { needsDishDetails } from './planner-state.js';
 import { linkedItems, recipeProgress, unavailableRecipe } from './recipe-links.js';
@@ -65,6 +65,8 @@ function cachedRecipes() {
  */
 export function recipeHistory({ open: openTab, replace, share = () => {}, addItems = null, merges = () => 0, lists = () => [], amountText = () => '' }) {
     const servingsBase = servingsCheck();
+    // «Rezept aus …» of the add dialog (one per component, outside the reactive data).
+    let ownSearch = null;
 
     return {
         ...requests(),
@@ -80,7 +82,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         detail: null,
         // Key to open once the tab is shown (#/recipes/<key>).
         pending: null,
-        // Adding into a slot (dialog): { date, meal, text, persons, query, results, searching, searchError }; date null: «Vorgemerkt».
+        // Adding into a slot (dialog): { date, meal, text, persons, own: «Rezept aus …» ({ query, results, searching, error }) }; date null: «Vorgemerkt».
         adding: null,
         // Putting an entry on a shopping list (dialog): { entryId, title, items, target, listName, mergeCount }.
         listing: null,
@@ -680,7 +682,7 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
         },
 
         openAdd(date = null, meal = null) {
-            this.adding = { date, meal: meal ?? (date ? 'dinner' : null), text: '', persons: defaultPersons(this.plan), query: '', results: [], searching: false, searchError: null };
+            this.adding = { date, meal: meal ?? (date ? 'dinner' : null), text: '', persons: defaultPersons(this.plan), own: { query: null, results: [], searching: false, error: null } };
             this.$nextTick(() => {
                 this.$refs.addDialog.showModal();
                 this.lockAddHeight();
@@ -707,9 +709,9 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
 
         /** Screen readers hear how many rows a search leaves (the empty state has its own status). */
         get addSearchStatus() {
-            const { searching, matches, empty } = this.addCandidates;
+            const { searching, matches } = this.addCandidates;
 
-            return searching && !empty ? this.$t('Matches: :count', { count: matches }) : '';
+            return searching && !this.addEmpty ? this.$t('Matches: :count', { count: matches + this.ownRows.length }) : '';
         },
 
         slotFields() {
@@ -747,21 +749,43 @@ export function recipeHistory({ open: openTab, replace, share = () => {}, addIte
             return Alpine.store('sync').user?.recipes ?? null;
         },
 
-        /** Own recipes of the recipe app by name (POST /planner/recipe-search, no AI; online). */
-        async searchOwn() {
-            if (!this.requireOnline('own')) return;
-            const query = this.adding.query.trim();
-            if (query.length < 2 || !this.recipeApp?.connected) return;
-            this.adding.searching = true;
-            this.adding.searchError = null;
-            try {
-                const { recipes } = await api.post('/planner/recipe-search', { query });
-                if (this.adding && this.adding.query.trim() === query) this.adding.results = recipes;
-            } catch (error) {
-                if (this.adding) this.adding.searchError = error instanceof HttpError ? (error.body?.message ?? error.message) : this.$t('This needs an internet connection.');
-            } finally {
-                if (this.adding) this.adding.searching = false;
-            }
+        /**
+         * «Gericht oder Text» also searches the own recipes of the recipe app by name (POST /planner/recipe-search,
+         * no AI; online, connected, min. 2 characters, 400 ms after the last keystroke, an older request aborted).
+         * Called by the dialog's x-effect whenever the text, the connection or the recipe app changes.
+         */
+        searchOwn(text, enabled) {
+            ownSearch ??= recipeSearcher({
+                request: async (query, signal) => (await api.post('/planner/recipe-search', { query }, { signal }))?.recipes ?? [],
+                message: (error) => (error instanceof HttpError ? (error.body?.message ?? error.message) : this.$t('This needs an internet connection.')),
+                onChange: (state) => {
+                    if (this.adding) this.adding.own = state;
+                },
+            });
+            ownSearch.run(text, enabled);
+        },
+
+        cancelOwnSearch() {
+            ownSearch?.cancel();
+        },
+
+        /** Rows of «Rezept aus …» for the current text (matches marked like the local rows). */
+        get ownRows() {
+            const own = this.adding?.own;
+
+            return own?.query ? recipeRows(own.results, own.query) : [];
+        },
+
+        /** Offline with a search the recipe app would get: «Rezept aus …» says it needs a connection. */
+        get ownOffline() {
+            return Boolean(this.recipeApp?.connected) && !Alpine.store('sync').online && recipeSearchQuery(this.adding?.text) !== null;
+        },
+
+        /** The local rows found nothing and the recipe app neither (or is not asked): «Nichts gefunden …». */
+        get addEmpty() {
+            const own = this.adding?.own;
+
+            return this.addCandidates.empty && !own?.searching && !this.ownRows.length;
         },
 
         async addOwn(recipe) {

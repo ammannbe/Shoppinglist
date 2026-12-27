@@ -327,11 +327,13 @@
 
     {{-- Add into a slot (or «Vorgemerkt»): free text, a bookmarked entry (moved), an earlier one (copied), an own recipe;
          fields and rows 44 px like the rest of the app. Typing into «Gericht oder Text» filters «Aus «Vorgemerkt»» and
-         «Aus dem Verlauf» (meal-plan-search.js, matches marked); the body keeps its opening height (`lockAddHeight`),
+         «Aus dem Verlauf» (meal-plan-search.js, matches marked) and, online, searches the recipe app («Rezept aus …»,
+         `searchOwn`, debounced; no own field any more); the body keeps its opening height (`lockAddHeight`),
          so nothing jumps while rows disappear. --}}
-    <dialog x-ref="addDialog" class="dialog" @close="adding = null">
+    <dialog x-ref="addDialog" class="dialog" @close="cancelOwnSearch(); adding = null">
         <template x-if="adding">
-            <div x-ref="addBody" class="flex flex-col space-y-4">
+            {{-- The text also searches the recipe app (debounced, online and connected only; `searchOwn`) --}}
+            <div x-ref="addBody" class="flex flex-col space-y-4" x-effect="searchOwn(adding.text, $store.sync.online && Boolean(recipeApp?.connected))">
                 <x-dialog-header close="$refs.addDialog.close()" x-text="adding.date ? `${dayLabel(adding.date)} · ${mealLabel(adding.meal)}` : $t('Bookmark')" />
                 <form @submit.prevent="addText()" class="space-y-2">
                     <label class="block">
@@ -350,7 +352,7 @@
 
                 <p class="sr-only" aria-live="polite" x-text="addSearchStatus"></p>
                 {{-- A search hides every row: say so; «Hinzufügen» still adds the typed text --}}
-                <template x-if="addCandidates.empty">
+                <template x-if="addEmpty">
                     <p class="rounded-lg border border-dashed border-stone-300 px-3 py-2.5 text-sm text-stone-600" role="status" data-add-empty>
                         <span class="block font-medium text-stone-700" x-text="adding.date ? $t('Nothing found in bookmarked or the history.') : $t('Nothing found in the history.')"></span>
                         <span class="block" x-text="$t('“Add” puts “:text” in as text.', { text: adding.text.trim() })"></span>
@@ -368,25 +370,18 @@
                     </section>
                 </template>
 
-                {{-- Own recipes of the recipe app by name (online, no AI) --}}
-                <section x-show="recipeApp?.connected" class="space-y-2">
-                    <h3 class="label" x-text="$t('Own recipe from :name', { name: recipeApp?.name ?? '' })"></h3>
-                    {{-- Needs a connection: offline greyed out, a tap shows the tooltip (like the planner's search) --}}
-                    <form @submit.prevent="searchOwn()" class="flex gap-2">
-                        <x-search-field model="adding.query" wrapper="min-w-0 flex-1" class="h-11" autocomplete="off" x-bind:placeholder="$t('Recipe name')" x-bind:aria-label="$t('Recipe name')" />
-                        <div class="relative flex shrink-0" data-offline-anchor>
-                            <x-offline-tip key="own" align="end" />
-                            <button class="button-secondary inline-flex items-center gap-2" :class="!$store.sync.online && 'opacity-50'" :aria-disabled="$store.sync.online ? null : 'true'"
-                                :disabled="adding.searching || ($store.sync.online && adding.query.trim().length < 2)">
-                                <x-spinner x-show="adding.searching" />
-                                <span x-text="$t('Search')"></span>
-                            </button>
-                        </div>
-                    </form>
-                    <p x-show="adding.searchError" class="text-sm text-red-700" x-text="adding.searchError"></p>
-                    <ul x-show="adding.results.length" class="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200">
-                        <template x-for="recipe in adding.results" :key="recipe.key ?? recipe.recipe_id">
-                            <li><button type="button" class="block min-h-11 w-full truncate px-3 py-2.5 text-left hover:bg-stone-50" @click="addOwn(recipe)" x-text="recipe.name"></button></li>
+                {{-- Own recipes of the recipe app found by «Gericht oder Text» (online, no AI; a tap adds the recipe) --}}
+                <section x-show="recipeApp?.connected && (ownRows.length || adding.own.searching || adding.own.error || ownOffline)" data-add-own>
+                    <h3 class="label flex items-center gap-2">
+                        <span x-text="$t('Recipe from :name', { name: recipeApp?.name ?? '' })"></span>
+                        <x-spinner x-show="adding.own.searching" />
+                    </h3>
+                    <p x-show="ownOffline" class="text-sm text-stone-600" x-text="$t('This needs an internet connection.')"></p>
+                    <p x-show="!ownOffline && adding.own.error" class="text-sm text-red-700" x-text="adding.own.error"></p>
+                    <ul x-show="!ownOffline && ownRows.length" class="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200">
+                        <template x-for="row in ownRows" :key="row.recipe.key ?? row.recipe.recipe_id">
+                            <li><button type="button" class="block min-h-11 w-full truncate px-3 py-2.5 text-left hover:bg-stone-50" @click="addOwn(row.recipe)"><template
+                                x-for="(part, index) in row.parts" :key="index"><span><mark x-show="part.match" class="rounded-sm bg-amber-100 text-inherit" x-text="part.text"></mark><span x-show="!part.match" x-text="part.text"></span></span></template></button></li>
                         </template>
                     </ul>
                 </section>

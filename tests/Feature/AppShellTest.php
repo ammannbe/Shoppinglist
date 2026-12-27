@@ -243,18 +243,23 @@ class AppShellTest extends TestCase
         $html = html_entity_decode($this->get('/')->getContent(), ENT_QUOTES);
 
         // <x-search-field>: products/units/shops, offers, the planner's «Gericht oder Rezept», the Menüplan's «Gericht
-        // oder Text» (a text field), «Rezeptname» and the search bar of the lists tab and the Vorrat (the magnifier left
-        // of the «+», also «Alle Listen» / «Alle Orte»).
-        $this->assertSame(6, substr_count($html, '<span data-search-field class="search-field relative block'));
-        $this->assertSame(6, substr_count($html, 'data-search-clear x-show="searchClearShown('));
-        $this->assertSame(5, substr_count($html, '<input type="search"'));
-        $this->assertSame(5, substr_count($html, 'type="search"'));
-        foreach (['catalogSearch', 'search', 'query', 'adding.text', 'adding.query', 'itemQuery'] as $model) {
+        // oder Text» (a text field; it also searches the recipe app, no own «Rezeptname» field any more) and the search
+        // bar of the lists tab and the Vorrat (the magnifier left of the «+», also «Alle Listen» / «Alle Orte»).
+        $this->assertSame(5, substr_count($html, '<span data-search-field class="search-field relative block'));
+        $this->assertSame(5, substr_count($html, 'data-search-clear x-show="searchClearShown('));
+        $this->assertSame(4, substr_count($html, '<input type="search"'));
+        $this->assertSame(4, substr_count($html, 'type="search"'));
+        foreach (['catalogSearch', 'search', 'query', 'adding.text', 'itemQuery'] as $model) {
             $this->assertStringContainsString('x-show="searchClearShown('.$model.')"', $html);
         }
+        $this->assertStringNotContainsString('adding.query', $html);
+        // «Rezept aus …»: searched with «Gericht oder Text» (debounced, online and connected only).
+        $this->assertStringContainsString('x-effect="searchOwn(adding.text, $store.sync.online && Boolean(recipeApp?.connected))"', $html);
+        $this->assertStringContainsString('@close="cancelOwnSearch(); adding = null"', $html);
+        $this->assertStringContainsString('@click="addOwn(row.recipe)"', $html);
         // The ✕ never takes the focus (no keyboard opens, an open one stays), 44 px, «Suche leeren».
-        $this->assertSame(6, substr_count($html, '@pointerdown.prevent @mousedown.prevent @click="clearSearch($event)'));
-        $this->assertSame(6, substr_count($html, ':aria-label="$t(\'Clear search\')"'));
+        $this->assertSame(5, substr_count($html, '@pointerdown.prevent @mousedown.prevent @click="clearSearch($event)'));
+        $this->assertSame(5, substr_count($html, ':aria-label="$t(\'Clear search\')"'));
         // The planner's ✕ also forgets the name search; the products' ✕ sits left of the scan button.
         $this->assertStringContainsString('@click="clearSearch($event); clearQuery()"', $html);
         $this->assertStringContainsString("x-bind:style=\"{ '--search-end': route.view === 'products' ? '3rem' : null }\"", $html);
