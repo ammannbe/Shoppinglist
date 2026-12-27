@@ -11,7 +11,7 @@ import { ALL_PLACES } from '../scanner/inventory.js';
 import { voicePrivacyText } from './privacy.js';
 import { itemRefs, similarName } from './match.js';
 import {
-    CREATE_UNIT, entryKey, localOperations, pantryRows, pantrySummary, pantryWrites, previewContext, resolveOperations, scopeItems, unitChoiceKey, unitsToCreate,
+    CREATE_UNIT, entryKey, localOperations, modeOperations, pantryRows, pantrySummary, pantryWrites, previewContext, resolveOperations, scopeItems, unitChoiceKey, unitsToCreate,
 } from './pantry-diff.js';
 import { contextNames, previewRows, previewSummary, previewWrites, voiceEntries } from './preview.js';
 import {
@@ -521,7 +521,7 @@ export function voiceSheet({
                             limit: 150,
                         }),
                     });
-                    operations = (answer?.operations ?? []).map((op) => ({
+                    operations = modeOperations(answer?.operations, session.mode).map((op) => ({
                         ...op,
                         itemId: op.ref && refMap.has(op.ref) ? refMap.get(op.ref).id : null,
                         correction: op.correction ? aiCorrection(op.correction, ids[0], guesses) : null,

@@ -272,6 +272,26 @@ export function localOperations(parsed, mode, { known = [] } = {}) {
 }
 
 /**
+ * The model's operations made safe for the mode (deterministic, also for older servers and other providers): in the
+ * mode Inventur a mention is the stock, so an `add` becomes a `set` marked `more` (`addOperations` sums the mentions
+ * up, a first mention sets), in the mode Einräumen a `set` an `add`; a used up `consume` carries no amount or unit (the real run of 2026-12-27 read «Keine
+ * Milch mehr» as «2 l»).
+ *
+ * @param {object[]} operations
+ * @param {'add'|'use'|'inventory'} mode
+ */
+export function modeOperations(operations, mode) {
+    return (operations ?? []).map((op) => {
+        let next = op;
+        if (mode === 'inventory' && op.op === 'add') next = { ...next, op: 'set', more: true };
+        if (mode === 'add' && op.op === 'set') next = { ...next, op: 'add' };
+        if (next.op === 'consume' && next.used_up) next = { ...next, amount: null, unit: null };
+
+        return next;
+    });
+}
+
+/**
  * The scope's item of every operation and why (match.js): with the model's ref (`itemId`) the reason from the
  * sentences (`matchReason`: said, synonym, general name or only the model), without one the item the name means
  * (exact, synonym, general name; several fitting items stay unresolved, the row asks). So mentions of one product
