@@ -739,6 +739,8 @@
     "Unlink from :provider": "Von :provider lösen",
     "Sign in with :provider instead of a password": "Mit :provider statt mit Passwort anmelden",
     "Manage account in “:name”": "Konto verwalten im «:name»",
+    "Change your picture in “:name”": "Bild im «:name» ändern",
+    "Name and picture from :provider": "Name und Bild von :provider",
     "Name, e-mail address and password": "Name, E-Mail-Adresse und Passwort",
     "Change e-mail and password": "E-Mail und Passwort ändern",
     "Sign-in with your e-mail address": "Anmeldung mit deiner E-Mail-Adresse",

@@ -6,6 +6,28 @@
         <div>
             <h2 class="mb-2 text-sm font-medium text-stone-600" x-text="$t('Manage account')"></h2>
             <div class="divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white">
+                {{-- Linked accounts: name and profile picture from the provider (read-only, resources/js/avatar.js). The image
+                     is loaded from the issuer without referrer and not cached; offline or failed: the initials. --}}
+                <template x-if="$store.sync.user.linked">
+                    <div x-data="userAvatar" class="flex items-center gap-3 p-4" data-account-profile>
+                        <span class="avatar" aria-hidden="true">
+                            <template x-if="avatarSrc">
+                                <img :src="avatarSrc" alt="" width="48" height="48" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="size-12 object-cover" x-on:error="avatarFailed($el.getAttribute('src'))">
+                            </template>
+                            <span x-show="!avatarSrc" x-text="avatarInitials"></span>
+                        </span>
+                        <span class="min-w-0">
+                            <span class="block font-medium break-words" x-text="$store.sync.user.name || $store.sync.user.email"></span>
+                            <template x-if="rows.manager">
+                                <a :href="rows.manager.url" target="_blank" rel="noopener" data-online class="touch-target text-sm text-emerald-700 underline" x-text="$t('Change your picture in “:name”', { name: rows.manager.name })"></a>
+                            </template>
+                            <template x-if="!rows.manager && rows.provider">
+                                <span class="block text-sm text-stone-500" x-text="$t('Name and picture from :provider', { provider: rows.provider })"></span>
+                            </template>
+                        </span>
+                    </div>
+                </template>
+
                 <button type="button" class="account-row" @click="logout()" :disabled="busy || !onlineNow">
                     <span class="min-w-0">
                         <span class="block" x-text="`🚪 ${$t('Log Out')}`"></span>

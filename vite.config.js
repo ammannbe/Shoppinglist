@@ -52,7 +52,9 @@ export default defineConfig({
                     options: { precacheFallback: { fallbackURL: '/' } },
                 }, {
                     // Product images never change (a new image gets a new id): keep them for offline use.
-                    urlPattern: ({ url }) => url.pathname.startsWith('/images/'),
+                    // Same origin only: cross-origin images (the profile picture on the OIDC issuer) get no route,
+                    // so they are never cached (no opaque entries) and fall back to the initials offline.
+                    urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/images/'),
                     handler: 'CacheFirst',
                     options: {
                         cacheName: 'images',
@@ -61,7 +63,7 @@ export default defineConfig({
                     },
                 }, {
                     // Images of announcements (AccountManager, public, a new image gets a new ?v=): the news offline.
-                    urlPattern: ({ url }) => /^\/announcements\/[^/]+\/image$/.test(url.pathname),
+                    urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/announcements\/[^/]+\/image$/.test(url.pathname),
                     handler: 'CacheFirst',
                     options: {
                         cacheName: 'announcement-images',
