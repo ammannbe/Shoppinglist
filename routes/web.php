@@ -73,6 +73,8 @@ Route::middleware('auth')->group(function () {
     Route::get('me', fn (Request $request) => [
         'email' => $request->user()->email,
         'name' => $request->user()->name,
+        // Profile picture from the OIDC login (App\Auth\OidcAvatar), linked accounts only; the app shell shows it.
+        'avatar_url' => $request->user()->isLinkedToOidc() ? $request->user()->avatar_url : null,
         'verified' => $request->user()->hasVerifiedEmail(),
         // Linked to the OIDC login: no password and no passkeys (App\Auth\OidcAccount).
         'linked' => $request->user()->isLinkedToOidc(),
