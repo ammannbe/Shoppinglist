@@ -145,6 +145,11 @@ input[type='search']::-webkit-search-decoration {
         @apply flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent;
     }
 
+    /* Profile picture of the signed-in user (resources/js/avatar.js): the image, otherwise the initials. */
+    .avatar {
+        @apply grid size-12 shrink-0 place-items-center overflow-hidden rounded-full bg-emerald-100 font-medium text-emerald-900 select-none;
+    }
+
     /* Pills (`.pill`: size only, the colours come from the element; `.chip`: the toggle look, `aria-pressed` gives the
        state): week planner (Aktionen/Vorrat, wishes as tags), filters of #/offers and the lists, the kind of a list.
        36 px high (`--spacing` × 9) with a 44 px hit area by a pseudo element (no layout change; wrapped rows need

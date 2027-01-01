@@ -14,7 +14,7 @@ use Laravel\Socialite\AbstractUser as SocialiteUser;
  * Accounts are matched by the provider's subject ("sub"). A local account is only
  * linked through an e-mail address that the provider marks as verified. Linking makes
  * the account SSO-only (App\Auth\OidcAccount::link()). Linked accounts take the
- * provider's name on every login (the app has no name form).
+ * provider's name and profile picture (App\Auth\OidcAvatar) on every login (the app has no name form).
  */
 class OidcLogin
 {
@@ -22,7 +22,7 @@ class OidcLogin
 
     public function resolve(SocialiteUser $identity, ?User $linkTo = null): User
     {
-        return $this->takeName($this->find($identity, $linkTo), $identity);
+        return $this->takeProfile($this->find($identity, $linkTo), $identity);
     }
 
     private function find(SocialiteUser $identity, ?User $linkTo): User
@@ -66,20 +66,37 @@ class OidcLogin
         if (! $user->isLinkedToOidc() || ! hash_equals((string) $user->oidc_sub, $this->subject($identity))) {
             throw OidcLoginException::because('This sign-in belongs to another account.');
         }
+
+        $this->takeAvatar($user, $identity);
     }
 
     /**
-     * The name others see comes from the provider (kept when it sends none).
+     * The name comes from the provider (kept when it sends none), the profile picture too (cleared when it
+     * sends none or one that is not on the issuer).
      */
-    private function takeName(User $user, SocialiteUser $identity): User
+    private function takeProfile(User $user, SocialiteUser $identity): User
     {
         $name = $this->name($identity);
 
         if ($name !== null && $name !== $user->name) {
-            $user->forceFill(['name' => $name])->save();
+            $user->forceFill(['name' => $name]);
         }
 
+        $this->takeAvatar($user, $identity);
+
         return $user;
+    }
+
+    /**
+     * The `picture` claim of the ID token (the package maps no avatar, the claims are the raw payload).
+     */
+    private function takeAvatar(User $user, SocialiteUser $identity): void
+    {
+        $user->forceFill(['avatar_url' => OidcAvatar::fromClaims((array) $identity->getRaw())]);
+
+        if ($user->isDirty()) {
+            $user->save();
+        }
     }
 
     private function name(SocialiteUser $identity): ?string
@@ -168,6 +185,7 @@ class OidcLogin
         ]);
         $user->forceFill([
             'oidc_sub' => $sub,
+            'avatar_url' => OidcAvatar::fromClaims((array) $identity->getRaw()),
             'email_verified_at' => now(),
         ])->save();
 

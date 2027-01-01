@@ -87,6 +87,8 @@ class OidcAccount
 
         $user->forceFill([
             'oidc_sub' => null,
+            // The profile picture comes from the provider only.
+            'avatar_url' => null,
             'password' => $password,
             'remember_token' => Str::random(60),
         ])->save();

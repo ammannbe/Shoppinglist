@@ -1,5 +1,6 @@
 import Alpine from 'alpinejs';
 import { accountSettings } from './account.js';
+import { userAvatar } from './avatar.js';
 import { clearAnnouncements, createAnnouncementsStore } from './announcements.js';
 import { oidcNudge } from './oidc-nudge.js';
 import { addRxPlugin } from 'rxdb/plugins/core';
@@ -238,6 +239,7 @@ Alpine.data('voiceSheet', voiceSheet);
 Alpine.data('headerPopover', headerPopover);
 Alpine.data('viewSwitcher', viewSwitcher);
 Alpine.data('accountSettings', () => accountSettings({ ownerKey: OWNER_KEY }));
+Alpine.data('userAvatar', userAvatar);
 Alpine.data('oidcNudge', () => oidcNudge());
 
 // The products/units/shops view renders this many rows at a time ("Show more" adds as many).

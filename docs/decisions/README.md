@@ -68,3 +68,4 @@ See `0000-template.md`.
 | 0039 | [Constrain the AI's voice operations by mode and drop refs to other products](0039-constrain-voice-operations-by-mode.md) | accepted | 2026-12-27 |
 | 0040 | [Search lists and places from a magnifier next to the «+» instead of a fixed field on top](0040-search-lists-and-places-from-a-magnifier.md) | accepted | 2026-12-27 |
 | 0041 | [Record voice by tap only; no hold-to-talk mode](0041-record-voice-by-tap-only.md) | accepted | 2026-12-27 |
+| 0042 | [Show the SSO profile picture by its URL only; keep only https URLs on the issuer](0042-show-the-sso-profile-picture-by-url-only.md) | accepted | 2027-01-01 |
